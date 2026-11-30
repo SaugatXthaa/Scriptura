@@ -78,19 +78,29 @@ export const ALL_BOOKS = [
 ];
 
 // ─── Translations ─────────────────────────────────────────────────────────────
+// Each entry keeps the translation's original name (`fullName`) alongside its
+// short abbreviation (`name`) — e.g. KJV = King James Version, YLT = Young's
+// Literal Translation. English entries are sorted A→Z by id; Nepali by id.
+// hasAudio reflects verified audio availability (helloao chapter audio links).
 export const TRANSLATIONS = [
   // ── English (sorted A→Z) ──
-  { id: "ASV",  name: "ASV",  fullName: "American Standard Version",       language: "en", source: "apibible",  hasAudio: false },
-  { id: "BBE",  name: "BBE",  fullName: "Bible in Basic English",           language: "en", source: "helloao",   hasAudio: false },
-  { id: "BSB",  name: "BSB",  fullName: "Berean Standard Bible",            language: "en", source: "helloao",   hasAudio: true  },
-  { id: "DBY",  name: "DBY",  fullName: "Darby Translation",                language: "en", source: "apibible",  hasAudio: false },
-  { id: "KJV",  name: "KJV",  fullName: "King James Version",               language: "en", source: "apibible",  hasAudio: false },
-  { id: "NET",  name: "NET",  fullName: "NET Bible",                        language: "en", source: "helloao",   hasAudio: false },
-  { id: "WEB",  name: "WEB",  fullName: "World English Bible",              language: "en", source: "helloao",   hasAudio: false },
+  { id: "ASV",  name: "ASV",  fullName: "American Standard Version (1901)",        language: "en", source: "apibible",  hasAudio: false },
+  { id: "BBE",  name: "BBE",  fullName: "Bible in Basic English",                  language: "en", source: "helloao",   hasAudio: false },
+  { id: "BSB",  name: "BSB",  fullName: "Berean Standard Bible",                   language: "en", source: "helloao",   hasAudio: true  },
+  { id: "DBY",  name: "DBY",  fullName: "Darby Translation (1890)",                language: "en", source: "apibible",  hasAudio: false },
+  { id: "DRA",  name: "DRA",  fullName: "Douay-Rheims Bible (1899 American Ed.)",  language: "en", source: "helloao",   hasAudio: false },
+  { id: "GNV",  name: "GNV",  fullName: "Geneva Bible (1599)",                     language: "en", source: "helloao",   hasAudio: false },
+  { id: "KJV",  name: "KJV",  fullName: "King James Version",                      language: "en", source: "apibible",  hasAudio: true  },
+  { id: "LEB",  name: "LEB",  fullName: "Lexham English Bible",                    language: "en", source: "helloao",   hasAudio: false },
+  { id: "LSV",  name: "LSV",  fullName: "Literal Standard Version",                language: "en", source: "helloao",   hasAudio: false },
+  { id: "NET",  name: "NET",  fullName: "NET Bible",                               language: "en", source: "helloao",   hasAudio: false },
+  { id: "RV",   name: "RV",   fullName: "Revised Version (1881–1885)",             language: "en", source: "helloao",   hasAudio: false },
+  { id: "WEB",  name: "WEB",  fullName: "World English Bible",                     language: "en", source: "helloao",   hasAudio: false },
+  { id: "YLT",  name: "YLT",  fullName: "Young's Literal Translation (1898)",      language: "en", source: "helloao",   hasAudio: false },
   // ── Nepali ──
-  { id: "NNRV",   name: "NNRV", fullName: "नेपाली नयाँ संशोधित संस्करण",  language: "ne", source: "godlytalias", hasAudio: false },
-  { id: "NPNCB",  name: "NCB", fullName: "नेपाली समकालीन बाइबल",          language: "ne", source: "helloao",   hasAudio: false },
-  { id: "NPIULB", name: "NPB", fullName: "नेपाली अनलक्ड बाइबल (खुला)",    language: "ne", source: "helloao",   hasAudio: false },
+  { id: "NNRV",   name: "NNRV", fullName: "नेपाली नयाँ संशोधित संस्करण",                          language: "ne", source: "godlytalias", hasAudio: false },
+  { id: "NPNCB",  name: "NCB",  fullName: "Biblica® नेपाली समकालीन सर्वसुलभ संस्करण (Nepali Contemporary Bible)", language: "ne", source: "helloao", hasAudio: false },
+  { id: "NPIULB", name: "NPB",  fullName: "पवित्र बाइबल (Nepali Bible / ULB)",                 language: "ne", source: "helloao",   hasAudio: false },
 ];
 
 export function getBookById(bookId) {

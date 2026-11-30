@@ -33,13 +33,38 @@ export default function DailyVerseTab({ language, onNavigateTo, onNavigateTab, o
   // ── Reminder scheduler ───────────────────────────────────────────────────────
   // Checks every 30 s whether an enabled reminder matches the current time and
   // fires a browser notification + in-app toast exactly once per day/time.
-  // (Web apps can only notify while the app is open — a service worker would
-  // be needed for closed-app delivery.)
+  // Notifications go through the service worker when available (public/sw.js):
+  // they then keep working while the app is backgrounded on Android/installed
+  // PWA builds, and fall back to the in-page Notification API otherwise.
+  // Closed-app delivery would additionally need a real push service.
   const remindersRef = useRef(reminders);
   remindersRef.current = reminders;
 
   useEffect(() => {
     const fireKeyFor = (day) => `prayer_fired_${day}`;
+
+    const showNotification = async (title, body, tag) => {
+      try {
+        if ("serviceWorker" in navigator) {
+          const reg = (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.ready.catch(() => null));
+          if (reg && typeof Notification !== "undefined" && Notification.permission === "granted") {
+            await reg.showNotification(title, {
+              body,
+              icon: "/icons/icon-192.png",
+              badge: "/icons/icon-192.png",
+              tag,
+              data: { url: "/" },
+            });
+            return;
+          }
+        }
+      } catch { /* SW unavailable — fall back to in-page notification */ }
+      try {
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+          new Notification(title, { body });
+        }
+      } catch { /* notification failed — in-app toast still shows */ }
+    };
 
     const check = () => {
       const now = new Date();
@@ -59,11 +84,7 @@ export default function DailyVerseTab({ language, onNavigateTo, onNavigateTab, o
         changed = true;
         const title = language === "ne" ? "प्रार्थना सम्झनी" : "Prayer Reminder";
         const body = r.label;
-        try {
-          if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-            new Notification(title, { body });
-          }
-        } catch { /* notification failed — in-app toast still shows */ }
+        showNotification(title, body, fireId);
         toast.info(`${title}: ${body}`);
       }
 

@@ -7,6 +7,8 @@ import {
   peerIdForUser,
   userIdOf,
   getCallMedia,
+  getPeerOptions,
+  describeMediaError,
   toggleTrack,
   stopStream,
   createRingtone,
@@ -107,11 +109,7 @@ export default function CallCenter({ currentUser, callRequest, onCallHandled, la
       try {
         const Peer = await loadPeerJS();
         if (cancelled || peerRef.current) return;
-        const peer = new Peer(peerIdForUser(userIdOf(currentUser)), {
-          // Public PeerJS cloud server (free, no key). Override with
-          // window.__PEERJS_CONFIG__ if a self-hosted signaling server is preferred.
-          ...(window.__PEERJS_CONFIG__ || {}),
-        });
+        const peer = new Peer(peerIdForUser(userIdOf(currentUser)), getPeerOptions());
         peerRef.current = peer;
 
         peer.on("open", () => setPeerError(null));
@@ -131,6 +129,20 @@ export default function CallCenter({ currentUser, callRequest, onCallHandled, la
           callRef.current = call;
           ringtoneRef.current.start();
           ringTimerRef.current = setTimeout(() => endCall(isNe ? "उत्तर नआएको कल" : "Missed call"), RING_TIMEOUT_MS);
+
+          // When the app is backgrounded, surface the incoming call through
+          // the service worker so the OS shows a notification (Android/PWA).
+          if (document.hidden && "serviceWorker" in navigator) {
+            navigator.serviceWorker.ready.then((reg) => {
+              reg.active?.postMessage({
+                type: "show-notification",
+                title: isNe ? "आउँदै कल" : "Incoming call",
+                body: meta.name || meta.from_email || "Scriptura user",
+                tag: "scriptura-call",
+                url: "/",
+              });
+            }).catch(() => { /* SW unavailable — visual ringer still shown */ });
+          }
 
           call.on("stream", (remoteStream) => {
             remoteStreamRef.current = remoteStream;
@@ -229,11 +241,8 @@ export default function CallCenter({ currentUser, callRequest, onCallHandled, la
       cleanupMedia();
       setPhase("idle");
       phaseRef.current = "idle";
-      toast.error(
-        err?.name === "NotAllowedError"
-          ? (isNe ? "माइक/क्यामेराको अनुमति चाहिन्छ" : "Microphone/camera permission is required")
-          : (isNe ? "कल सुरु गर्न सकिएन" : "Could not start the call")
-      );
+      const msg = describeMediaError(err);
+      toast.error(isNe ? msg.ne : msg.en);
     }
   }, [currentUser, endCall, cleanupMedia, isNe]);
 
@@ -258,11 +267,8 @@ export default function CallCenter({ currentUser, callRequest, onCallHandled, la
       phaseRef.current = "outgoing";
     } catch (err) {
       try { call.close(); } catch { /* closed */ }
-      endCall(
-        err?.name === "NotAllowedError"
-          ? (isNe ? "माइक/क्यामेराको अनुमति चाहिन्छ" : "Microphone/camera permission is required")
-          : (isNe ? "कल स्वीकार गर्न सकिएन" : "Could not accept the call")
-      );
+      const msg = describeMediaError(err);
+      endCall(isNe ? msg.ne : msg.en);
     }
   };
 

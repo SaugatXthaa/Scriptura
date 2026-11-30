@@ -1,16 +1,14 @@
 import { ALL_BOOKS } from "./bibleData";
 
 // ─── API Sources ──────────────────────────────────────────────────────────────
-// 1. bible.helloao.org — BSB (with audio), WEB (no audio)
-// 2. bible-api.com — KJV, ASV, YLT, DBY (free, CORS-friendly, no key needed)
-// 3. GitHub iyamsamrat/nnrv_bible — NNRV Nepali (text + audioUrl in JSON)
-// 4. BibleNLP/ebible GitHub — NPIULB (नेपाली अनलक्ड बाइबल, plain text)
-
+// 1. bible.helloao.org — BSB, WEB, BBE, NET, YLT, GNV, DRA, LEB, LSV, RV, KJV
+//    (text); chapter audio links (thisChapterAudioLinks) for BSB and eng_kjv.
+// 2. bible-api.com — KJV, ASV, DBY (free, CORS-friendly, no key needed)
+// 3. GitHub godlytalias/Bible-Database — NNRV Nepali (full 66-book JSON)
 const HELLOAO_BASE = "https://bible.helloao.org/api";
 const HELLOAO_AUDIO_BASE = "https://audio.bible.helloao.org/api";
 const BIBLE_API_BASE = "https://bible-api.com";
 const NNRV_GODLYTALIAS_URL = "https://raw.githubusercontent.com/godlytalias/Bible-Database/master/Nepali/bible.json";
-const EBIBLE_BASE = "https://raw.githubusercontent.com/BibleNLP/ebible/main/corpus";
 
 // ─── Translation routing ──────────────────────────────────────────────────────
 export const HELLOAO_TRANSLATIONS = {
@@ -20,6 +18,12 @@ export const HELLOAO_TRANSLATIONS = {
   NPNCB: "npi_ncb",
   BBE: "eng_bbe",
   NET: "eng_net",
+  DRA: "eng_dra",
+  GNV: "eng_gnv",
+  LEB: "eng_leb",
+  LSV: "eng_lsv",
+  RV: "eng_rv5",
+  YLT: "eng_ylt",
 };
 
 // bible-api.com translation slugs
@@ -69,6 +73,9 @@ export const BIBLE_API_BOOK_NAMES = {
 
 // ─── In-memory cache ──────────────────────────────────────────────────────────
 const chapterCache = new Map();
+// helloao chapter audio links (reader → MP3 URL), shared by fetchHelloao and
+// getAudioUrl. Key: "{apiId}:{BOOK}:{chapter}".
+const audioLinksCache = new Map();
 
 // ─── IndexedDB offline helpers ────────────────────────────────────────────────
 // Bump version to "v2" to invalidate old cached verse offsets (Esther fix)
@@ -143,12 +150,40 @@ async function fetchHelloao(bookId, chapter, translationId) {
     const res = await fetch(url);
     if (!res.ok) return [];
     const data = await res.json();
+    // Free audio-link discovery: cache thisChapterAudioLinks alongside text.
+    if (data?.thisChapterAudioLinks) {
+      audioLinksCache.set(`${apiTrans}:${apiBook}:${chapter}`, data.thisChapterAudioLinks);
+    }
     return parseHelloaoContent(data?.chapter?.content ?? []);
   } catch { return []; }
 }
 
-// ─── BSB Audio from helloao (CORS-friendly) ───────────────────────────────────
-// URL: https://audio.bible.helloao.org/api/BSB/{BOOK}/{chapter}/audio/david.mp3
+// ─── Chapter audio from helloao (BSB, KJV) ────────────────────────────────────
+// helloao exposes per-chapter audio via thisChapterAudioLinks (reader → MP3,
+// CORS-friendly on audio.bible.helloao.org). Verified availability (Genesis 1,
+// Nov 2026): BSB → david/hays/souer, eng_kjv → wordproject. No Nepali
+// translation currently has free audio — NNRV has none, so it returns null.
+const HELLOAO_AUDIO_SOURCES = {
+  BSB: { apiId: "BSB", prefer: "david" },
+  KJV: { apiId: "eng_kjv", prefer: "wordproject" },
+};
+
+async function getHelloaoAudioLinks(bookId, chapter, apiId) {
+  const apiBook = BOOK_ID_MAP[bookId];
+  if (!apiBook) return null;
+  const key = `${apiId}:${apiBook}:${chapter}`;
+  if (audioLinksCache.has(key)) return audioLinksCache.get(key);
+  try {
+    const res = await fetch(`${HELLOAO_BASE}/${apiId}/${apiBook}/${chapter}.json`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const links = data?.thisChapterAudioLinks || null;
+    if (links) audioLinksCache.set(key, links);
+    return links;
+  } catch { return null; }
+}
+
+// Direct BSB fallback (verified URL pattern, avoids a fetch when links fail).
 function getBSBAudioUrl(bookId, chapter) {
   const apiBook = BOOK_ID_MAP[bookId];
   if (!apiBook) return null;
@@ -285,7 +320,7 @@ const VERSE_COUNTS = {
   hos: [11, 23, 5, 19, 15, 11, 16, 14, 17, 15, 12, 14, 16, 9],
   jol: [20, 32, 21],
   amo: [15, 16, 15, 13, 27, 14, 17, 14, 15],
-  oba: [1],
+  oba: [21],
   jon: [17, 10, 10, 11],
   mic: [16, 13, 12, 13, 15, 16, 20],
   nam: [15, 13, 19],
@@ -311,15 +346,15 @@ const VERSE_COUNTS = {
   "1ti": [20, 15, 16, 16, 25, 21],
   "2ti": [18, 26, 17, 22],
   tit: [16, 15, 15],
-  phm: [1],
+  phm: [25],
   heb: [14, 18, 19, 16, 14, 20, 28, 13, 28, 39, 40, 29, 25],
   jas: [27, 26, 18, 17, 20],
   "1pe": [25, 25, 22, 19, 14],
   "2pe": [21, 22, 18],
   "1jn": [10, 29, 24, 21, 21],
-  "2jn": [1],
-  "3jn": [1],
-  jud: [1],
+  "2jn": [13],
+  "3jn": [14],
+  jud: [25],
   rev: [20, 29, 22, 11, 14, 17, 17, 13, 21, 11, 19, 17, 18, 20, 8, 21, 18, 24, 21, 15, 27, 21],
 };
 
@@ -340,12 +375,15 @@ export async function getAudioUrl(bookId, chapter, translationId) {
   const offlineUrl = await idbGetAudioObjectUrl(offlineKey);
   if (offlineUrl) return offlineUrl;
 
-  if (translationId === "NNRV") {
-    return null;
+  const src = HELLOAO_AUDIO_SOURCES[translationId];
+  if (!src) return null; // NNRV and every other translation: no audio available
+  const links = await getHelloaoAudioLinks(bookId, chapter, src.apiId);
+  if (links) {
+    const url = links[src.prefer] || Object.values(links)[0];
+    if (url) return url;
   }
-  if (translationId === "BSB") {
-    return getBSBAudioUrl(bookId, chapter);
-  }
+  // BSB keeps a direct, verified fallback URL if the chapter fetch failed.
+  if (translationId === "BSB") return getBSBAudioUrl(bookId, chapter);
   return null;
 }
 
