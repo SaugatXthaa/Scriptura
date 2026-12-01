@@ -1,0 +1,113 @@
+ASV Genesis 1: {"ok":false,"err":"HTTP 404"}
+ASV Obadiah 1: {"ok":false,"err":"HTTP 404"}
+ASV Psalm 23: {"ok":false,"err":"HTTP 404"}
+ASV Malachi 4: {"ok":false,"err":"HTTP 404"}
+ASV Matthew 1: {"ok":false,"err":"HTTP 404"}
+ASV 3 John 1: {"ok":false,"err":"HTTP 404"}
+ASV Revelation 22: {"ok":false,"err":"HTTP 404"}
+BBE Genesis 1: {"ok":true,"verses":31}
+BBE Obadiah 1: {"ok":true,"verses":21}
+BBE Psalm 23: {"ok":true,"verses":6}
+BBE Malachi 4: {"ok":true,"verses":6}
+BBE Matthew 1: {"ok":true,"verses":25}
+BBE 3 John 1: {"ok":true,"verses":14}
+BBE Revelation 22: {"ok":true,"verses":21}
+BSB Genesis 1: {"ok":true,"verses":31}
+BSB Obadiah 1: {"ok":true,"verses":21}
+BSB Psalm 23: {"ok":true,"verses":6}
+BSB Malachi 4: {"ok":true,"verses":6}
+BSB Matthew 1: {"ok":true,"verses":25}
+BSB 3 John 1: {"ok":true,"verses":14}
+BSB Revelation 22: {"ok":true,"verses":21}
+DBY Genesis 1: {"ok":false,"err":"HTTP 404"}
+DBY Obadiah 1: {"ok":false,"err":"HTTP 404"}
+DBY Psalm 23: {"ok":false,"err":"HTTP 404"}
+DBY Malachi 4: {"ok":false,"err":"HTTP 404"}
+DBY Matthew 1: {"ok":false,"err":"HTTP 404"}
+DBY 3 John 1: {"ok":false,"err":"HTTP 404"}
+DBY Revelation 22: {"ok":false,"err":"HTTP 404"}
+DRA Genesis 1: {"ok":true,"verses":31}
+DRA Obadiah 1: {"ok":true,"verses":21}
+DRA Psalm 23: {"ok":true,"verses":10}
+DRA Malachi 4: {"ok":true,"verses":6}
+DRA Matthew 1: {"ok":true,"verses":25}
+DRA 3 John 1: {"ok":true,"verses":14}
+DRA Revelation 22: {"ok":true,"verses":21}
+GNV Genesis 1: {"ok":true,"verses":31}
+GNV Obadiah 1: {"ok":true,"verses":21}
+GNV Psalm 23: {"ok":true,"verses":6}
+GNV Malachi 4: {"ok":true,"verses":6}
+GNV Matthew 1: {"ok":true,"verses":25}
+GNV 3 John 1: {"ok":true,"verses":14}
+GNV Revelation 22: {"ok":true,"verses":21}
+KJV Genesis 1: {"ok":false,"err":"HTTP 404"}
+KJV Obadiah 1: {"ok":false,"err":"HTTP 404"}
+KJV Psalm 23: {"ok":false,"err":"HTTP 404"}
+KJV Malachi 4: {"ok":false,"err":"HTTP 403"}
+KJV Matthew 1: {"ok":false,"err":"socket hang up"}
+KJV 3 John 1: {"ok":false,"err":"HTTP 404"}
+KJV Revelation 22: {"ok":false,"err":"HTTP 404"}
+LEB Genesis 1: {"ok":true,"verses":31}
+LEB Obadiah 1: {"ok":true,"verses":21}
+LEB Psalm 23: {"ok":true,"verses":6}
+LEB Malachi 4: {"ok":true,"verses":6}
+LEB Matthew 1: {"ok":true,"verses":25}
+LEB 3 John 1: {"ok":true,"verses":15}
+LEB Revelation 22: {"ok":true,"verses":21}
+LSV Genesis 1: {"ok":true,"verses":31}
+LSV Obadiah 1: {"ok":true,"verses":21}
+LSV Psalm 23: {"ok":true,"verses":6}
+LSV Malachi 4: {"ok":true,"verses":6}
+LSV Matthew 1: {"ok":true,"verses":25}
+LSV 3 John 1: {"ok":true,"verses":15}
+LSV Revelation 22: {"ok":true,"verses":21}
+NET Genesis 1: {"ok":true,"verses":31}
+NET Obadiah 1: {"ok":true,"verses":21}
+NET Psalm 23: {"ok":true,"verses":6}
+NET Malachi 4: {"ok":true,"verses":6}
+NET Matthew 1: {"ok":true,"verses":25}
+NET 3 John 1: {"ok":true,"verses":14}
+NET Revelation 22: {"ok":true,"verses":21}
+RV Genesis 1: {"ok":true,"verses":31}
+RV Obadiah 1: {"ok":true,"verses":21}
+RV Psalm 23: {"ok":true,"verses":6}
+RV Malachi 4: {"ok":true,"verses":6}
+RV Matthew 1: {"ok":true,"verses":25}
+RV 3 John 1: {"ok":true,"verses":14}
+RV Revelation 22: {"ok":true,"verses":21}
+WEB Genesis 1: {"ok":true,"verses":31}
+WEB Obadiah 1: {"ok":true,"verses":21}
+WEB Psalm 23: {"ok":true,"verses":6}
+WEB Malachi 4: {"ok":true,"verses":6}
+WEB Matthew 1: {"ok":true,"verses":25}
+WEB 3 John 1: {"ok":true,"verses":14}
+WEB Revelation 22: {"ok":true,"verses":21}
+YLT Genesis 1: {"ok":false,"err":"connect ECONNREFUSED 5.161.129.94:443"}
+YLT Obadiah 1: {"ok":false,"err":"HTTP 404"}
+YLT Psalm 23: {"ok":false,"err":"HTTP 404"}
+YLT Malachi 4: {"ok":false,"err":"HTTP 404"}
+YLT Matthew 1: {"ok":false,"err":"HTTP 404"}
+YLT 3 John 1: {"ok":false,"err":"HTTP 404"}
+YLT Revelation 22: {"ok":false,"err":"HTTP 404"}
+NNRV json loaded: books=66
+NNRV Genesis 1: {"ok":true,"verses":31}
+NNRV Obadiah 1: {"ok":true,"verses":21}
+NNRV Psalm 23: {"ok":true,"verses":6}
+NNRV Malachi 4: {"ok":true,"verses":6}
+NNRV Matthew 1: {"ok":true,"verses":25}
+NNRV 3 John 1: {"ok":true,"verses":14}
+NNRV Revelation 22: {"ok":true,"verses":21}
+NPNCB Genesis 1: {"ok":true,"verses":31}
+NPNCB Obadiah 1: {"ok":true,"verses":21}
+NPNCB Psalm 23: {"ok":true,"verses":6}
+NPNCB Malachi 4: {"ok":true,"verses":6}
+NPNCB Matthew 1: {"ok":true,"verses":25}
+NPNCB 3 John 1: {"ok":true,"verses":15}
+NPNCB Revelation 22: {"ok":true,"verses":21}
+NPIULB Genesis 1: {"ok":true,"verses":31}
+NPIULB Obadiah 1: {"ok":true,"verses":21}
+NPIULB Psalm 23: {"ok":true,"verses":6}
+NPIULB Malachi 4: {"ok":true,"verses":6}
+NPIULB Matthew 1: {"ok":true,"verses":25}
+NPIULB 3 John 1: {"ok":true,"verses":15}
+NPIULB Revelation 22: {"ok":true,"verses":21}
