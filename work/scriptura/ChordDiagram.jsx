@@ -25,7 +25,7 @@ export default function ChordDiagram({ chord, size = "md", numStrings = 6 }) {
   const dotColor = chord.type === "Minor" || chord.type === "m7" ? "fill-red-500" : "fill-primary";
 
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className={cn("w-full h-auto max-w-[160px]", size === "sm" && "max-w-[120px]")}>
+    <svg viewBox={`0 0 ${w} ${h}`} className={cn("w-full h-auto max-w-[160px]", size === "sm" && "max-w-[120px]", size === "lg" && "max-w-[230px]")}>
       {/* Base fret number (if starting above 1) */}
       {showFretNumbers && (
         <text x={leftPad - 12} y={topPad - 8} fontSize="10" className="fill-muted-foreground" textAnchor="middle">{startFret}fr</text>

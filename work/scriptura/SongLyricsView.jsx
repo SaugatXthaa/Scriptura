@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback, useLayoutEffect } from "react";
 import { ArrowLeft, MoreVertical, Music, X, Plus, Minus, Check, Download, Printer, Settings, Youtube, Volume2, Sliders, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -29,41 +29,138 @@ function transposeChord(chord, semitones) {
   return `${newMain}/${transposeOne(bass)}`;
 }
 
-// Parse [chord] markers from a line. Returns array of { chord, text } segments.
-// Handles trailing chords, consecutive chords, and chords with no preceding text.
-function parseChordLine(text) {
-  const segments = [];
-  let currentText = "";
-  let currentChord = null;
-  let hasChords = false;
+// Split a lyric line into an ordered sequence of text pieces and [chord] markers.
+// The whole line — verse/chorus number included — stays ONE continuous text row;
+// chord labels are drawn above it at the measured anchor positions.
+function splitChordNodes(text) {
+  const nodes = []; // { type: "text", text } | { type: "chord", chord }
+  let buf = "";
   let i = 0;
   while (i < text.length) {
     if (text[i] === "[") {
       const end = text.indexOf("]", i);
       if (end !== -1) {
-        if (currentText) {
-          segments.push({ chord: currentChord || "", text: currentText });
-          currentText = "";
-        } else if (currentChord !== null) {
-          // Consecutive chord with no text between — preserve the previous chord
-          segments.push({ chord: currentChord, text: "" });
+        if (buf) {
+          nodes.push({ type: "text", text: buf });
+          buf = "";
         }
-        currentChord = text.substring(i + 1, end);
-        hasChords = true;
+        nodes.push({ type: "chord", chord: text.substring(i + 1, end) });
         i = end + 1;
         continue;
       }
     }
-    currentText += text[i];
+    buf += text[i];
     i++;
   }
-  if (currentText) {
-    segments.push({ chord: currentChord || "", text: currentText });
-  } else if (currentChord !== null) {
-    // Trailing chord with no text after — preserve it
-    segments.push({ chord: currentChord, text: "" });
+  if (buf) nodes.push({ type: "text", text: buf });
+  return nodes;
+}
+
+// ─── Chord-aware lyric line ───────────────────────────────────────────────────
+// Numbers ("1:", "९:", "कोरस :") and lyrics render in the same row; chords
+// float in an overlay row directly above the words they precede. Anchors are
+// zero-width inline spans inside the text flow; their pixel positions are
+// measured after layout, so alignment works with any font, size and wrapping.
+function LyricLine({ text, fontSize, isNepaliScript, transpose, showChords }) {
+  const containerRef = useRef(null);
+  const [anchors, setAnchors] = useState([]); // [{ left, top }] px, per chord
+  const nodes = useMemo(() => splitChordNodes(text), [text]);
+  const chords = useMemo(
+    () => nodes.filter((n) => n.type === "chord" && n.chord).map((n) => n.chord),
+    [nodes]
+  );
+  const hasChords = chords.length > 0;
+
+  const measure = useCallback(() => {
+    const el = containerRef.current;
+    if (!el || !showChords || !hasChords) {
+      setAnchors((prev) => (prev.length ? [] : prev));
+      return;
+    }
+    const cRect = el.getBoundingClientRect();
+    const arr = [];
+    el.querySelectorAll("[data-anchor]").forEach((a) => {
+      const r = a.getBoundingClientRect();
+      arr.push({ left: r.left - cRect.left, top: r.top - cRect.top });
+    });
+    setAnchors(arr);
+  }, [showChords, hasChords]);
+
+  useLayoutEffect(() => {
+    measure();
+    // Web fonts (Devanagari + display) shift glyph widths as they load.
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => measure()).catch(() => {});
+    }
+    const onResize = () => measure();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [measure, text, fontSize, isNepaliScript, transpose]);
+
+  const textClassName = cn(
+    "leading-relaxed break-words text-foreground",
+    isNepaliScript ? "font-body whitespace-pre-wrap" : "font-display whitespace-pre-wrap"
+  );
+  const textStyle = { fontSize: `${fontSize}px`, lineHeight: `${fontSize * 1.8}px` };
+
+  if (!hasChords || !showChords) {
+    return (
+      <p className={textClassName} style={textStyle}>
+        {text || "\u00A0"}
+      </p>
+    );
   }
-  return { segments, hasChords };
+
+  const chordFont = Math.max(11, fontSize - 4);
+  const chordH = chordFont * 1.3;
+  const padTop = chordH + 4;
+
+  // Overlay label positions with simple collision resolution (labels can never
+  // overlap horizontally within the same visual row) and a right-edge clamp so
+  // trailing chord runs never overflow the container.
+  const containerWidth = containerRef.current ? containerRef.current.clientWidth : Infinity;
+  const labels = [];
+  let lastRight = -Infinity;
+  let lastTop = -1;
+  chords.forEach((ch, i) => {
+    if (!anchors[i]) return;
+    const a = anchors[i];
+    const label = transposeChord(ch, transpose) || "";
+    const labelWidth = label.length * chordFont * 0.62 + 4;
+    let left = Math.max(0, a.left);
+    if (a.top === lastTop && left < lastRight + 6) left = lastRight + 6;
+    if (left + labelWidth > containerWidth) left = Math.max(0, containerWidth - labelWidth);
+    labels.push({ label, left, top: Math.max(0, a.top - chordH - 1) });
+    lastRight = left + labelWidth;
+    lastTop = a.top;
+  });
+
+  return (
+    <div ref={containerRef} className="relative" style={{ paddingTop: `${padTop}px` }}>
+      {labels.map((l, i) => (
+        <span
+          key={i}
+          className="absolute text-green-600 font-body font-semibold whitespace-pre leading-none pointer-events-none"
+          style={{ left: `${l.left}px`, top: `${l.top}px`, fontSize: `${chordFont}px` }}
+        >
+          {l.label}
+        </span>
+      ))}
+      <p className={textClassName} style={textStyle}>
+        {nodes.map((n, i) =>
+          n.type === "text" ? (
+            <span key={i}>{n.text}</span>
+          ) : (
+            <span
+              key={i}
+              data-anchor
+              className="inline-block w-0 h-0 overflow-visible"
+            />
+          )
+        )}
+      </p>
+    </div>
+  );
 }
 
 export default function SongLyricsView({ song, onClose }) {
@@ -146,45 +243,16 @@ export default function SongLyricsView({ song, onClose }) {
     w.print();
   };
 
-  const renderLine = (text, key) => {
-    const parsed = parseChordLine(text);
-    if (!showChords || !parsed.hasChords) {
-      return (
-        <p
-          key={key}
-          className={cn(
-            "leading-relaxed whitespace-pre-line break-words text-foreground",
-            isNepaliScript ? "font-body" : "font-display"
-          )}
-          style={{ fontSize: `${fontSize}px`, lineHeight: `${fontSize * 1.8}px` }}
-        >
-          {text || "\u00A0"}
-        </p>
-      );
-    }
-    return (
-      <div key={key} className="flex flex-wrap gap-x-0">
-        {parsed.segments.map((seg, i) => (
-          <span key={i} className="inline-flex flex-col">
-            {seg.chord && (
-              <span className="text-green-600 font-body font-semibold leading-tight" style={{ fontSize: `${Math.max(11, fontSize - 4)}px` }}>
-                {transposeChord(seg.chord, transpose)}
-              </span>
-            )}
-            <span
-              className={cn(
-                "leading-relaxed whitespace-pre-line break-words text-foreground",
-                isNepaliScript ? "font-body" : "font-display"
-              )}
-              style={{ fontSize: `${fontSize}px`, lineHeight: `${fontSize * 1.8}px` }}
-            >
-              {seg.text || "\u00A0"}
-            </span>
-          </span>
-        ))}
-      </div>
-    );
-  };
+  const renderLine = (text, key) => (
+    <LyricLine
+      text={text}
+      key={key}
+      fontSize={fontSize}
+      isNepaliScript={isNepaliScript}
+      transpose={transpose}
+      showChords={showChords}
+    />
+  );
 
   return (
     <div className="fixed inset-0 z-[60] bg-background flex flex-col">
