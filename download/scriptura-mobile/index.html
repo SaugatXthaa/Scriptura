@@ -1,0 +1,2158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scriptura — Songs · Tuner · Chords · Metronome</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Crimson+Pro:wght@400;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0d0f0e; --panel:#161917; --panel2:#1d211e; --line:rgba(255,255,255,.08);
+  --ink:#eef3ee; --mut:#9aa5a0; --dim:#6b7671;
+  --grn:#22c55e; --grn2:#4ade80; --grnsoft:rgba(34,197,94,.15);
+  --blu:#4aa8e8; --org:#f5993d; --pur:#c94ff0; --gd:#3ddc84; --red:#ef4444;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{background:#000; color:var(--ink); height:100dvh; overflow:hidden;
+  font-family:Inter,"Noto Sans Devanagari",system-ui,-apple-system,sans-serif; font-size:15px; line-height:1.45}
+button{font-family:inherit;border:none;background:none;cursor:pointer;color:inherit;padding:0}
+input,select{font-family:inherit}
+
+/* mobile app shell — phone column on desktop, full screen on mobile */
+#app{height:100dvh;max-width:520px;margin:0 auto;display:flex;flex-direction:column;background:var(--bg);
+  position:relative;box-shadow:0 0 60px rgba(0,0,0,.6)}
+@media (min-width:560px){ #app{border-left:1px solid var(--line);border-right:1px solid var(--line)} }
+.wrap{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 16px 24px;scrollbar-width:none}
+.wrap::-webkit-scrollbar{display:none}
+
+/* bottom tab bar — clean minimal like the reference */
+.tabbar{flex:0 0 auto;display:flex;background:rgba(12,14,13,.97);border-top:1px solid var(--line);
+  padding:6px 6px calc(8px + env(safe-area-inset-bottom));z-index:60}
+.tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:5px 0 2px;
+  color:#7d8681;font-size:11px;font-weight:600}
+.tabbar button svg{width:22px;height:22px}
+.tabbar button.on{color:var(--grn2)}
+
+/* generic */
+.chiprow{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;scrollbar-width:none}
+.chiprow::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;min-width:38px;height:36px;padding:0 12px;border-radius:99px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;background:rgba(255,255,255,.06);color:var(--ink)}
+.chip.on{background:var(--grn);color:#fff}
+.chip.ghost.on{background:var(--grnsoft);color:var(--grn2);outline:1.5px solid rgba(34,197,94,.4)}
+.note{font-size:11px;color:var(--dim);text-align:center;margin:10px 0 0}
+.err{color:var(--red);font-size:12px;text-align:center;padding:4px 0}
+
+/* song list */
+.sechead{font-size:12px;font-weight:700;color:var(--dim);margin:16px 2px 8px;text-transform:uppercase;letter-spacing:.07em}
+.songrow{width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:12px 14px;border-radius:14px;background:var(--panel);border:1px solid var(--line);margin-bottom:8px}
+.badge{flex:0 0 auto;width:38px;height:38px;border-radius:99px;background:var(--grn);color:#fff;font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center}
+.songrow .ti{font-weight:700;font-size:15px}
+.songrow .meta{font-size:11.5px;color:var(--mut);margin-top:2px}
+
+/* ── lyrics screen ─────────────────────────────── */
+.lyrhead{position:sticky;top:0;z-index:40;background:rgba(13,15,14,.96);backdrop-filter:blur(6px);padding:12px 0 4px;border-bottom:1px solid var(--line)}
+.lh-top{display:flex;align-items:center;gap:8px}
+.iconb{width:36px;height:36px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.07);flex:0 0 auto;color:var(--ink)}
+.songtitle{flex:1;text-align:center;font-weight:700;font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lh-mid{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 2px 6px}
+.keybox{text-align:center;min-width:50px}
+.keybox b{display:block;font-size:19px;font-weight:800}
+.keybox span{font-size:10px;color:var(--dim)}
+.langt{display:flex;background:rgba(255,255,255,.07);border-radius:99px;padding:3px}
+.langt button{padding:6px 14px;border-radius:99px;font-size:12.5px;font-weight:700;color:var(--mut)}
+.langt button.on{background:var(--grn);color:#fff}
+.toolbar{display:flex;gap:6px;align-items:center;overflow-x:auto;padding:4px 0 10px;scrollbar-width:none}
+.toolbar::-webkit-scrollbar{display:none}
+.tb{flex:0 0 auto;display:flex;align-items:center;gap:5px;padding:6px 10px;border-radius:11px;background:rgba(255,255,255,.07);font-size:12px;font-weight:700;color:var(--ink)}
+.tb button{padding:2px 8px;border-radius:7px;font-size:13px;font-weight:800;background:rgba(255,255,255,.1);color:var(--ink)}
+.tb .val{min-width:26px;text-align:center}
+.tb.on{background:var(--grn);color:#fff}
+.tb.on button{background:rgba(255,255,255,.25);color:#fff}
+
+/* lyrics body — word-anchored chords: every [chord] marker wraps the text that
+   follows it in an inline anchor, and the chord sits absolutely above that
+   anchor. The lyric text flows and wraps exactly like plain text, while each
+   chord rides precisely above its own syllable — same mapping as the
+   reference app, no measuring, no grid gaps. */
+.lyrbody{padding:8px 0 40px; --lfs:19px; --cfs:max(12px, calc(var(--lfs) - 5px))}
+.cline{margin:0 0 clamp(10px,3vw,15px); color:var(--ink);
+  font-family:"Noto Sans Devanagari",Inter,sans-serif;
+  font-size:var(--lfs); line-height:2.02}
+.cline.plain{line-height:1.75}
+.lyrbody.en .cline{font-family:"Crimson Pro",Georgia,serif;font-weight:500}
+.ach{position:relative}
+.ach .c{position:absolute; bottom:calc(100% - .18em); left:-.12em; display:flex; gap:.45em;
+  font-family:Inter,sans-serif; font-weight:700; font-size:var(--cfs); line-height:1.25;
+  color:var(--grn2); white-space:nowrap; pointer-events:none}
+.cline .lead .c{left:0}
+.tails{position:relative; display:inline-block; min-width:.55em}
+.tails .c{position:absolute; bottom:calc(100% - .18em); right:0; display:flex; gap:.6em;
+  font-family:Inter,sans-serif; font-weight:700; font-size:var(--cfs); line-height:1.25;
+  color:var(--grn2); white-space:nowrap}
+.cline.brk{height:clamp(14px,4vw,20px)}
+.cline.co{position:relative; height:calc(var(--cfs) * 1.7); margin-bottom:8px;
+  display:flex; align-items:flex-end; gap:.7em}
+.cline.co .chd{font-family:Inter,sans-serif; font-weight:700; font-size:var(--cfs); color:var(--grn2); line-height:1}
+
+/* ── Select tuning pages ─────────────────────── */
+.pghead{display:flex;align-items:center;padding:12px 2px 10px;position:sticky;top:0;background:rgba(13,15,14,.96);backdrop-filter:blur(8px);z-index:40;border-bottom:1px solid var(--line)}
+.pghead b{flex:1;text-align:center;font-size:17px;font-weight:700}
+.pghead .sp{width:40px}
+.pghead button{width:40px;height:40px;display:flex;align-items:center;justify-content:center;color:var(--ink)}
+.pgttl{font-size:clamp(23px,6.5vw,28px);font-weight:800;margin:16px 2px 4px}
+.secsub{font-size:clamp(19px,5.5vw,23px);font-weight:800;margin:20px 2px 2px}
+.instrow{display:flex;align-items:center;gap:14px;width:100%;padding:15px 2px;border-bottom:1px solid var(--line);text-align:left;color:var(--ink)}
+.hex{width:36px;height:38px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;color:#9aa5a0}
+.instrow>span{flex:1;font-size:17px;font-weight:600}
+.instrow .chv{color:#5f6862}
+.lock{color:#eab308}
+.tunrow{display:flex;align-items:center;gap:10px;width:100%;padding:14px 2px;border-bottom:1px solid var(--line);text-align:left;color:var(--ink)}
+.tunrow .nm{flex:1;min-width:0}
+.tunrow .nm b{display:block;font-size:16px;font-weight:700}
+.tunrow .nm span{display:block;font-size:13px;color:var(--mut);margin-top:1px}
+.npillrow{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:55%}
+.npill{background:#26292c;color:#cfd4d8;font-size:11.5px;font-weight:700;padding:4px 7px;border-radius:7px;font-family:Inter,sans-serif;white-space:nowrap}
+
+/* ── GuitarTuna tuner ──────────────────────────── */
+.ttop{display:flex;align-items:center;justify-content:space-between;padding:14px 2px 2px}
+.wordmark{font-size:clamp(22px,6vw,28px);font-weight:800;letter-spacing:-.02em}
+.wordmark em{font-style:normal;color:var(--grn2)}
+.auto{display:flex;align-items:center;gap:9px;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--mut)}
+.sw{width:52px;height:30px;border-radius:99px;background:#2a2f2c;position:relative;transition:.2s}
+.sw i{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:99px;background:#8b9490;transition:.2s}
+.sw.on{background:var(--grn)}
+.sw.on i{left:25px;background:#fff}
+.instrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 2px 4px;flex-wrap:wrap}
+.instname{font-size:16px;font-weight:700}
+.instname span{font-size:12px;color:var(--mut);font-weight:500}
+.instname svg{vertical-align:-1px;margin-left:2px;color:var(--mut)}
+.instgo{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 6px;text-align:left}
+.instctl{display:flex;gap:6px}
+.msel{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:9px;height:32px;font-size:11.5px;font-weight:600;padding:0 6px;max-width:130px}
+.tunerstage{position:relative;border-radius:20px;background:
+  linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
+  linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+  background-size:26px 26px; background-color:#101312;
+  padding:8px 8px 14px; overflow:hidden}
+.needlezone{position:relative;height:120px}
+.nline{position:absolute;left:50%;top:0;bottom:0;width:2px;background:rgba(255,255,255,.28);transform:translateX(-50%);transition:none}
+.ncirc{position:absolute;left:50%;top:30px;width:60px;height:60px;margin-left:-30px;border-radius:99px;border:3.5px solid rgba(255,255,255,.88);background:transparent;transition:transform .08s linear;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;color:var(--ink)}
+.ncirc.intune{border-color:var(--grn2);box-shadow:0 0 22px rgba(74,222,128,.35);color:var(--grn2)}
+.ncirc::after{content:"";position:absolute;bottom:-10px;left:50%;margin-left:-6px;width:0;height:0;
+  border-left:6px solid transparent;border-right:6px solid transparent;border-top:9px solid currentColor}
+.flb,.shb{position:absolute;top:52px;font-size:26px;color:rgba(255,255,255,.8);font-family:Georgia,serif;line-height:1}
+.flb{left:12px}.shb{right:12px}
+.nbig{position:absolute;left:50%;top:88px;transform:translateX(-50%);font-size:0;white-space:nowrap}
+.nbig b{font-size:34px;font-weight:800}
+.nbig span{font-size:14px;color:var(--mut);font-weight:600}
+.stpill{display:block;margin:4px auto 0;max-width:92%;background:rgba(255,255,255,.08);color:var(--ink);
+  border-radius:22px;padding:12px 18px;font-size:14.5px;text-align:center;font-weight:500}
+.stpill.intune{background:var(--grnsoft);color:var(--grn2);font-weight:700}
+.stpill .hz{font-size:11px;color:var(--dim);margin-left:8px}
+.headwrap{display:flex;align-items:flex-start;justify-content:center;gap:2px;padding-top:16px}
+.scol{display:flex;flex-direction:column;gap:clamp(10px,2.5vw,16px);justify-content:flex-start;padding-top:14px}
+.scirc{width:clamp(44px,12vw,54px);height:clamp(44px,12vw,54px);border-radius:99px;background:#1e2220;border:1px solid rgba(255,255,255,.07);color:var(--ink);font-size:16px;font-weight:700;flex:0 0 auto}
+.scirc.hit{background:#2b332e;border-color:rgba(74,222,128,.55);color:var(--grn2)}
+.scirc.lock{background:var(--grn);border-color:var(--grn2);color:#fff}
+.scirc svg{pointer-events:none}
+.microw{display:flex;justify-content:center;padding-top:12px}
+.micb{width:56px;height:56px;border-radius:99px;background:#1e2220;border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.7)}
+.micb.on{background:var(--grn);color:#fff;border-color:transparent}
+.voldot{width:100%;height:4px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:10px}
+.voldot i{display:block;height:100%;width:0;background:var(--blu);transition:width .1s}
+.micnote{background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.25);border-radius:12px;padding:10px 12px;font-size:11.5px;color:var(--grn2);margin:10px 0}
+
+/* ── Chord library (GuitarTuna style) ──────────── */
+.clhead{display:flex;align-items:center;padding:12px 2px 0}
+.clhead b{flex:1;text-align:center;font-size:17px;font-weight:700}
+.clhead .sp{width:40px}
+.clhead button{width:40px;height:40px;border-radius:12px;color:var(--ink);font-size:24px;font-family:Georgia,serif;line-height:1}
+.rootrow{display:flex;align-items:center;gap:clamp(16px,5vw,30px);overflow-x:auto;padding:14px 2px 13px;scrollbar-width:none;border-bottom:1px solid var(--line)}
+.rootrow::-webkit-scrollbar{display:none}
+.rootrow button{flex:0 0 auto;font-size:clamp(30px,9vw,42px);color:#828a85;font-family:Georgia,serif;line-height:1;font-weight:600}
+.rootrow button.on{color:#fff;font-weight:700}
+.typerow{display:flex;align-items:center;gap:clamp(18px,5.5vw,34px);overflow-x:auto;padding:13px 2px;scrollbar-width:none;border-bottom:1px solid var(--line)}
+.typerow::-webkit-scrollbar{display:none}
+.typerow button{flex:0 0 auto;font-size:clamp(22px,6.5vw,32px);color:#828a85;font-family:Georgia,serif;line-height:1}
+.typerow button.on{color:#fff;font-weight:600}
+.pager{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin-top:6px}
+.pager::-webkit-scrollbar{display:none}
+.page{flex:0 0 100%;scroll-snap-align:center;display:flex;align-items:center;justify-content:center;padding:10px 0}
+.dots{display:flex;gap:10px;justify-content:center;align-items:center}
+.dots i{width:12px;height:12px;border-radius:99px;background:#8a8d90}
+.dots i.on{background:#fff;width:13px;height:13px}
+.gtdiag{width:min(320px,82vw)}
+.gtbot{display:flex;align-items:center;gap:10px;padding:8px 8px 0}
+.gtbot button{width:58px;height:58px;border-radius:16px;background:#26292c;display:flex;align-items:center;justify-content:center;color:#e8ece9;flex:0 0 auto}
+.gtbot button.on{background:var(--grnsoft);color:var(--grn2)}
+.gtbot .dots{flex:1}
+.gtdiag text{font-family:Inter,sans-serif}
+/* progressions */
+.prog{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.prog h4{margin:0;font-size:14.5px;font-weight:700}
+.prog .dgs{font-size:12px;color:var(--grn2);margin:3px 0 8px;font-weight:600;letter-spacing:.03em}
+.prog .mini{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.prog .mini::-webkit-scrollbar{display:none}
+.prog .mini .mi{flex:0 0 auto;width:74px;background:#101312;border-radius:8px;padding:4px 2px 6px;text-align:center}
+.prog .mini .mi b{display:block;font-size:12.5px;font-family:Georgia,serif;color:var(--ink)}
+.prog .mini .mi svg{width:100%;display:block}
+.prog .playb{background:var(--grn);color:#fff;font-weight:700;font-size:12.5px;border-radius:9px;padding:6px 12px;margin-top:8px;display:inline-flex;align-items:center;gap:6px}
+.prog .playb svg{pointer-events:none}
+
+/* ── Metronome ─────────────────────────────────── */
+.bpmrow{display:flex;align-items:center;justify-content:center;gap:clamp(18px,6vw,34px);padding:16px 0 6px}
+.bpb{width:52px;height:52px;border-radius:99px;border:2px solid #4a504c;color:var(--ink);font-size:24px;display:flex;align-items:center;justify-content:center}
+.bpval{text-align:center}
+.bpval b{font-size:clamp(44px,13vw,62px);font-weight:800;line-height:1}
+.bpval span{display:block;font-size:15px;color:var(--mut);margin-top:4px}
+.dialwrap{display:flex;justify-content:center;padding:8px 0 0}
+.beatdots{display:flex;gap:14px;justify-content:center;align-items:center;padding:14px 0 0}
+.beatdots i{width:14px;height:14px;border-radius:99px;background:#565b60;transition:transform .1s,background .1s}
+.beatdots i.on{background:#e8ece9;transform:scale(1.3)}
+.tspillwrap{text-align:center;padding:14px 0 4px}
+.tspill{display:inline-block;border:2px solid #4a504c;border-radius:99px;padding:10px 30px;font-size:17px;font-weight:700;color:var(--ink)}
+.tspillwrap span{display:block;font-size:14px;color:var(--mut);margin-top:6px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="wrap" id="view"></div>
+  <nav class="tabbar" id="tabbar">
+    <button data-tab="songs" class="on">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      <span>Songs</span>
+    </button>
+    <button data-tab="tune">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="6"/><circle cx="12" cy="9" r="1.6" fill="currentColor" stroke="none"/><path d="M12 15v3M10 21h4M12 18v3"/></svg>
+      <span>Tune</span>
+    </button>
+    <button data-tab="chords">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 4v16M11 4v16M15 4v16M19 4v16M3 10h18M3 15h18"/></svg>
+      <span>Chords</span>
+    </button>
+    <button data-tab="metro">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 3h5l4.5 18h-14z"/><path d="M12 12 16.5 6"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg>
+      <span>Metronome</span>
+    </button>
+  </nav>
+</div>
+<div id="overlay" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:90;display:none;align-items:center;justify-content:center;padding:20px"><div id="sheet" style="position:relative;background:#161917;border:1px solid var(--line);border-radius:18px;padding:20px;max-width:340px;width:100%;max-height:92vh;overflow-y:auto;text-align:center"></div></div>
+
+<script>
+"use strict";
+/* ══════════ SONGS — lyrics with inline [chord] markers ══════════ */
+const SONGS = [
+ {
+  id:"s1", number:3, title:"Ishwor Maharajalai", book:"Bhajan", scale:"G", beat:"3/4",
+  ne:`१: देई[G]श्वर महाराजलाईगर प्र णाम, [D] [G] [Am] [D7] [G]
+अै मान उनकागुण,[G]सामर्थ रप्रेम, [A7] [D]
+जो[Em]हाम्रा छन्दाल ररक्षक सधैं, [C] [G] [D]
+जो[C]बसछन् प्रतापमा पहिरनस्तुतकालाई। [D] [C] [D7] [G]
+
+२: प्र[G]ताप अनितेज तगरप्रकाश, [D] [G] [Am] [D7] [G]
+हो बस्त्रउज्यालो,डेरा आकाश, [D] [G] [A7] [D]
+
+कोरस :
+ईश्वरको[C]प्रेम कति प्रशस्त, छ बहुमूल्य [F]अपार [G7] [C]`,
+  en:`1: i[G]shwor mahaaraajalaaigarapranaam, [D] [G] [Am] [D7] [G]
+añ maan unkaagun,[G]saamartha raprem, [A7] [D]
+jo[Em]haamraa chandhaal rarakchyek sadhaiñ, [C] [G] [D]
+jo[C]baschan prataapmaa pahiranastutakaalai. [D] [C] [D7] [G]
+
+2: pra[G]taap anitej tagaraprakaash, [D] [G] [Am] [D7] [G]
+ho bastraujyaalo,deraa aakaash, [D] [G] [A7] [D]
+
+chorus:
+ishworko[C]prem kati prashasta, cha bahumulya [F]apaar [G7] [C]`
+ },
+ {
+  id:"s2", number:15, title:"Ishworko Prem Cha", book:"Bhajan", scale:"C", beat:"3/4",
+  ne:`९: [C]ईश्वरको प्रेम छकतिमहान्, [F]वर्णन [C]गरी नसकिने, [G7] [C]
+तारागणदेखि[F]अड्डाउघ्य्, [C]पातालसम्म फैलिएको, [G7] [C]
+विशामर[F]हित आत्माकोलागि, [C]ईश्वरलेपुत्र दिए, [G7] [C]
+पापको का[F]लो दागलाई मेटाई, [C]हिउँजस्तोसेतो पार। [G7] [C]
+
+२: अफ्सोसी दिन जब बिनेछन्, सांसारिक राज्य नाश हुनेछ,
+प्रथेना नगर्ने, हरेक जन मृत्यु भनी बोलाउनेछ,
+ईश्वरको प्रेम रहने अड्डैं, कति छ दुद्र र महान्,
+अनुग्रह आदम वंशलाई, भनी गाउनेछन् दुतगण।
+
+३: समुद्र मसीले भरेको, आकाश पन्भएको भए,
+हर रुखको डाँठ कलम बनेको, र हरेक मानिस लेखक भए,
+लेखन ईश्वरको महान् प्रेम, समुद्र सुकिजान्थ्यो,
+न त अटाउँथ्यो आकाशमा, वर्णन त्यो दिव्य प्रेमको।
+
+कोरस :
+ईश्वरको[C]प्रेम कति प्रशस्त, छ बहुमूल्य [F]अपार [G7] [C]`,
+  en:`1: [C]ishworko prem chakatimahaan, [F]barnan [C]gari nasakine, [G7] [C]
+taaraagnadekhi[F]ajhaucca, [C]paataalsamma failiyeko, [G7] [C]
+bishraamra[F]hit aatmaakolaagi, [C]ishworleputra diye, [G7] [C]
+paapko kaa[F]lo daaglaai metaai, [C]hiunjastoseto paare. [G7] [C]
+
+2: afsosi din jab binenechhan, saamsaarik raajya naash hunechha,
+prathena nagarne, harek jan mrityu bhani bolaaunechha,
+ishworko prem rahne addaain, kati chha dudra ra mahaan,
+anugraha aadam banshlaai, bhani gaaunenechhan dutagan.
+
+3: samudra masile bhareko, aakaash panbhareko bhaye,
+har rukhko daanth kalam baneko, ra harek maanis lekhak bhaye,
+lekhan ishworko mahaan prem, samudra sukijaanthyo,
+na ta ataauthyo aakaashmaa, varnan tyo divya premko.
+
+chorus:
+ishworko[C]prem kati prashasta, cha bahumulya [F]apaar [G7] [C]`
+ },
+ {
+  id:"s3", number:21, title:"Aaja Feri Bhettayo", book:"Bhajan", scale:"C", beat:"4/4",
+  ne:null,
+  en:`     [C] [Am]                      [F]
+([C]Aaja  feri bheTTaayo )×2 tapaaiñ-ko
+              [C]
+anugraha-le
+[C] [Am]             [F]                    [C]
+([C]Ani  feri meTaayo )×2 mero adharma-laai
+[C]     [Am]                                [F]
+([C]GhamaNDa garne Thaauñ nai chaina )×2
+                  [C]
+tapaaiñ-ko krus aghi
+[C]                                       [Am]
+([C]Lathaa-lingagai hun-cha jivan tapaaiñ-ko
+anugraha binaa,
+[G]                    [Am]
+Astitwa kahaañ rahan-cha tapaaiñ-le
+         [F]
+na-thaame-samma)×2
+
+[C]   [Am]                   [F]   [C] [Am]
+Mero baare sadhaiñ bhari  asal kuraa socnu
+     [F]                    [C]
+hune, mero aafno tapaaiñ
+[C]    [Am]                   [F]             [F]
+Harek pala merai laagi pitaa aghi ubhi-dine,
+              [C]
+tapaaiñ mero Yeshu
+[C]   [Am]                  [F]      [C]  [Am]
+TuT-cha jaba mero riday  tapaaiñ mero najik
+      [F]
+basi ma-sangai runu-huncha
+[C]                             [Am]
+([C]Yesai-le najik-maa aauñ-chu tapaaiñ-ko
+parvati-lai cumpna)`
+ },
+ {
+  id:"s4", number:34, title:"Achammako Anugrahale", book:"Bhajan", scale:"C", beat:"4/4",
+  ne:`    [C]           [F]        [C]
+१: अचम्मको अनुग्रहले
+     [Am]   [D]            [G]
+बाँच्यो तुच्छ प्राण मेरो
+[C]                [F]               [C]
+हराएको थिएँ अब पाएको छु
+    [Am]   [G]     [C]
+अन्धो देख्ने भएँ।
+
+    [C]             [F]      [C]
+२: अनुग्रहले ईश्वरको भय
+   [Am]    [D]      [G]
+अनुग्रहले शान्ति
+[C]                [F]                  [C]
+कस्तो अमूल्य स्वाद अनुग्रहको
+   [Am]    [G]       [C]
+जब विश्वास गरेँ।
+
+    [C]                 [F]   [C]
+३: अनेकौँ जोखिम परीक्षा
+    [Am]   [D]     [G]
+भएर आइपुगेँ,
+[C]                      [F]                [C]
+यहाँसम्म ल्याउने त्यो अनुग्रहले
+    [Am]      [G]       [C]
+पुग्नेछ स्वर्ग मै।
+
+    [C]                [F]       [C]
+४: प्रभुको वाचा भलाईको
+    [Am]     [D]    [G]
+यो मेरो भरोसा
+[C]                 [F]            [C]
+उहाँ नै मेरो सूर्य र ढाल`,
+  en:`     [C]              [F]        [C]
+1:  Acamma-ko anugraha-le
+       [Am]     [D]                  [G]
+Baañcyo tuc-cha praaN mero
+[C]                      [F]                 [C]
+Haraaye-ko thiyañ aba paaiye-ko chu
+    [Am]        [G]           [C]
+Andho dekhne bhayeñ.
+
+     [C]              [F]         [C]
+2:  Anugraha-le ishwor-ko bhaya
+    [Am]         [D]       [G]
+Anugraha-le shaanti
+[C]                   [F]                   [C]
+Kasto amulya swaada anugraha-ko
+    [Am]      [G]           [C]
+Jaba bishwaas gareñ.
+
+     [C]                  [F]    [C]
+3:  Anekauñ jokhim parikchyaa
+     [Am]     [D]       [G]
+Bhayera aaipugeñ,
+[C]                        [F]                 [C]
+Yahaañ-samma lyaaune tyo anugraha-le
+     [Am]         [G]         [C]
+Pugne-chu sworga mai.
+
+     [C]               [F]         [C]
+4:  Prabhu-ko baacaa bhalaai-ko
+     [Am]       [D]     [G]
+Yo mero bharosaa
+[C]                  [F]             [C]
+Uhaañ nai mero surya ra Dhaal`
+ },
+ {
+  id:"s5", number:47, title:"Aaja Feri Ma", book:"Bhajan", scale:"F", beat:"4/4",
+  ne:`  [F]          [A#]                [C]         [F]
+( आज फेरी म, परमेश्वरलाई भेटुन आएको छु
+[F]           [A#]                  [C]        [F]
+आनन्दित छु म, परमेश्वरलाई जान्न पाएको छु ) २
+      [Cm]                    [A#]
+र उहाँले उहाँले पठाउनु भएको
+[C]
+ख्रीष्टलाई चिन्न पाएको छु
+[F]         [A#]
+आज फेरी म.......
+
+          [F]                          [A#]
+अनन्त जीवन भनेको के हो भन्नी सोध्नु भने कसैले
+          [C]
+येशूलाई चिन्नु ने, पितालाई चिन्नु ने
+[A#]             [F]
+अनन्त जीवन हो पापको धमा हुनछ (कसरी)२
+       [A#]
+भन्नी खोज्छुन भने कसैले
+          [C]
+येशूको रगत जो क्रुशमा बगेको
+[A#]                 [F]                       [C]
+पापलाई घुनलाई हो विश्वास गरी खुब येशु माथि
+        [A#]         [C7]         [C]
+पाउँ अनन्त जीवन पाप धमा र मुक्ति
+[F]
+आज फेरि......
+
+( आज फेरी म, खुब येशूलाई भेटुन आएँको छु
+आनन्दित छु म, खुब प्रभूलाई जान पाएँको छु )×२
+र उहाँले उहाँले पठाउनु भएको`,
+  en:null
+ }
+];
+/* ══════════ CHORD DATA + ENGINES ══════════ */
+const NOTE_NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const ALL_ROOTS = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const FLAT_ROOTS = ["C","Db","D","Eb","E","F","Gb","G","Ab","A","Bb","B"];
+const FLAT_TO_SHARP = {Db:"C#", Eb:"D#", Gb:"F#", Ab:"G#", Bb:"A#"};
+/* colorful-fingers hand icon (reference-app style) */
+const HAND_SVG = `<svg width="30" height="30" viewBox="0 0 34 34">
+  <rect x="6.5" y="9" width="5" height="13" rx="2.5" fill="#fff"/><circle cx="9" cy="9.6" r="2.6" fill="#4aa8e8"/>
+  <rect x="12.5" y="4.5" width="5" height="17.5" rx="2.5" fill="#fff"/><circle cx="15" cy="5.1" r="2.6" fill="#f5993d"/>
+  <rect x="18.5" y="6" width="5" height="16" rx="2.5" fill="#fff"/><circle cx="21" cy="6.6" r="2.6" fill="#c94ff0"/>
+  <rect x="24.5" y="9.5" width="5" height="12.5" rx="2.5" fill="#fff"/><circle cx="27" cy="10.1" r="2.6" fill="#ef6a85"/>
+  <path d="M7.5 19 C6.5 27 10.5 30.8 16 30.8 C21.5 30.8 26.5 28 27 21.5 L27 19 Z" fill="#fff"/>
+  <rect x="1.5" y="16.5" width="7" height="4.4" rx="2.2" fill="#fff" transform="rotate(-32 5 18.7)"/>
+</svg>`;
+const CHORD_TYPES = [
+  {id:"major",suffix:"",    label:"major", intervals:[0,4,7]},
+  {id:"minor",suffix:"m",   label:"minor", intervals:[0,3,7]},
+  {id:"5",    suffix:"5",   label:"5",     intervals:[0,7]},
+  {id:"7",    suffix:"7",   label:"7",     intervals:[0,4,7,10]},
+  {id:"maj7", suffix:"maj7",label:"maj7",  intervals:[0,4,7,11]},
+  {id:"m7",   suffix:"m7",  label:"m7",    intervals:[0,3,7,10]},
+  {id:"sus4", suffix:"sus4",label:"sus4",  intervals:[0,5,7]},
+  {id:"sus2", suffix:"sus2",label:"sus2",  intervals:[0,2,7]},
+  {id:"dim",  suffix:"dim", label:"dim",   intervals:[0,3,6]},
+  {id:"aug",  suffix:"aug", label:"aug",   intervals:[0,4,8]},
+  {id:"6",    suffix:"6",   label:"6",     intervals:[0,4,7,9]},
+  {id:"m6",   suffix:"m6",  label:"m6",    intervals:[0,3,7,9]},
+  {id:"add9", suffix:"add9",label:"add9",  intervals:[0,4,7,2]},
+  {id:"m7b5", suffix:"m7b5",label:"m7b5",  intervals:[0,3,6,10]}
+];
+const INSTRUMENTS = {
+  guitar:{label:"Guitar", strings:"6-string", open:[40,45,50,55,59,64]},
+  ukulele:{label:"Ukulele", strings:"4-string", open:[69,64,60,67]}, // A4 E4 C4 G4 (string 1..4)
+  bass:{label:"Bass guitar", strings:"4-string", open:[28,33,38,43]}, // E1 A1 D2 G2
+  piano:{label:"Piano", strings:"", open:null}
+};
+/* ── Tuner instruments & real tunings (reference-app structure) ──
+   pegs: tuning-machine count per side · pills: string indices (0 = lowest)
+   shown in each column, top→bottom, exactly like the reference screens */
+const TUNER_INSTR = {
+  guitar6:  {name:"Guitar 6-string",  head:"acoustic",  pegs:{left:3, right:3}, pills:{left:[3,4,5],      right:[2,1,0]}},
+  guitar7:  {name:"Guitar 7-string",  head:"electric7", pegs:{left:4, right:3}, pills:{left:[3,2,1,0],    right:[4,5,6]}},
+  guitar12: {name:"Guitar 12-string", head:"black12",   pegs:{left:6, right:6}, pills:{left:[4,5,2,3,0,1],right:[6,7,8,9,10,11]}},
+  bass4:    {name:"Bass 4-string",    head:"jbass",     pegs:{left:4, right:0}, pills:{left:[1,0],        right:[2,3]}},
+  bass5:    {name:"Bass 5-string",    head:"modern5",   pegs:{left:3, right:2}, pills:{left:[2,1,0],      right:[3,4]}},
+  uke:      {name:"Ukulele",          head:"ukulele",   pegs:{left:2, right:2}, pills:{left:[1,0],        right:[2,3]}},
+  violin:   {name:"Violin",           head:"violin",    pegs:{left:2, right:2}, pills:{left:[0,1],        right:[2,3]}},
+  cello:    {name:"Cello",            head:"violin",    pegs:{left:2, right:2}, pills:{left:[0,1],        right:[2,3]}},
+  mandolin: {name:"Mandolin",         head:"mandolin",  pegs:{left:2, right:2}, pills:{left:[0,1],        right:[2,3]}},
+  banjo:    {name:"Banjo",            head:"banjo",     pegs:{left:4, right:1}, pills:{left:[3,2,1,0],    right:[4]}},
+  chromatic:{name:"Chromatic tuner",  head:"none",      pegs:{left:0, right:0}, pills:{left:[],           right:[]}}
+};
+const TUNING_FAMILIES = [
+  {key:"guitar", label:"Guitar", hex:"G", heads:[
+    {fam:"Guitar 6-string", inst:"guitar6", tunings:[
+      {id:"g6std",   name:"Standard",       notes:["E2","A2","D3","G3","B3","E4"]},
+      {id:"g6dropd", name:"Drop D",         notes:["D2","A2","D3","G3","B3","E4"]},
+      {id:"g6openg", name:"Open G",         notes:["D2","G2","D3","G3","B3","D4"]},
+      {id:"g6dadgad",name:"DADGAD",         notes:["D2","A2","D3","G3","A3","D4"]},
+      {id:"g6half",  name:"Half step down", notes:["D#2","G#2","C#3","F#3","A#3","D#4"]}]},
+    {fam:"Guitar 7-string", inst:"guitar7", tunings:[
+      {id:"g7std",   name:"Standard", notes:["B1","E2","A2","D3","G3","B3","E4"]},
+      {id:"g7dropa", name:"Drop A",   notes:["A1","E2","A2","D3","G3","B3","E4"]}]},
+    {fam:"Guitar 12-string", inst:"guitar12", tunings:[
+      {id:"g12std",  name:"Standard", notes:["E2","E3","A2","A3","D3","D4","G3","G4","B3","B3","E4","E4"]}]}]},
+  {key:"bass", label:"Bass", hex:"B", heads:[
+    {fam:"Bass 4-string", inst:"bass4", tunings:[
+      {id:"b4std",   name:"Standard", notes:["E1","A1","D2","G2"]},
+      {id:"b4dropd", name:"Drop D",   notes:["D1","A1","D2","G2"]}]},
+    {fam:"Bass 5-string", inst:"bass5", tunings:[
+      {id:"b5std",   name:"Standard", notes:["B0","E1","A1","D2","G2"]}]}]},
+  {key:"uke", label:"Ukulele", hex:"U", heads:[
+    {fam:"Ukulele", inst:"uke", tunings:[
+      {id:"ukestd",  name:"Standard", notes:["G4","C4","E4","A4"]},
+      {id:"ukebari", name:"Baritone", notes:["D3","G3","B3","E4"]}]}]},
+  {key:"violin", label:"Violin family", hex:"V", heads:[
+    {fam:"Violin", inst:"violin", tunings:[{id:"vstd", name:"Standard", notes:["G3","D4","A4","E5"]}]},
+    {fam:"Cello",  inst:"cello",  tunings:[{id:"cstd", name:"Standard", notes:["C2","G2","D3","A3"]}]}]},
+  {key:"mandolin", label:"Mandolin", hex:"M", heads:[
+    {fam:"Mandolin", inst:"mandolin", tunings:[{id:"mstd", name:"Standard", notes:["G3","D4","A4","E5"]}]}]},
+  {key:"banjo", label:"Banjo", hex:"B", heads:[
+    {fam:"Banjo 5-string", inst:"banjo", tunings:[{id:"bnstd", name:"Open G", notes:["D3","G3","B3","D4","G4"]}]}]},
+  {key:"chromatic", label:"Chromatic tuner", hex:"C", heads:[
+    {fam:"Chromatic tuner", inst:"chromatic", tunings:[{id:"chrstd", name:"Chromatic", notes:["C3","C#3","D3","D#3","E3","F3","F#3","G3","G#3","A3","A#3","B3","C4","C#4","D4","D#4","E4","F4","F#4","G4","G#4","A4","A#4","B4"]}]}]}
+];
+function findFamilyHead(inst){
+  for(const f of TUNING_FAMILIES) for(const h of f.heads) if(h.inst===inst) return h;
+  return null;
+}
+const A4_OPTIONS = [430,432,434,436,438,440,442,444,446,448,450];
+const WHITE_KEYS = ["C","D","E","F","G","A","B"];
+const BLACK_AFTER = {C:"C#",D:"D#",F:"F#",G:"G#",A:"A#"};
+const FINGER_COLORS = ["#4aa8e8","#f5993d","#c94ff0","#3ddc84"]; // 1..4
+const PROGRESSIONS = [
+  {name:"Worship — I·IV·V·I",  dgs:"I  IV  V  I",  degs:[1,4,5,1]},
+  {name:"Pop — I·V·vi·IV",     dgs:"I  V  vi  IV", degs:[1,5,6,4]},
+  {name:"Sensitive — vi·IV·I·V",dgs:"vi  IV  I  V", degs:[6,4,1,5]},
+  {name:"Jazz — ii·V·I",       dgs:"ii  V  I",     degs:[2,5,1]},
+  {name:"Circle — I·vi·ii·V",  dgs:"I  vi  ii  V", degs:[1,6,2,5]},
+  {name:"12-bar blues — I·IV·I·V", dgs:"I  IV  I  V", degs:[1,4,1,5]}
+];
+const DEG_SEMI = [0,2,4,5,7,9,11], DEG_TYPE = ["major","minor","minor","major","major","minor","dim"];
+
+function transposeChord(chord, semitones){
+  if(!chord || !semitones) return chord;
+  const slashIdx = chord.indexOf("/");
+  const main = slashIdx===-1 ? chord : chord.slice(0,slashIdx);
+  const bass = slashIdx===-1 ? null : chord.slice(slashIdx+1);
+  const one = (note)=>{
+    const m = note.match(/^([A-G][#b]?)(.*)$/);
+    if(!m) return note;
+    const flat = {Db:"C#",Eb:"D#",Gb:"F#",Ab:"G#",Bb:"A#"};
+    const root = flat[m[1]] || m[1];
+    const idx = NOTE_NAMES.indexOf(root);
+    if(idx===-1) return note;
+    return NOTE_NAMES[(idx+semitones+48)%12] + m[2];
+  };
+  return bass===null ? one(main) : one(main)+"/"+one(bass);
+}
+function midiToFreq(m, a4=440){ return a4*Math.pow(2,(m-69)/12); }
+function noteToFrequency(n, oct, a4=440){
+  const i = NOTE_NAMES.indexOf(n);
+  return i<0 ? 0 : a4*Math.pow(2,((oct+1)*12+i-69)/12);
+}
+/* finger assignment: lowest fret = 1 (barre if ≥2 strings), then 2,3,4 */
+function assignFingers(frets){
+  const byF = {};
+  frets.forEach((f,i)=>{ if(f>0){ (byF[f]=byF[f]||[]).push(i); } });
+  const distinct = Object.keys(byF).map(Number).sort((a,b)=>a-b);
+  const fingers = new Array(frets.length).fill(0);
+  let fn = 1;
+  distinct.forEach((f,gi)=>{
+    const fing = (byF[f].length>=2 && gi===0 && distinct.length>1) ? 1 : Math.min(4, gi+1);
+    fn = Math.max(fn, fing);
+    byF[f].forEach(i=> fingers[i]=fing);
+  });
+  return {fingers, barre: distinct.length>1 && byF[distinct[0]].length>=2 ? distinct[0] : null};
+}
+/* multi-voicing engine — collects distinct positions up the neck */
+const voiceCache = new Map();
+function allVoicings(inst, root, typeId, maxResults=7){
+  const key = inst+":"+root+":"+typeId;
+  if(voiceCache.has(key)) return voiceCache.get(key);
+  const t = CHORD_TYPES.find(x=>x.id===typeId);
+  const open = INSTRUMENTS[inst].open;
+  const rootPc = NOTE_NAMES.indexOf(FLAT_TO_SHARP[root] || root);
+  let out = [];
+  if(!open){ // piano: root position + 1st inversion, exact MIDI voicings
+    const fit = (arr)=>{ // keep every note inside the C3..C5 diagram range
+      let a = [...arr]; let guard = 0;
+      while(Math.max(...a) > 72 && guard++ < 4) a = a.map(m=>m-12);
+      while(Math.min(...a) < 48 && guard++ < 8) a = a.map(m=>m+12);
+      return a;
+    };
+    const rootPos = fit(t.intervals.map(i=> 60 + ((rootPc+i)%12) + (rootPc+i>=12?12:0)));
+    const invRaw = [rootPos[1], rootPos[2], rootPos[0]+12];
+    const inv = fit(invRaw);
+    out = [
+      {piano:{midis:rootPos}, frets:[], fingers:[], baseFret:1, rootPc, intervals:t.intervals, posName:"Root position"},
+      {piano:{midis:inv}, frets:[], fingers:[], baseFret:1, rootPc, intervals:t.intervals, posName:"1st inversion"}
+    ];
+    voiceCache.set(key, out); return out;
+  }
+  const n = open.length, maxFret = 16;
+  const classMask = t.intervals.reduce((m,i)=> m | (1<<((rootPc+i)%12)), 0);
+  const pcBit = open.map(m=>1<<(m%12));
+  const results = [], seen = new Set();
+  for(let s=1; s<=12; s++){
+    for(let ri=0; ri<n; ri++){
+      const diff = ((rootPc - (open[ri]%12))%12+12)%12;
+      for(let rf=diff; rf<=Math.min(s+4, maxFret); rf+=12){
+        if(rf!==0 && (rf<s || rf>s+4)) continue;
+        const frets = new Array(n).fill(-1); frets[ri]=rf;
+        const fretted = new Set(rf>0?[rf]:[]);
+        let covered = 1<<rootPc;
+        const rec = (str, sounding)=>{
+          if(results.length>600) return;
+          if(str===n){
+            if(sounding<Math.max(3,Math.min(4,t.intervals.length)) || covered!==classMask || fretted.size>4) return;
+            let score=0, maxF=0, minF=16, inner=0, seenS=false;
+            for(let i=0;i<n;i++){ const f=frets[i];
+              if(f===0) score+=3;
+              if(f>0){ maxF=Math.max(maxF,f); minF=Math.min(minF,f); }
+              if(f>=0) seenS=true; else if(seenS) inner++;
+            }
+            const span = fretted.size? maxF-minF+1 : 1;
+            score -= fretted.size*.5 + maxF*.45 + span*.8 + inner*5 + s*.15;
+            score += sounding*.6;
+            if(s===1) score += 2;
+            if(rf===0) score += 1;
+            const k = frets.join(",");
+            if(!seen.has(k)){ seen.add(k); results.push({frets:[...frets], score, base:minF===16?0:minF}); }
+            return;
+          }
+          if(str===ri){ rec(str+1, sounding+1); return; }
+          frets[str]=-1; rec(str+1, sounding);
+          if(open[str] >= open[ri]+rf){
+            frets[str]=0;
+            const added = !(covered & pcBit[str]);
+            covered |= pcBit[str];
+            rec(str+1, sounding+1);
+            if(added) covered &= ~pcBit[str];
+          }
+          const from = Math.max(s, open[ri]+rf-open[str]);
+          for(let f=from; f<=s+4 && f<=maxFret; f++){
+            frets[str]=f;
+            const bit = 1<<((open[str]+f)%12);
+            const isNew = !fretted.has(f);
+            if(isNew) fretted.add(f);
+            if(fretted.size<=4){ const had=covered; covered|=bit; rec(str+1, sounding+1); covered=had; }
+            if(isNew) fretted.delete(f);
+          }
+          frets[str]=-1;
+        };
+        rec(0,0);
+      }
+    }
+  }
+  /* pick: open/easy shapes first, then distinct positions across the neck */
+  results.sort((a,b)=>b.score-a.score);
+  const bucketCount = {};
+  for(const r of results){
+    const b = r.base===0 ? 0 : Math.min(4, Math.floor(r.base/3)); // 0,3-5,6-8,9-11,12+ buckets
+    if((bucketCount[b]||0) >= 2) continue;
+    bucketCount[b] = (bucketCount[b]||0)+1;
+    const af = assignFingers(r.frets);
+    out.push({frets:r.frets, fingers:af.fingers, barre:af.barre, baseFret:(r.base||1), rootPc, intervals:t.intervals});
+    if(out.length>=maxResults) break;
+  }
+  if(!out.length) out = [{frets:[], fingers:[], baseFret:1, rootPc, intervals:t.intervals}];
+  voiceCache.set(key, out);
+  return out;
+}
+function chordStringMidis(v, inst){
+  const open = INSTRUMENTS[inst].open;
+  return open.map((m,i)=> v.frets && v.frets[i]>=0 ? m+v.frets[i] : null);
+}
+function chordToneNames(root, typeId){
+  const t = CHORD_TYPES.find(x=>x.id===typeId);
+  const rp = NOTE_NAMES.indexOf(root);
+  return t && rp>=0 ? t.intervals.map(i=>NOTE_NAMES[(rp+i)%12]) : [];
+}
+function pianoChordFor(root, typeId){
+  const t = CHORD_TYPES.find(x=>x.id===typeId);
+  const rp = NOTE_NAMES.indexOf(root);
+  const notes = t.intervals.map(i=>NOTE_NAMES[(rp+i)%12]);
+  const midis = t.intervals.map(i=>60+((rp+i)%12)+(i>=12?12:0));
+  return {notes, midis};
+}
+function degChord(keyRoot, deg){
+  const rp = NOTE_NAMES.indexOf(keyRoot);
+  const root = NOTE_NAMES[(rp+DEG_SEMI[deg-1])%12];
+  return {root, type:DEG_TYPE[deg-1]};
+}
+
+/* ══════════ AUDIO ══════════ */
+let actx = null;
+function getCtx(){
+  if(!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if(actx.state === "suspended") actx.resume();
+  return actx;
+}
+let curSession = null;
+function stopCurrent(){
+  if(!curSession || !actx) return;
+  const {master, sources} = curSession, t = actx.currentTime;
+  try{
+    master.gain.cancelScheduledValues(t);
+    master.gain.setValueAtTime(master.gain.value, t);
+    master.gain.linearRampToValueAtTime(0, t+.08);
+  }catch(e){}
+  sources.forEach(s=>{ try{ s.stop(t+.12); }catch(e){} });
+  curSession = null;
+}
+function pluckBuffer(ctx, freq, dur=2.4, brightness=.996){
+  const sr = ctx.sampleRate;
+  const n = Math.max(2, Math.round(sr/freq));
+  const len = Math.floor(sr*dur);
+  const buf = ctx.createBuffer(1, len, sr);
+  const out = buf.getChannelData(0);
+  const ring = new Float32Array(n);
+  for(let i=0;i<n;i++) ring[i] = Math.random()*2-1;
+  let prev = 0;
+  const fadeLen = Math.floor(sr*.2);
+  for(let i=0;i<len;i++){
+    const cur = ring[i%n];
+    const nxt = brightness*.5*(cur+prev);
+    let s = cur;
+    if(i > len-fadeLen) s *= Math.max(0,(len-i)/fadeLen);
+    if(i < 200) s *= i/200;
+    out[i] = s;
+    ring[i%n] = nxt;
+    prev = cur;
+  }
+  return buf;
+}
+function playPlucked(midis, opts={}){
+  try{
+    const ctx = getCtx();
+    stopCurrent();
+    const notes = (midis||[]).filter(m=>m!==null && m!==undefined);
+    if(!notes.length) return;
+    const master = ctx.createGain(); master.gain.value = .85;
+    master.connect(ctx.destination);
+    const sources = [];
+    const delay = opts.arpeggio ? .21 : .025;
+    notes.forEach((m,i)=>{
+      const src = ctx.createBufferSource();
+      src.buffer = pluckBuffer(ctx, midiToFreq(m), 2.8, m < 36 ? .994 : .996);
+      const g = ctx.createGain(); g.gain.value = (.35-i*.02)/Math.sqrt(notes.length);
+      src.connect(g); g.connect(master);
+      src.start(ctx.currentTime + i*delay);
+      sources.push(src);
+    });
+    curSession = {master, sources};
+  }catch(e){ console.warn("audio", e); }
+}
+function playPianoChord(midis, opts={}){
+  try{
+    const ctx = getCtx();
+    stopCurrent();
+    const notes = (midis||[]).filter(m=>m!==null && m!==undefined);
+    if(!notes.length) return;
+    const master = ctx.createGain(); master.gain.value = .75;
+    master.connect(ctx.destination);
+    const sources = [];
+    const delay = opts.arpeggio ? .16 : .012;
+    notes.forEach((m,i)=>{
+      const freq = midiToFreq(m), t0 = ctx.currentTime+i*delay;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(.0001, t0);
+      g.gain.exponentialRampToValueAtTime(.55/notes.length, t0+.015);
+      g.gain.exponentialRampToValueAtTime(.0001, t0+3);
+      g.connect(master);
+      [[1,1],[2,.32],[3,.14],[4.01,.05]].forEach(([ratio,amp])=>{
+        const o = ctx.createOscillator();
+        o.type = "sine"; o.frequency.value = freq*ratio;
+        const pg = ctx.createGain(); pg.gain.value = amp;
+        o.connect(pg); pg.connect(g);
+        o.start(t0); o.stop(t0+3.1);
+        sources.push(o);
+      });
+    });
+    curSession = {master, sources};
+  }catch(e){ console.warn("audio", e); }
+}
+function playReferenceTone(freq, seconds=1.8){
+  try{
+    const ctx = getCtx();
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), g2 = ctx.createGain();
+    o1.type="sine"; o2.type="sine";
+    o1.frequency.value = freq; o2.frequency.value = freq*2; g2.gain.value = .18;
+    const t = ctx.currentTime;
+    g.gain.setValueAtTime(0,t);
+    g.gain.linearRampToValueAtTime(.35, t+.02);
+    g.gain.linearRampToValueAtTime(.0001, t+seconds);
+    o1.connect(g); o2.connect(g2); g2.connect(g); g.connect(ctx.destination);
+    o1.start(t); o2.start(t);
+    o1.stop(t+seconds+.05); o2.stop(t+seconds+.05);
+  }catch(e){ console.warn("audio", e); }
+}
+function playClick(accent, kind="click"){
+  try{
+    const ctx = getCtx();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    const freqs = accent ? {click:1200, wood:900, beat:1400} : {click:800, wood:600, beat:900};
+    o.type = kind==="wood" ? "triangle" : "square";
+    o.frequency.value = freqs[kind] || 800;
+    const t = ctx.currentTime;
+    g.gain.setValueAtTime(0,t);
+    g.gain.linearRampToValueAtTime(accent?.4:.22, t+.002);
+    g.gain.exponentialRampToValueAtTime(.0001, t+.06);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(t); o.stop(t+.08);
+  }catch(e){}
+}
+/* ══════════ UI HELPERS ══════════ */
+function scrollWrap(){ return document.getElementById("view").parentElement; }
+const view = document.getElementById("view");
+const overlayEl = document.getElementById("overlay");
+const sheetEl = document.getElementById("sheet");
+function el(tag, cls, html){ const e=document.createElement(tag); if(cls) e.className=cls; if(html!==undefined) e.innerHTML=html; return e; }
+const ICONS = {
+  back:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>',
+  dots:'<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>',
+  chevR:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>',
+  search:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',
+  play:'<svg width="13" height="13" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>',
+  pause:'<svg width="13" height="13" viewBox="0 0 24 24" fill="#fff"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+  x:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+  check:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>',
+  hand:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>',
+  speaker:'<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
+  micOff:'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>',
+  micOn:'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>',
+  tap:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11.5V5a1.5 1.5 0 0 1 3 0v6"/><path d="M12 11V3.5a1.5 1.5 0 0 1 3 0V11"/><path d="M15 11V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M18 9.5a1.5 1.5 0 0 1 3 0v4.5a7.5 7.5 0 0 1-7.5 7.5h-1.2a7.5 7.5 0 0 1-5.3-2.2L3.6 15.9a1.6 1.6 0 0 1 2.26-2.26L9 16.7"/></svg>',
+  fork:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7dd3fc" stroke-width="1.8" stroke-linecap="round"><path d="M7 3v7a5 5 0 0 0 10 0V3"/><path d="M12 15v6"/><path d="M9 21h6"/></svg>'
+};
+
+/* ══════════ SONGS TAB ══════════ */
+const lyricState = { song:null, lang:"ne", transpose:0, fontSize:19, showChords:true, scrollOn:false, scrollSpeed:4, timer:null };
+function stopScroll(){
+  if(lyricState.timer){ clearInterval(lyricState.timer); lyricState.timer=null; }
+  lyricState.scrollOn = false;
+}
+function renderSongs(){
+  stopScroll();
+  view.innerHTML = "";
+  view.appendChild(el("div","sechead","Bhajan book — sample songs (incl. reference app songs)"));
+  SONGS.forEach(sg=>{
+    const row = el("button","songrow");
+    row.innerHTML = `<div class="badge">${sg.number}</div>
+      <div style="flex:1;min-width:0">
+        <div class="ti">${sg.title}</div>
+        <div class="meta">${sg.book} · Scale ${sg.scale} · ${sg.beat} · ${sg.ne&&sg.en?"Nepali + English":sg.ne?"Nepali":"English"}</div>
+      </div><div style="color:#5f6862">›</div>`;
+    row.onclick = ()=>{ lyricState.song = sg; lyricState.lang = sg.ne ? "ne" : "en"; renderLyricsScreen(); };
+    view.appendChild(row);
+  });
+  view.appendChild(el("p","note","Chords render above every word — pure CSS flow layout, so they can never overlap the lyrics, in Devanagari or romanized."));
+}
+
+/* ── Anchored grid chord-line renderer ─────────────────────────────────────
+   Chords spread above their words like a classic chord sheet: whitespace runs
+   in the source become fixed-width spacer columns (nbsp), each chord group
+   starts its own column, and the lyric text piece follows in the same column.
+   One chord row per line — no stray wrapped chords, no measuring. */
+function splitChordNodes(text){
+  const nodes=[]; let buf="", i=0;
+  while(i < text.length){
+    if(text[i]==="["){
+      const end = text.indexOf("]", i);
+      if(end !== -1){
+        if(buf){ nodes.push({t:"t", v:buf}); buf=""; }
+        nodes.push({t:"c", v:text.substring(i+1, end)});
+        i = end+1; continue;
+      }
+    }
+    buf += text[i]; i++;
+  }
+  if(buf) nodes.push({t:"t", v:buf});
+  return nodes;
+}
+function buildChordLine(container, line, opts){
+  if(!line || !line.trim()){ container.appendChild(el("div","cline brk")); return; }
+  const nodes = splitChordNodes(line);
+  const pre = opts.preChords || [];
+  const hasChords = nodes.some(n=>n.t==="c" && n.v) || pre.length > 0;
+  const show = opts.showChords && hasChords;
+  const lineEl = el("div","cline"+(show?"":" plain"));
+  if(!show){ lineEl.textContent = line; container.appendChild(lineEl); return; }
+  /* strip inline markers to plain text, keeping each chord's char offset */
+  let stripped = "";
+  const marks = [];
+  nodes.forEach(n=>{
+    if(n.t==="c"){ if(n.v) marks.push({off:stripped.length, ch:n.v}); }
+    else stripped += n.v;
+  });
+  /* chord-only lines above this line merge in at their column offsets */
+  pre.forEach(pc=> marks.push({off:pc.off, ch:pc.ch}));
+  marks.sort((a,b)=>a.off-b.off);
+  /* snap every chord to the word at/after its offset (word-level mapping,
+     exactly how the reference app anchors chords above words) */
+  const words = [];
+  const re = /\S+/g; let m;
+  while((m = re.exec(stripped)) !== null)
+    words.push({start:m.index, end:m.index + m[0].length, text:m[0], chords:[]});
+  if(!words.length){
+    const co = el("div","cline co");
+    marks.forEach(ic=>{
+      const s = el("span","chd");
+      s.textContent = transposeChord(ic.ch, opts.transpose);
+      co.appendChild(s);
+    });
+    container.appendChild(co);
+    return;
+  }
+  let lastCh = null;
+  marks.forEach(ic=>{
+    let w = words.find(x=> ic.off >= x.start && ic.off < x.end)
+         || words.find(x=> x.start >= ic.off)
+         || words[words.length-1];
+    if(w.chords.includes(ic.ch)) return;
+    if(ic.ch === lastCh) return;             // avoid the same chord twice in a row
+    w.chords.push(ic.ch);
+    lastCh = ic.ch;
+  });
+  /* render words in order; chord words become inline anchors with the chord
+     riding absolutely above — text wraps naturally like plain text */
+  let pos = 0, lead = true;
+  words.forEach(w=>{
+    const gap = stripped.slice(pos, w.start);
+    if(gap) lineEl.appendChild(document.createTextNode(gap));
+    pos = w.end;
+    if(w.chords.length){
+      const a = el("span","ach"+(lead?" lead":""));
+      const c = el("span","c");
+      w.chords.forEach(ch=>{
+        const s = el("span","chd");
+        s.textContent = transposeChord(ch, opts.transpose);
+        c.appendChild(s);
+      });
+      a.appendChild(c);
+      a.appendChild(document.createTextNode(w.text));
+      lineEl.appendChild(a);
+      lead = false;
+    } else {
+      lineEl.appendChild(document.createTextNode(w.text));
+    }
+  });
+  const tailTxt = stripped.slice(pos);
+  if(tailTxt) lineEl.appendChild(document.createTextNode(tailTxt));
+  container.appendChild(lineEl);
+}
+/* fold chord-only lines (the "chords above lyrics" two-line sheet format)
+   into the text line that follows them, preserving their column offsets */
+function mergeChordSheetLines(lines){
+  const blocks = [];
+  let pend = [];
+  lines.forEach(raw=>{
+    const nodes = splitChordNodes(raw);
+    const txt = nodes.filter(n=>n.t==="t").map(n=>n.v).join("");
+    if(!txt.trim()){
+      let idx = 0;
+      nodes.forEach(n=>{
+        if(n.t==="c"){ if(n.v){ pend.push({off:idx, ch:n.v}); idx += n.v.length + 2; } }
+        else idx += n.v.length;
+      });
+      return;
+    }
+    blocks.push({raw, pend: pend.slice()});
+    pend = [];
+  });
+  if(pend.length) blocks.push({raw:"", pend});
+  return blocks;
+}
+function renderLyricsScreen(){
+  stopScroll();
+  const sg = lyricState.song;
+  const isEn = lyricState.lang === "en";
+  const text = isEn ? (sg.en || sg.ne) : (sg.ne || sg.en);
+  view.innerHTML = "";
+  scrollWrap().scrollTop = 0;
+
+  const head = el("div","lyrhead");
+  head.innerHTML = `
+    <div class="lh-top">
+      <button class="iconb" id="lyrback">${ICONS.back}</button>
+      <div class="songtitle">${sg.title}</div>
+      <button class="iconb">${ICONS.dots}</button>
+    </div>
+    <div class="lh-mid">
+      <div class="keybox"><b>${transposeChord(sg.scale, lyricState.transpose)}</b><span>Scale</span></div>
+      ${(sg.ne && sg.en) ? `<div class="langt">
+        <button data-l="ne" class="${!isEn?"on":""}">नेपाली</button>
+        <button data-l="en" class="${isEn?"on":""}">English</button>
+      </div>` : `<div class="langt"><button class="on">${sg.ne?"नेपाली":"English"}</button></div>`}
+      <div class="keybox"><b>${sg.beat}</b><span>Beat</span></div>
+    </div>`;
+  view.appendChild(head);
+
+  const tb = el("div","toolbar");
+  const mkTb = (html)=>{ const b=el("div","tb"); b.innerHTML=html; return b; };
+  const tDown = mkTb(`<span>Key</span><button>−</button>`); tDown.querySelector("button").onclick = ()=>{ lyricState.transpose = Math.max(-11, lyricState.transpose-1); updateLyrics(); };
+  const tVal = mkTb(`<span class="val" id="tval">${lyricState.transpose>0?"+"+lyricState.transpose:lyricState.transpose}</span>`);
+  const tUp = mkTb(`<button>+</button>`); tUp.querySelector("button").onclick = ()=>{ lyricState.transpose = Math.min(11, lyricState.transpose+1); updateLyrics(); };
+  const fDown = mkTb(`<button style="font-size:11px">A−</button>`); fDown.querySelector("button").onclick = ()=>{ lyricState.fontSize = Math.max(14, lyricState.fontSize-2); updateLyrics(); };
+  const fUp = mkTb(`<button style="font-size:15px">A+</button>`); fUp.querySelector("button").onclick = ()=>{ lyricState.fontSize = Math.min(30, lyricState.fontSize+2); updateLyrics(); };
+  const chTb = mkTb(`Chords`); chTb.classList.toggle("on", lyricState.showChords);
+  chTb.onclick = ()=>{ lyricState.showChords = !lyricState.showChords; chTb.classList.toggle("on", lyricState.showChords); updateLyrics(); };
+  const scTb = mkTb(`${ICONS.play} Scroll`); scTb.classList.toggle("on", lyricState.scrollOn);
+  scTb.onclick = ()=>{
+    lyricState.scrollOn = !lyricState.scrollOn;
+    scTb.classList.toggle("on", lyricState.scrollOn);
+    if(lyricState.scrollOn){
+      lyricState.timer = setInterval(()=> scrollWrap().scrollBy({top: lyricState.scrollSpeed*4, behavior:"auto"}), 50);
+    } else stopScroll();
+  };
+  const scSlower = mkTb(`<button>−</button>`), scFaster = mkTb(`<button>+</button>`);
+  scSlower.querySelector("button").onclick = ()=>{ lyricState.scrollSpeed = Math.max(1, lyricState.scrollSpeed-1); };
+  scFaster.querySelector("button").onclick = ()=>{ lyricState.scrollSpeed = Math.min(10, lyricState.scrollSpeed+1); };
+  tb.append(tDown, tVal, tUp, fDown, fUp, chTb, scTb, scSlower, scFaster);
+  view.appendChild(tb);
+
+  const body = el("div","lyrbody"+(isEn?" en":""));
+  body.style.setProperty("--lfs", lyricState.fontSize+"px");
+  view.appendChild(body);
+  function updateLyrics(){
+    document.getElementById("tval").textContent = lyricState.transpose>0 ? "+"+lyricState.transpose : String(lyricState.transpose);
+    head.querySelector(".keybox b").textContent = transposeChord(sg.scale, lyricState.transpose);
+    body.style.setProperty("--lfs", lyricState.fontSize+"px");
+    body.innerHTML = "";
+    mergeChordSheetLines(text.split("\n")).forEach(b=>
+      buildChordLine(body, b.raw, {transpose:lyricState.transpose, showChords:lyricState.showChords, preChords:b.pend}));
+  }
+  updateLyrics();
+  document.getElementById("lyrback").onclick = ()=>{ stopScroll(); renderSongs(); };
+  head.querySelectorAll(".langt button[data-l]").forEach(b=>{
+    b.onclick = ()=>{ lyricState.lang = b.dataset.l; renderLyricsScreen(); };
+  });
+}
+/* ══════════ TUNER (GuitarTuna style) ══════════ */
+const T = {inst:"guitar6", tuning:{id:"g6std", name:"Standard", notes:["E2","A2","D3","G3","B3","E4"]},
+  listening:false, auto:true, manualIdx:null, a4:440,
+  targetNote:null, cents:null, freq:null, inTune:false};
+let tunerRaf=null, tunerStream=null, tunerCtx=null, tunerAnalyser=null, tunerBuf=null;
+let smoothCents=null, prevTarget=null, streak=0, lastPillKey="", tRefs={};
+
+function autoCorrelate(buf, sampleRate){
+  const SIZE = buf.length;
+  let rms = 0;
+  for(let i=0;i<SIZE;i++){ const v=buf[i]; rms += v*v; }
+  rms = Math.sqrt(rms/SIZE);
+  if(rms < 0.01) return -1;
+  let r1=0, r2=SIZE-1, thres=.2;
+  for(let i=0;i<SIZE/2;i++){ if(Math.abs(buf[i])<thres){ r1=i; break; } }
+  for(let i=1;i<SIZE/2;i++){ if(Math.abs(buf[SIZE-i])<thres){ r2=SIZE-i; break; } }
+  const trimmed = buf.slice(r1,r2), newSize = trimmed.length;
+  if(newSize < 2) return -1;
+  const c = new Array(newSize).fill(0);
+  for(let i=0;i<newSize;i++) for(let j=0;j<newSize-i;j++) c[i] += trimmed[j]*trimmed[j+i];
+  let d=0; while(d<newSize-1 && c[d]>c[d+1]) d++;
+  let maxval=-1, maxpos=-1;
+  for(let i=d;i<newSize;i++){ if(c[i]>maxval){ maxval=c[i]; maxpos=i; } }
+  let T0=maxpos;
+  if(T0<=0) return -1;
+  const x1=c[T0-1]||0, x2=c[T0], x3=c[T0+1]||0;
+  const a=(x1+x3-2*x2)/2, b=(x3-x1)/2;
+  if(a) T0 = T0-b/(2*a);
+  return sampleRate/T0;
+}
+function tTargets(){
+  return T.tuning.notes.map(s=>{
+    const m = s.match(/^([A-G]#?)(\d)$/);
+    return {note:m[1], octave:+m[2], freq:noteToFrequency(m[1], +m[2], T.a4)};
+  });
+}
+function nearestTarget(freq){
+  const ts = tTargets();
+  let closest=0, minDiff=Infinity;
+  ts.forEach((t,i)=>{ const d=Math.abs(1200*Math.log2(freq/t.freq)); if(d<minDiff){ minDiff=d; closest=i; } });
+  return closest;
+}
+function headstockSVG(){
+  const head = TUNER_INSTR[T.inst].head;
+  const builders = {
+    acoustic: hsAcoustic, electric7: hsElectric7, black12: hsBlack12,
+    jbass: hsJbass, modern5: hsModern5, ukulele: hsUkulele,
+    violin: hsViolin, mandolin: hsMandolin, banjo: hsBanjo
+  };
+  return (builders[head] || hsAcoustic)();
+}
+/* shared SVG defs: chrome + wood gradients */
+function hsDefs(extra){
+  return `<defs>
+    <linearGradient id="woodG" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#552c13"/><stop offset=".16" stop-color="#8a4d26"/>
+      <stop offset=".5" stop-color="#b2693a"/><stop offset=".84" stop-color="#8a4d26"/>
+      <stop offset="1" stop-color="#552c13"/>
+    </linearGradient>
+    <linearGradient id="mapleG" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#d9a968"/><stop offset=".3" stop-color="#efcd9a"/>
+      <stop offset=".55" stop-color="#f3d8a9"/><stop offset=".8" stop-color="#e2b87b"/>
+      <stop offset="1" stop-color="#c99452"/>
+    </linearGradient>
+    <linearGradient id="mahoG" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a86a32"/><stop offset=".3" stop-color="#c98a4b"/>
+      <stop offset=".55" stop-color="#d99b57"/><stop offset=".8" stop-color="#c08140"/>
+      <stop offset="1" stop-color="#95591f"/>
+    </linearGradient>
+    <linearGradient id="blackG" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3a3f44"/><stop offset=".45" stop-color="#17191c"/>
+      <stop offset="1" stop-color="#0c0d0f"/>
+    </linearGradient>
+    <linearGradient id="chromeG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6f9fc"/><stop offset=".35" stop-color="#d5dde4"/>
+      <stop offset=".55" stop-color="#9aa5ae"/><stop offset=".75" stop-color="#cfd7dd"/>
+      <stop offset="1" stop-color="#7e8890"/>
+    </linearGradient>
+    <linearGradient id="chromeG2" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#eef2f6"/><stop offset=".5" stop-color="#b6bfc7"/>
+      <stop offset="1" stop-color="#8f99a2"/>
+    </linearGradient>
+    <radialGradient id="postG" cx=".35" cy=".3" r="1">
+      <stop offset="0" stop-color="#f2f6fa"/><stop offset=".5" stop-color="#aeb8c0"/>
+      <stop offset="1" stop-color="#6f7880"/>
+    </radialGradient>
+    <linearGradient id="darkBtnG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5a5f64"/><stop offset=".45" stop-color="#26282b"/>
+      <stop offset=".75" stop-color="#101112"/><stop offset="1" stop-color="#3c4043"/>
+    </linearGradient>
+    ${extra||""}
+  </defs>`;
+}
+/* chrome oval machine head + face post; data-idx links the peg to a string */
+function pegGroup(side, x, y, idx, kind){
+  const btn = kind==="dome"
+    ? `<ellipse cx="${x-side*14}" cy="${y}" rx="17" ry="14" fill="url(#chromeG)" stroke="#5f686f" stroke-width="1.2"/>`
+    : kind==="dark"
+    ? `<rect x="${x - (side>0? 0 : 50)}" y="${y-15}" width="50" height="30" rx="13" fill="url(#darkBtnG)" stroke="#43474b" stroke-width="1.2" transform="rotate(${side>0?8:-8} ${x} ${y})"/>`
+    : kind==="clover"
+    ? `<path d="M${x-side*46},${y} c0,-9 7,-14 14,-14 c6,0 10,3 12,7 l${-side*0},0 c${side*10},-1 ${side*16},4 ${side*16},7 c0,${side*7} -6,12 -14,12 c-5,0 -9,-2 -12,-6 l0,0 c-7,-1 -12,-6 -12,-14 z" fill="url(#chromeG)" stroke="#5f686f" stroke-width="1.2"/>`
+    : `<rect x="${x - (side>0? 0 : 52)}" y="${y-15}" width="52" height="30" rx="14" fill="url(#chromeG)" stroke="#5f686f" stroke-width="1.4" transform="rotate(${side>0?7:-7} ${x} ${y})"/>
+       <circle cx="${x - side*44}" cy="${y}" r="3.6" fill="#525b62"/>`;
+  const post = kind==="hex"
+    ? `<circle cx="${x}" cy="${y}" r="13" fill="#d8dde2" stroke="#8b949c" stroke-width="1.4"/>
+       <polygon points="${hexPts(x,y,9)}" fill="url(#postG)" stroke="#4c545b" stroke-width="1.4"/>
+       <circle cx="${x}" cy="${y}" r="4.4" fill="#22262a"/>`
+    : kind==="ball"
+    ? `<circle cx="${x}" cy="${y}" r="10" fill="url(#postG)" stroke="#4c545b" stroke-width="1.4"/>
+       <rect x="${x-6}" y="${y-1.4}" width="12" height="2.8" rx="1.4" fill="#3a4147"/>`
+    : `<circle cx="${x}" cy="${y}" r="7.4" fill="url(#postG)" stroke="#4c545b" stroke-width="1.3"/>
+       <line x1="${x-4.4}" y1="${y-2.6}" x2="${x+4.4}" y2="${y-2.6}" stroke="#3a4147" stroke-width="1.5"/>`;
+  return `<g data-idx="${idx}" style="cursor:pointer">${btn}${post}</g>`;
+}
+function hexPts(cx,cy,r){
+  let p=[];
+  for(let k=0;k<6;k++){ const a=Math.PI/6+k*Math.PI/3; p.push((cx+r*Math.cos(a)).toFixed(1)+","+(cy+r*Math.sin(a)).toFixed(1)); }
+  return p.join(" ");
+}
+function fretboard(bl, br, nutY, H, dark, dots){
+  let s = `<rect x="${bl}" y="${nutY}" width="${br-bl}" height="${H-nutY}" fill="${dark?"#2e1c10":"#33200f"}"/>`;
+  const fy = H-nutY;
+  for(let k=1;k<=3;k++){
+    const y = nutY + fy*k/3.2;
+    s += `<line x1="${bl}" y1="${y}" x2="${br}" y2="${y}" stroke="#c9ccd1" stroke-width="2.6" opacity=".85"/>`;
+  }
+  if(dots){
+    const cxm = (bl+br)/2;
+    for(const f of [0.45, 0.62]) s += `<circle cx="${cxm}" cy="${nutY+fy*f}" r="4" fill="#d8d4c8" opacity=".8"/>`;
+  }
+  return s;
+}
+function nut(bl, br, nutY){
+  return `<rect x="${bl-3}" y="${nutY-8}" width="${br-bl+6}" height="8" rx="2.5" fill="#f2ead8" stroke="#c9bfa6" stroke-width=".8"/>`;
+}
+/* strings from a peg post to the nut (V fan), plus the fretboard section */
+function stringsFan(n, posts, nutY, H, opts){
+  const o = opts||{};
+  const strGap = o.strGap || (n>6 ? 7 : n>4 ? 9 : 8.4);
+  const cx = 160, bl = o.bl, br = o.br;
+  let s = "";
+  for(let i=0;i<n;i++){
+    const nx = cx - ((n-1)*strGap)/2 + i*strGap;
+    const p = posts[i];
+    if(!p) continue;
+    const wdt = o.wound && i < o.wound ? 1.9 - i*.1 : 1.5 - i*.14;
+    const wound = o.wound && i < o.wound;
+    s += `<path d="M${p.x},${p.y} Q${(p.x+nx)/2 + (nx-p.x)*.2},${(p.y+nutY)/2} ${nx},${nutY}" stroke="${wound?"#cfd5da":"#e0e5ea"}" stroke-width="${Math.max(.8,wdt*.9).toFixed(2)}" fill="none" opacity=".95"/>`;
+    s += `<line x1="${nx}" y1="${nutY}" x2="${nx}" y2="${H}" stroke="#e0e5ea" stroke-width="${Math.max(1,wdt).toFixed(2)}"/>`;
+  }
+  return s;
+}
+const WOUND = {acoustic:3, electric7:4, black12:0, jbass:4, modern5:5, ukulele:0, violin:0, mandolin:0, banjo:3};
+
+/* ── acoustic 6-string (crown top, cream binding) ── */
+function hsAcoustic(){
+  const H=380, cx=160, botW=54, shW=106, nutY=H-58, topY=46;
+  const bl=cx-botW/2, br=cx+botW/2, sl=cx-shW/2, sr=cx+shW/2;
+  const pegYs=[100,172,244];
+  let s = `<svg viewBox="0 0 320 ${H}" style="width:min(70vw,300px);display:block">` + hsDefs();
+  s += fretboard(bl, br, nutY, H, false, true);
+  s += `<path d="M${bl},${nutY} L${bl},${nutY-8}
+      C${bl-2},${nutY-66} ${sl+10},${nutY-122} ${sl},${nutY-174}
+      C${sl-3},${118} ${sl+4},${topY+12} ${cx-28},${topY+7}
+      C${cx-13},${topY+4} ${cx-7},${topY+7} ${cx},${topY+8}
+      C${cx+7},${topY+7} ${cx+13},${topY+4} ${cx+28},${topY+7}
+      C${sr-4},${topY+12} ${sr+3},${118} ${sr},${nutY-174}
+      C${sr-10},${nutY-122} ${br+2},${nutY-66} ${br},${nutY-8}
+      L${br},${nutY} Z" fill="url(#woodG)" stroke="#efe3cd" stroke-width="2.6"/>`;
+  for(const [dx1,dy1,dx2] of [[-18,64,-14],[-8,58,-10],[6,62,9],[16,66,13],[26,70,24]]){
+    s += `<path d="M${cx+dx1},${topY+dy1} C${cx+dx1-4},${topY+dy1+70} ${cx+dx2+4},${nutY-110} ${cx+dx2},${nutY-20}" stroke="rgba(58,25,8,.28)" stroke-width="1.3" fill="none"/>`;
+  }
+  s += `<path d="M${cx},${nutY-118} C${cx+17},${nutY-98} ${cx+16},${nutY-42} ${cx},${nutY-22} C${cx-16},${nutY-42} ${cx-17},${nutY-98} ${cx},${nutY-118} Z" fill="#1b1108" stroke="rgba(255,255,255,.16)" stroke-width="1.2"/>`;
+  s += `<circle cx="${cx}" cy="${nutY-102}" r="3.6" fill="#c8cfd6"/><circle cx="${cx}" cy="${nutY-36}" r="3.6" fill="#c8cfd6"/>`;
+  s += nut(bl, br, nutY);
+  const posts = [];
+  const L = {pills:TUNER_INSTR.guitar6.pills.left}, R = {pills:TUNER_INSTR.guitar6.pills.right};
+  L.pills.forEach((si,j)=>{ posts[si] = {x:cx-33, y:pegYs[j]}; });
+  R.pills.forEach((si,j)=>{ posts[si] = {x:cx+33, y:pegYs[j]}; });
+  L.pills.forEach((si,j)=>{ s += pegGroup(-1, cx-33, pegYs[j], si, "oval"); });
+  R.pills.forEach((si,j)=>{ s += pegGroup(1, cx+33, pegYs[j], si, "oval"); });
+  s += stringsFan(6, posts, nutY, H, {wound:3, strGap:8.4, bl, br});
+  return s+"</svg>";
+}
+/* ── electric 7-string (black asymmetric, IMG_5852) ── */
+function hsElectric7(){
+  const H=390, cx=160, botW=66, nutY=H-62, topY=60;
+  const bl=cx-botW/2, br=cx+botW/2;
+  const pegYsL=[128,186,246,306], pegYsR=[142,204,266];
+  let s = `<svg viewBox="0 0 320 ${H}" style="width:min(70vw,300px);display:block">` + hsDefs();
+  s += fretboard(bl, br, nutY, H, true, false);
+  s += `<path d="M${bl},${nutY} L${bl},${nutY-10}
+      C${bl-3},${nutY-70} ${bl+2},${170} ${cx-62},${topY+38}
+      L${cx-36},${topY+4} L${cx+18},${topY}
+      C${cx+48},${topY+2} ${br-2},${120} ${br},${nutY-70}
+      L${br},${nutY} Z" fill="url(#blackG)" stroke="#e8eaec" stroke-width="2"/>`;
+  s += `<path d="M${cx-44},${topY+34} L${cx-26},${topY+12} L${cx+12},${topY+8}" stroke="rgba(255,255,255,.5)" stroke-width="1" fill="none"/>`;
+  s += `<polygon points="${cx-8},${nutY-58} ${cx+26},${nutY-34} ${cx+10},${nutY-8} ${cx-20},${nutY-16}" fill="#0a0b0c" opacity=".8"/>`;
+  s += nut(bl, br, nutY);
+  const posts = {};
+  TUNER_INSTR.guitar7.pills.left.forEach((si,j)=>{ posts[si]={x:cx-24, y:pegYsL[j]}; });
+  TUNER_INSTR.guitar7.pills.right.forEach((si,j)=>{ posts[si]={x:cx+26, y:pegYsR[j]}; });
+  TUNER_INSTR.guitar7.pills.left.forEach((si,j)=>{ s += pegGroup(-1, cx-24, pegYsL[j], si, "dark"); });
+  TUNER_INSTR.guitar7.pills.right.forEach((si,j)=>{ s += pegGroup(1, cx+26, pegYsR[j], si, "dark"); });
+  const postArr = []; for(let i=0;i<7;i++) postArr.push(posts[i]);
+  s += stringsFan(7, postArr, nutY, H, {wound:4, strGap:7, bl, br});
+  return s+"</svg>";
+}
+/* ── 12-string (black rounded 6+6, IMG_5853) ── */
+function hsBlack12(){
+  const H=400, cx=160, botW=64, shW=110, nutY=H-62, topY=54;
+  const bl=cx-botW/2, br=cx+botW/2, sl=cx-shW/2, sr=cx+shW/2;
+  const pegYsL=[120,158,196,234,272,310], pegYsR=pegYsL;
+  let s = `<svg viewBox="0 0 320 ${H}" style="width:min(70vw,300px);display:block">` + hsDefs();
+  s += fretboard(bl, br, nutY, H, true, false);
+  s += `<path d="M${bl},${nutY} L${bl},${nutY-10}
+      C${bl-2},${nutY-70} ${sl+8},${nutY-140} ${sl},${nutY-210}
+      C${sl-2},${110} ${sl+6},${topY+10} ${cx-34},${topY+6}
+      C${cx-14},${topY+3} ${cx+14},${topY+3} ${cx+34},${topY+6}
+      C${sr-6},${topY+10} ${sr+2},${110} ${sr},${nutY-210}
+      C${sr-8},${nutY-140} ${br+2},${nutY-70} ${br},${nutY-10}
+      L${br},${nutY} Z" fill="url(#blackG)" stroke="#e8eaec" stroke-width="2"/>`;
+  s += `<path d="M${cx-30},${nutY-96} C${cx+14},${nutY-76} ${cx+12},${nutY-30} ${cx},${nutY-16} C${cx-12},${nutY-30} ${cx-14},${nutY-76} ${cx-30},${nutY-96} Z" fill="#101112" opacity=".85"/>`;
+  s += `<circle cx="${cx-8}" cy="${nutY-84}" r="3" fill="#c8cfd6"/><circle cx="${cx-8}" cy="${nutY-24}" r="3" fill="#c8cfd6"/>`;
+  s += nut(bl, br, nutY);
+  const posts = {};
+  TUNER_INSTR.guitar12.pills.left.forEach((si,j)=>{ posts[si]={x:cx-24, y:pegYsL[j]}; });
+  TUNER_INSTR.guitar12.pills.right.forEach((si,j)=>{ posts[si]={x:cx+24, y:pegYsR[j]}; });
+  TUNER_INSTR.guitar12.pills.left.forEach((si,j)=>{ s += pegGroup(-1, cx-24, pegYsL[j], si, "dark"); });
+  TUNER_INSTR.guitar12.pills.right.forEach((si,j)=>{ s += pegGroup(1, cx+24, pegYsR[j], si, "dark"); });
+  const postArr = []; for(let i=0;i<12;i++) postArr.push(posts[i]);
+  s += stringsFan(12, postArr, nutY, H, {wound:0, strGap:4.6, bl, br});
+  return s+"</svg>";
+}
+/* ── jazz bass 4-string (all tuners left, IMG_5851) ── */
+function hsJbass(){
+  const H=380, cx=160, botW=64, nutY=H-64, topY=58;
+  const bl=cx-botW/2, br=cx+botW/2;
+  const pegYs=[96,160,224,288];
+  let s = `<svg viewBox="0 0 320 ${H}" style="width:min(70vw,300px);display:block">` + hsDefs();
+  s += fretboard(bl, br, nutY, H, true, true);
+  s += `<path d="M${bl},${nutY} L${bl},${nutY-12}
+      C${bl-4},${nutY-80} ${bl-2},${190} ${cx-50},${topY+66}
+      C${cx-52},${topY+30} ${cx-42},${topY+8} ${cx-10},${topY+2}
+      C${cx+20},${topY-4} ${cx+42},${topY+10} ${cx+46},${topY+40}
+      C${cx+48},${topY+66} ${br-6},${130} ${br},${nutY-72}
+      L${br},${nutY} Z" fill="url(#mapleG)" stroke="#8a6a3f" stroke-width="1.6"/>`;
+  /* string guide bar */
+  s += `<rect x="${cx-24}" y="${nutY-118}" width="52" height="13" rx="3" fill="#c3cad1" stroke="#6f7880" stroke-width="1.2"/>`;
+  s += `<circle cx="${cx-14}" cy="${nutY-111.5}" r="3.2" fill="#525b62"/><circle cx="${cx+14}" cy="${nutY-111.5}" r="3.2" fill="#525b62"/>`;
+  s += nut(bl, br, nutY);
+  const posts = {};
+  TUNER_INSTR.bass4.pills.left.forEach((si,j)=>{ posts[si]={x:cx-30, y:pegYs[j]}; });
+  TUNER_INSTR.bass4.pills.left.forEach((si,j)=>{ s += pegGroup(-1, cx-30, pegYs[j], si, "clover"); });
+  const postArr = []; for(let i=0;i<4;i++) postArr.push(posts[i]);
+  s += stringsFan(4, postArr, nutY, H, {wound:4, strGap:10, bl, br});
+  return s+"</svg>";
+}
+/* ── modern bass 5-string (3L+2R maple, IMG_5854) ── */
+function hsModern5(){
+  const H=390, cx=160, botW=70, nutY=H-64, topY=54;
+  const bl=cx-botW/2, br=cx+botW/2;
+  const pegYsL=[110,190,270], pegYsR=[150,230];
+  let s = `<svg viewBox="0 0 320 ${H}" style="width:min(70vw,300px);display:block">` + hsDefs();
+  s += fretboard(bl, br, nutY, H, true, false);
+  s += `<path d="M${bl},${nutY} L${bl},${nutY-12}
+      C${bl-3},${nutY-80} ${bl-1},${205} ${cx-48},${topY+74}
+      C${cx-50},${topY+36} ${cx-34},${topY+10} ${cx-2},${topY+4}
+      C${cx+28},${topY+8} ${cx+38},${topY+34} ${cx+36},${topY+70}
+      C${cx+34},${topY+96} ${br-4},${150} ${br},${nutY-76}
+      L${br},${nutY} Z" fill="url(#mapleG)" stroke="#8a6a3f" stroke-width="1.6"/>`;
+  s += `<circle cx="${cx}" cy="${nutY-64}" r="17" fill="#1a1b1d" opacity=".9"/>`;
+  s += `<circle cx="${cx-6}" cy="${nutY-70}" r="2.6" fill="#c8cfd6"/><circle cx="${cx+6}" cy="${nutY-58}" r="2.6" fill="#c8cfd6"/>`;
+  s += nut(bl, br, nutY);
+  const posts = {};
+  TUNER_INSTR.bass5.pills.left.forEach((si,j)=>{ posts[si]={x:cx-30, y:pegYsL[j]}; });
+  TUNER_INSTR.bass5.pills.right.forEach((si,j)=>{ posts[si]={x:cx+30, y:pegYsR[j]}; });
+  TUNER_INSTR.bass5.pills.left.forEach((si,j)=>{ s += pegGroup(-1, cx-30, pegYsL[j], si, "dome"); });
+  TUNER_INSTR.bass5.pills.right.forEach((si,j)=>{ s += pegGroup(1, cx+30, pegYsR[j], si, "dome"); });
+  const postArr = []; for(let i=0;i<5;i++) postArr.push(posts[i]);
+  s += stringsFan(5, postArr, nutY, H, {wound:5, strGap:9, bl, br});
+  return s+"</svg>";
+}
+/* ── ukulele (mahogany 2+2, IMG_5850) ── */
+function hsUkulele(){
+  const H=340, cx=160, botW=50, shW=86, nutY=H-60, topY=48;
+  const bl=cx-botW/2, br=cx+botW/2, sl=cx-shW/2, sr=cx+shW/2;
+  const pegYs=[108,196];
+  let s = `<svg viewBox="0 0 320 ${H}" style="width:min(70vw,300px);display:block">` + hsDefs();
+  s += fretboard(bl, br, nutY, H, true, false);
+  s += `<path d="M${bl},${nutY} L${bl},${nutY-8}
+      C${bl-2},${nutY-64} ${sl+6},${nutY-128} ${sl},${nutY-180}
+      C${sl-2},${104} ${sl+5},${topY+10} ${cx-26},${topY+6}
+      C${cx-10},${topY+3} ${cx+10},${topY+3} ${cx+26},${topY+6}
+      C${sr-5},${topY+10} ${sr+2},${104} ${sr},${nutY-180}
+      C${sr-6},${nutY-128} ${br+2},${nutY-64} ${br},${nutY-8}
+      L${br},${nutY} Z" fill="url(#mahoG)" stroke="#7d4f22" stroke-width="1.6"/>`;
+  for(const [dx1,dx2] of [[-12,-9],[0,-3],[10,7]]){
+    s += `<path d="M${cx+dx1},${topY+40} C${cx+dx1-2},${topY+110} ${cx+dx2+2},${nutY-90} ${cx+dx2},${nutY-24}" stroke="rgba(80,40,10,.3)" stroke-width="1.1" fill="none"/>`;
+  }
+  s += nut(bl, br, nutY);
+  const posts = {};
+  TUNER_INSTR.uke.pills.left.forEach((si,j)=>{ posts[si]={x:cx-22, y:pegYs[j]}; });
+  TUNER_INSTR.uke.pills.right.forEach((si,j)=>{ posts[si]={x:cx+22, y:pegYs[j]}; });
+  TUNER_INSTR.uke.pills.left.forEach((si,j)=>{ s += pegGroup(-1, cx-22, pegYs[j], si, "oval"); });
+  TUNER_INSTR.uke.pills.right.forEach((si,j)=>{ s += pegGroup(1, cx+22, pegYs[j], si, "oval"); });
+  const postArr = []; for(let i=0;i<4;i++) postArr.push(posts[i]);
+  s += stringsFan(4, postArr, nutY, H, {wound:0, strGap:8.6, bl, br});
+  return s+"</svg>";
+}
+/* ── violin / cello pegbox with scroll ── */
+function hsViolin(){
+  const H=330, cx=160, botW=34, nutY=H-56, topY=40;
+  const bl=cx-botW/2, br=cx+botW/2;
+  const pegYsL=[96,168], pegYsR=[132,204];
+  let s = `<svg viewBox="0 0 320 ${H}" style="width:min(58vw,240px);display:block">` + hsDefs();
+  s += fretboard(bl, br, nutY, H, true, false);
+  s += `<path d="M${bl},${nutY} L${bl},${nutY-10}
+      C${bl-2},${nutY-70} ${bl-2},${120} ${cx-16},${topY+40}
+      C${cx-14},${topY+18} ${cx-6},${topY+6} ${cx},${topY+6}
+      C${cx+6},${topY+6} ${cx+14},${topY+18} ${cx+16},${topY+40}
+      C${cx+2},${120} ${br+2},${nutY-70} ${br},${nutY-10}
+      L${br},${nutY} Z" fill="#4a2c14" stroke="#2e1a0a" stroke-width="1.6"/>`;
+  s += `<circle cx="${cx}" cy="${topY+10}" r="12" fill="#5a3a1e" stroke="#2e1a0a" stroke-width="1.4"/>`;
+  TUNER_INSTR[T.inst].pills.left.forEach((si,j)=>{ s += pegGroup(-1, bl-14, pegYsL[j], si, "ball"); });
+  TUNER_INSTR[T.inst].pills.right.forEach((si,j)=>{ s += pegGroup(1, br+14, pegYsR[j], si, "ball"); });
+  const posts = {};
+  TUNER_INSTR[T.inst].pills.left.forEach((si,j)=>{ posts[si]={x:cx-10, y:pegYsL[j]}; });
+  TUNER_INSTR[T.inst].pills.right.forEach((si,j)=>{ posts[si]={x:cx+10, y:pegYsR[j]}; });
+  s += nut(bl, br, nutY);
+  const postArr = []; for(let i=0;i<4;i++) postArr.push(posts[i]);
+  s += stringsFan(4, postArr, nutY, H, {wound:0, strGap:7.2, bl, br});
+  return s+"</svg>";
+}
+/* ── mandolin (teardrop pegbox, 4 double courses) ── */
+function hsMandolin(){
+  const H=330, cx=160, botW=36, nutY=H-56, topY=40;
+  const bl=cx-botW/2, br=cx+botW/2;
+  const pegYsL=[92,150], pegYsR=[92,150];
+  let s = `<svg viewBox="0 0 320 ${H}" style="width:min(58vw,240px);display:block">` + hsDefs();
+  s += fretboard(bl, br, nutY, H, true, false);
+  s += `<path d="M${bl},${nutY} L${bl},${nutY-10}
+      C${bl-3},${nutY-72} ${bl+2},${128} ${cx-18},${topY+34}
+      C${cx-8},${topY+8} ${cx+8},${topY+8} ${cx+18},${topY+34}
+      C${br-2},${128} ${br+3},${nutY-72} ${br},${nutY-10}
+      L${br},${nutY} Z" fill="#1b1d1f" stroke="#3c4043" stroke-width="1.6"/>`;
+  s += nut(bl, br, nutY);
+  const posts = {};
+  TUNER_INSTR.mandolin.pills.left.forEach((si,j)=>{ posts[si]={x:cx-9, y:pegYsL[j]}; });
+  TUNER_INSTR.mandolin.pills.right.forEach((si,j)=>{ posts[si]={x:cx+9, y:pegYsR[j]}; });
+  TUNER_INSTR.mandolin.pills.left.forEach((si,j)=>{ s += pegGroup(-1, bl-14, pegYsL[j], si, "ball"); });
+  TUNER_INSTR.mandolin.pills.right.forEach((si,j)=>{ s += pegGroup(1, br+14, pegYsR[j], si, "ball"); });
+  /* 4 courses drawn as doubled thin strings */
+  let fan = "";
+  for(let i=0;i<4;i++){
+    const p = posts[i], nx = cx - 13.5 + i*9;
+    if(!p) continue;
+    for(const off of [-1.6, 1.6]){
+      fan += `<path d="M${p.x},${p.y} Q${(p.x+nx)/2},${(p.y+nutY)/2} ${nx+off},${nutY}" stroke="#dde3e8" stroke-width="1" fill="none" opacity=".95"/>`;
+      fan += `<line x1="${nx+off}" y1="${nutY}" x2="${nx+off}" y2="${H}" stroke="#dde3e8" stroke-width="1"/>`;
+    }
+  }
+  s += fan;
+  return s+"</svg>";
+}
+/* ── banjo pegbox (4 left + thumb, IMG-style) ── */
+function hsBanjo(){
+  const H=330, cx=160, botW=36, nutY=H-56, topY=44;
+  const bl=cx-botW/2, br=cx+botW/2;
+  const pegYsL=[100,146,192,238], pegYsR=[88];
+  let s = `<svg viewBox="0 0 320 ${H}" style="width:min(58vw,240px);display:block">` + hsDefs();
+  s += fretboard(bl, br, nutY, H, true, false);
+  s += `<path d="M${bl},${nutY} L${bl},${nutY-10}
+      C${bl-3},${nutY-70} ${bl-1},${160} ${cx-14},${topY+40}
+      C${cx-10},${topY+14} ${cx-2},${topY+6} ${cx+10},${topY+10}
+      C${br-4},${topY+16} ${br+2},${150} ${br},${nutY-70}
+      L${br},${nutY} Z" fill="url(#mapleG)" stroke="#8a6a3f" stroke-width="1.6"/>`;
+  s += nut(bl, br, nutY);
+  const posts = {};
+  TUNER_INSTR.banjo.pills.left.forEach((si,j)=>{ posts[si]={x:cx-9, y:pegYsL[j]}; });
+  TUNER_INSTR.banjo.pills.right.forEach((si,j)=>{ posts[si]={x:cx+9, y:pegYsR[j]}; });
+  TUNER_INSTR.banjo.pills.left.forEach((si,j)=>{ s += pegGroup(-1, bl-14, pegYsL[j], si, "oval"); });
+  TUNER_INSTR.banjo.pills.right.forEach((si,j)=>{ s += pegGroup(1, br+14, pegYsR[j], si, "ball"); });
+  const postArr = []; for(let i=0;i<5;i++) postArr.push(posts[i]);
+  s += stringsFan(5, postArr, nutY, H, {wound:3, strGap:7.6, bl, br});
+  return s+"</svg>";
+}
+function pianoStripSVG(){
+  const kw=15, wh=60, bh=38;
+  let whites="", blacks="";
+  for(let oct=3; oct<=4; oct++){
+    WHITE_KEYS.forEach((note,i)=>{
+      const idx=(oct-3)*7+i, x=idx*kw;
+      const tIdx = tTargets().findIndex(t=>t.note===note && t.octave===oct);
+      whites += `<rect data-idx="${tIdx}" x="${x}" y="4" width="${kw-1}" height="${wh}" rx="2" fill="#e8edf2" stroke="#2a3b4d" stroke-width=".5" style="cursor:pointer"/>`;
+      whites += `<text x="${x+kw/2-.5}" y="${wh-2}" font-size="6" fill="#64748b" text-anchor="middle" pointer-events="none">${note}</text>`;
+    });
+    WHITE_KEYS.forEach((note,i)=>{
+      const b = BLACK_AFTER[note]; if(!b) return;
+      const idx=(oct-3)*7+i, x=idx*kw+kw*.62;
+      const tIdx = tTargets().findIndex(t=>t.note===b && t.octave===oct);
+      blacks += `<rect data-idx="${tIdx}" x="${x}" y="4" width="${kw*.7}" height="${bh}" rx="1.5" fill="#16222e" stroke="#2a3b4d" stroke-width=".4" style="cursor:pointer"/>`;
+    });
+  }
+  return `<svg viewBox="0 0 210 70" style="width:min(88vw,340px);display:block">${whites}${blacks}</svg>`;
+}
+function renderTuner(){
+  stopMetro();
+  view.innerHTML = "";
+  scrollWrap().scrollTop = 0;
+  /* top: wordmark + AUTO switch */
+  const ttop = el("div","ttop");
+  ttop.innerHTML = `<div class="wordmark">Scriptura<em>Tuna</em></div>
+    <div class="auto">AUTO <button class="sw${T.auto?" on":""}" id="autosw"><i></i></button></div>`;
+  view.appendChild(ttop);
+  ttop.querySelector("#autosw").onclick = (e)=>{
+    T.auto = !T.auto;
+    e.currentTarget.classList.toggle("on", T.auto);
+    if(T.auto) T.manualIdx = null;
+    updateTunerUI();
+  };
+  /* instrument + tuning row — tapping opens the Select tuning list */
+  const instrow = el("div","instgo"); instrow.style.cursor = "pointer";
+  instrow.innerHTML = `
+    <div class="instname">${TUNER_INSTR[T.inst].name} ${ICONS.chevR}<br><span id="tname">${T.tuning.name} · A4 ${T.a4}Hz</span></div>
+    <select class="msel" id="a4sel">${A4_OPTIONS.map(h=>`<option ${h===T.a4?"selected":""}>${h}Hz</option>`).join("")}</select>`;
+  const a4 = instrow.querySelector("#a4sel");
+  a4.onclick = e=> e.stopPropagation();
+  a4.onchange = e=>{ T.a4 = parseInt(e.target.value); prevTarget=null;
+    instrow.querySelector("#tname").textContent = `${T.tuning.name} · A4 ${T.a4}Hz`; };
+  instrow.onclick = ()=> renderSelectTuning();
+  view.appendChild(instrow);
+  /* stage */
+  const stage = el("div","tunerstage");
+  stage.innerHTML = `
+    <div class="needlezone">
+      <span class="flb">♭</span><span class="shb">♯</span>
+      <div class="nline" id="nline"></div>
+      <div class="ncirc" id="ncirc"></div>
+      <div class="nbig" id="nbig"><b style="color:#8b9490">—</b></div>
+    </div>
+    <div class="stpill" id="stpill">Start tuning by playing any string</div>
+    <div id="bodyzone"></div>
+    <div class="microw"><button class="micb" id="micb">${ICONS.micOff}</button></div>
+    <div class="voldot"><i id="volbar"></i></div>
+    <div class="err" id="terr"></div>`;
+  view.appendChild(stage);
+  view.appendChild(el("div","micnote", TUNER_INSTR[T.inst].head==="none"
+    ? "Chromatic tuner: tap the mic and play anything — the dial locks onto the nearest note. Tap keys to hear reference pitches."
+    : "AUTO finds the string you play. Tap a string circle or tuning peg to hear its reference pitch. AUTO off = tap a string to target it."));
+  tRefs = {circ:stage.querySelector("#ncirc"), big:stage.querySelector("#nbig"), pill:stage.querySelector("#stpill"),
+    vol:stage.querySelector("#volbar"), err:stage.querySelector("#terr"), body:stage.querySelector("#bodyzone"), mic:stage.querySelector("#micb")};
+  tRefs.mic.onclick = ()=> T.listening ? stopTuner() : startTuner();
+  buildTunerBody();
+  updateTunerUI();
+}
+/* ── Select tuning: the all-instruments list (reference screen) ── */
+function hexBadge(letter){
+  return `<svg width="34" height="36" viewBox="0 0 34 36" fill="none" stroke="currentColor" stroke-width="1.6">
+    <path d="M17 2 30 9.5v17L17 34 4 26.5v-17z"/>
+    <text x="17" y="22.5" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor" stroke="none" font-family="Inter">${letter}</text></svg>`;
+}
+function renderSelectTuning(){
+  stopTuner();
+  view.innerHTML = "";
+  scrollWrap().scrollTop = 0;
+  const head = el("div","pghead");
+  head.innerHTML = `<button id="pgback">${ICONS.back}</button><b>Select tuning</b><span class="sp"></span>`;
+  head.querySelector("#pgback").onclick = ()=> renderTuner();
+  view.appendChild(head);
+  view.appendChild(el("div","pgttl","All instruments"));
+  TUNING_FAMILIES.forEach(f=>{
+    const row = el("button","instrow");
+    row.innerHTML = `<span class="hex">${hexBadge(f.hex)}</span><span>${f.label}</span><span class="chv">${ICONS.chevR}</span>`;
+    row.onclick = ()=> renderFamilyTuning(f.key);
+    view.appendChild(row);
+  });
+  view.appendChild(el("p","note","Every instrument uses its real concert pitches. Pick one and the tuner re-draws with its own headstock and strings."));
+}
+/* ── Family page: tunings for one instrument family (reference screen) ── */
+function renderFamilyTuning(key){
+  stopTuner();
+  const fam = TUNING_FAMILIES.find(f=>f.key===key);
+  view.innerHTML = "";
+  scrollWrap().scrollTop = 0;
+  const head = el("div","pghead");
+  head.innerHTML = `<button id="pgback">${ICONS.back}</button><b>${fam.label} tuning</b><span class="sp"></span>`;
+  head.querySelector("#pgback").onclick = ()=> renderSelectTuning();
+  view.appendChild(head);
+  fam.heads.forEach(hd=>{
+    view.appendChild(el("div","secsub", hd.fam));
+    hd.tunings.forEach(tn=>{
+      const row = el("button","tunrow");
+      const pills = tn.notes.map(n=>`<span class="npill">${n.replace("#","♯")}</span>`).join("");
+      row.innerHTML = `<div class="nm"><b>${hd.fam}</b><span>${tn.name}</span></div>
+        ${pills?`<div class="npillrow">${pills}</div>`:""}`;
+      row.onclick = ()=>{
+        stopTuner();
+        T.inst = hd.inst; T.tuning = tn;
+        T.auto = true; T.manualIdx=null; T.targetNote=null; T.cents=null; T.inTune=false;
+        prevTarget=null; smoothCents=null; streak=0; lastPillKey="";
+        renderTuner();
+      };
+      view.appendChild(row);
+    });
+    if(hd.tunings.length===1){
+      const lock = el("button","tunrow");
+      lock.innerHTML = `<div class="nm"><b>${hd.fam}</b></div>
+        <svg class="lock" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>
+        <span class="chv" style="transform:rotate(90deg);display:inline-flex">${ICONS.chevR}</span>`;
+      lock.onclick = ()=> toast("Locked — more alternate tunings arrive with the full app");
+      view.appendChild(lock);
+    }
+  });
+}
+function toast(msg){
+  const t = el("div","");
+  t.style.cssText = "position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#22262a;color:#eef3ee;font-size:12.5px;font-weight:600;padding:10px 16px;border-radius:12px;z-index:120;box-shadow:0 6px 24px rgba(0,0,0,.5);transition:opacity .35s;opacity:1;white-space:nowrap";
+  t.textContent = msg; document.body.appendChild(t);
+  setTimeout(()=>{ t.style.opacity="0"; setTimeout(()=>t.remove(), 380); }, 1900);
+}
+function buildTunerBody(){
+  const zone = tRefs.body;
+  zone.innerHTML = "";
+  const ts = tTargets();
+  const cfg = TUNER_INSTR[T.inst];
+  const wrap = el("div","headwrap");
+  if(cfg.head === "none"){
+    const sv = el("div","", pianoStripSVG());
+    sv.addEventListener("click", e=>{
+      const t = e.target.closest("[data-idx]");
+      if(!t || t.dataset.idx < 0) return;
+      const idx = Number(t.dataset.idx), tt = tTargets()[idx];
+      if(!tt) return;
+      if(!T.auto){ T.manualIdx = idx; prevTarget=null; }
+      playReferenceTone(tt.freq);
+      updateTunerUI();
+    });
+    wrap.appendChild(sv);
+    zone.appendChild(wrap);
+    return;
+  }
+  const leftCol = el("div","scol"), rightCol = el("div","scol");
+  cfg.pills.left.forEach(i=>{ if(ts[i]) leftCol.appendChild(stringBtn(i, ts[i])); });
+  cfg.pills.right.forEach(i=>{ if(ts[i]) rightCol.appendChild(stringBtn(i, ts[i])); });
+  const head = el("div","", headstockSVG());
+  head.addEventListener("click", e=>{
+    const g = e.target.closest("[data-idx]");
+    if(!g) return;
+    const idx = Number(g.dataset.idx), tt = ts[idx];
+    if(!tt) return;
+    if(!T.auto){ T.manualIdx = idx; prevTarget=null; }
+    playReferenceTone(tt.freq);
+    updateTunerUI();
+  });
+  wrap.append(leftCol, head, rightCol);
+  zone.appendChild(wrap);
+  function stringBtn(i, tt){
+    const b = el("button","scirc");
+    b.dataset.idx = i;
+    b.innerHTML = tt.note;
+    b.onclick = ()=>{
+      if(!T.auto){ T.manualIdx = i; prevTarget=null; }
+      playReferenceTone(tt.freq);
+      updateTunerUI();
+    };
+    return b;
+  }
+}
+function updateTunerUI(){
+  if(!tRefs.circ) return;
+  const ts = tTargets();
+  // needle
+  const off = T.cents===null ? 0 : Math.max(-110, Math.min(110, T.cents*2.4));
+  tRefs.circ.style.transform = `translateX(${off}px)`;
+  tRefs.circ.classList.toggle("intune", T.inTune);
+  // note letter inside the indicator circle, octave + cents below it
+  if(T.targetNote){
+    tRefs.circ.innerHTML = T.targetNote.note;
+    tRefs.big.innerHTML = `<span>${T.targetNote.octave} · ${T.cents>0?"+":""}${T.cents}\u00a2</span>`;
+  } else {
+    tRefs.circ.innerHTML = "";
+    tRefs.big.innerHTML = "";
+  }
+  // status pill
+  let txt;
+  if(!T.listening) txt = "Start tuning by playing any string";
+  else if(T.cents===null) txt = "Listening\u2026 play any string";
+  else if(T.inTune) txt = "In tune!";
+  else txt = T.cents<0 ? "Too low \u2014 tighten the peg" : "Too high \u2014 loosen the peg";
+  const hz = T.listening && T.freq ? `<span class="hz">${T.freq.toFixed(1)} Hz</span>` : "";
+  tRefs.pill.className = "stpill"+(T.inTune?" intune":"");
+  tRefs.pill.innerHTML = (T.inTune?ICONS.check+" ":"")+txt+hz;
+  // string circles
+  tRefs.body.querySelectorAll(".scirc").forEach(b=>{
+    const i = Number(b.dataset.idx), tt = ts[i];
+    const hit = T.targetNote && T.targetNote.note===tt.note && T.targetNote.octave===tt.octave;
+    b.className = "scirc"+(hit && T.inTune ? " lock" : hit ? " hit" : "");
+  });
+  // piano keys highlight
+  tRefs.body.querySelectorAll("[data-idx]").forEach(r=>{
+    if(r.tagName !== "rect") return;
+    const tt = ts[Number(r.dataset.idx)];
+    if(!tt) return;
+    const hit = T.targetNote && T.targetNote.note===tt.note && T.targetNote.octave===tt.octave;
+    if(r.getAttribute("fill") !== "#16222e" || hit) r.setAttribute("fill", hit ? "#22c55e" : "#e8edf2");
+  });
+}
+
+function switchInstrument(k){
+  stopTuner();
+  CL.inst = k; CL.root = "C"; CL.type = "major"; CL.page = 0;
+  if(curTab === "chords"){ renderChords(); return; }
+  const map = {guitar:"guitar6", ukulele:"uke", bass:"bass4", piano:"chromatic"};
+  const inst = map[k] || "guitar6";
+  const hd = findFamilyHead(inst);
+  T.inst = inst; T.tuning = hd.tunings[0];
+  T.auto = true; T.manualIdx=null; T.targetNote=null; T.cents=null; T.inTune=false;
+  prevTarget=null; smoothCents=null; streak=0; lastPillKey="";
+  renderTuner();
+}
+function startTuner(){
+  tRefs.err.textContent = "";
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    tRefs.err.textContent = "Mic needs a served page (http://localhost or https) — e.g. `npx serve`, then open in a normal tab. Chord audio works everywhere.";
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}})
+    .then(stream=>{
+      tunerStream = stream;
+      tunerCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = tunerCtx.createMediaStreamSource(stream);
+      tunerAnalyser = tunerCtx.createAnalyser();
+      tunerAnalyser.fftSize = 2048;
+      src.connect(tunerAnalyser);
+      tunerBuf = new Float32Array(tunerAnalyser.fftSize);
+      smoothCents=null; prevTarget=null; streak=0; lastPillKey="";
+      T.listening = true;
+      tRefs.mic.classList.add("on"); tRefs.mic.innerHTML = ICONS.micOn;
+      tunerUpdate();
+    })
+    .catch(()=>{ tRefs.err.textContent = "Microphone access denied — allow mic permission in the browser."; });
+}
+function stopTuner(){
+  if(tunerRaf) cancelAnimationFrame(tunerRaf);
+  if(tunerStream) tunerStream.getTracks().forEach(tr=>tr.stop());
+  if(tunerCtx) tunerCtx.close();
+  tunerRaf=null; tunerStream=null; tunerCtx=null; tunerAnalyser=null;
+  T.listening=false; T.targetNote=null; T.cents=null; T.freq=null; T.inTune=false;
+  smoothCents=null; prevTarget=null; streak=0; lastPillKey="";
+  if(tRefs.mic){ tRefs.mic.classList.remove("on"); tRefs.mic.innerHTML = ICONS.micOff; }
+  if(tRefs.circ){ tRefs.circ.style.transform="translateX(0px)"; tRefs.circ.classList.remove("intune"); tRefs.circ.innerHTML=""; }
+  if(tRefs.big) tRefs.big.innerHTML = "";
+  if(tRefs.vol) tRefs.vol.style.width="0";
+  if(tRefs.pill){ tRefs.pill.className="stpill"; tRefs.pill.textContent = "Start tuning by playing any string"; }
+  if(tRefs.body) updateTunerUI();
+}
+function tunerUpdate(){
+  if(!T.listening || !tunerAnalyser) return;
+  tunerAnalyser.getFloatTimeDomainData(tunerBuf);
+  let rms=0;
+  for(let i=0;i<tunerBuf.length;i++) rms += tunerBuf[i]*tunerBuf[i];
+  rms = Math.sqrt(rms/tunerBuf.length);
+  if(tRefs.vol) tRefs.vol.style.width = Math.min(100, rms*400)+"%";
+  const freq = autoCorrelate(tunerBuf, tunerCtx.sampleRate);
+  if(freq>0 && freq<2000){
+    T.freq = freq;
+    const idx = T.auto ? nearestTarget(freq) : (T.manualIdx ?? nearestTarget(freq));
+    const tt = tTargets()[idx];
+    if(tt){
+      const raw = Math.round(1200*Math.log2(freq/tt.freq));
+      if(prevTarget !== idx){ smoothCents = raw; prevTarget = idx; }
+      else if(smoothCents===null) smoothCents = raw;
+      else smoothCents = smoothCents*.7 + raw*.3;
+      T.cents = Math.round(smoothCents);
+      T.targetNote = {note:tt.note, octave:tt.octave};
+      const locked = Math.abs(raw)<=5 && rms>.02;
+      streak = locked ? streak+1 : 0;
+      T.inTune = streak>8;
+      const pillKey = `${tt.note}${tt.octave}|${T.inTune?"1":"0"}`;
+      if(pillKey !== lastPillKey){ lastPillKey = pillKey; }
+      updateTunerUI();
+    }
+  } else {
+    T.freq=null; streak=0; T.inTune=false;
+    if(tRefs.circ) tRefs.circ.classList.remove("intune");
+    if(T.cents!==null){ T.cents=null; T.targetNote=null; updateTunerUI(); }
+  }
+  tunerRaf = requestAnimationFrame(tunerUpdate);
+}
+/* ══════════ CHORD LIBRARY (GuitarTuna style) ══════════ */
+const CL = {inst:"guitar", root:"C", type:"major", mode:"diagrams", page:0, fingers:false, flat:false};
+/* GuitarTuna dot colors = chord tone function: root orange, 3rd blue, 5th purple, others green */
+function toneColor(rootPc, intervals, midi){
+  const pc = ((midi%12)+12)%12;
+  let idx = -1;
+  for(let i=0;i<intervals.length;i++){
+    if((rootPc+intervals[i])%12 === pc){ idx = i; break; }
+  }
+  if(idx === -1) return "#8b9490";
+  const iv = intervals[idx];
+  if(iv === 0) return "#f5993d";                       // root
+  if(iv === 3 || iv === 4) return "#4aa8e8";           // third
+  if(iv === 7) return "#c94ff0";                       // fifth
+  return "#3ddc84";                                    // extensions
+}
+/* midi-based piano diagram: highlights the exact keys of the voicing */
+function pianoKeysSVG(midis, big){
+  const START = 48, END = 72; // C3..C5
+  const kw = 16, wh = big?128:84, bh = big?80:52, top = big?8:6;
+  const set = new Set(midis);
+  const inRange = (m)=> m>=START && m<=END;
+  const whites = [], blacks = [];
+  for(let m=START; m<=END; m++){
+    const pc = m%12;
+    if([1,3,6,8,10].includes(pc)) continue;
+    whites.push(m);
+  }
+  let out = "", xw = 0;
+  const whiteX = {};
+  whites.forEach(m=>{ whiteX[m] = xw; xw += kw; });
+  const W = xw, H = wh+top+8;
+  whites.forEach(m=>{
+    const g = set.has(m) && inRange(m);
+    out += `<rect x="${whiteX[m]}" y="${top}" width="${kw-1}" height="${wh}" rx="2" fill="${g?"#22c55e":"#e9edf2"}" stroke="#9aa5b1" stroke-width=".5"/>`;
+    if(g) out += `<text x="${whiteX[m]+kw/2-.5}" y="${wh+top-4}" font-size="${big?9:7}" font-weight="800" fill="#0b3d1f" text-anchor="middle">${NOTE_NAMES[m%12]}</text>`;
+  });
+  whites.forEach(m=>{
+    const pc = m%12, b = BLACK_AFTER[NOTE_NAMES[pc]];
+    if(!b) return;
+    const bm = m+1;
+    const x = whiteX[m]+kw*.63;
+    const g = set.has(bm) && inRange(bm);
+    out += `<rect x="${x}" y="${top}" width="${kw*.68}" height="${bh}" rx="1.5" fill="${g?"#22c55e":"#1c2630"}" stroke="#0f172a" stroke-width=".4"/>`;
+    if(g) out += `<text x="${x+kw*.34}" y="${bh+top-4}" font-size="${big?7:6}" font-weight="800" fill="#eafff2" text-anchor="middle">${b}</text>`;
+  });
+  return `<svg class="gtdiag" viewBox="0 0 ${W} ${H}">${out}</svg>`;
+}
+function gtChordSVG(v, inst, showFingers){
+  if(inst==="piano"){
+    return pianoKeysSVG(v.piano.midis, true);
+  }
+  const numStrings = inst==="guitar" ? 6 : 4;
+  const numFrets = 4;
+  const W=300, H=340;
+  const px=58, pw=W-px-26, py=70, ph=H-py-44;
+  const sg=pw/(numStrings-1), fg=ph/numFrets;
+  const baseFret = v.baseFret || 1;
+  const rootPc = v.rootPc !== undefined ? v.rootPc : NOTE_NAMES.indexOf(CL.root);
+  const intervals = v.intervals || (CHORD_TYPES.find(x=>x.id===CL.type) || CHORD_TYPES[0]).intervals;
+  const open = INSTRUMENTS[inst].open;
+  let s = `<svg class="gtdiag" viewBox="0 0 ${W} ${H}">`;
+  s += `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" rx="12" fill="#3d4348"/>`;
+  /* red position markers: nut bar for open chords, side lines for positions */
+  if(baseFret > 1){
+    s += `<line x1="${px+3.5}" y1="${py}" x2="${px+3.5}" y2="${py+ph}" stroke="#b3261e" stroke-width="2.6"/>`;
+    s += `<line x1="${px+pw-3.5}" y1="${py}" x2="${px+pw-3.5}" y2="${py+ph}" stroke="#b3261e" stroke-width="2.6"/>`;
+  } else {
+    s += `<rect x="${px}" y="${py}" width="${pw}" height="6" rx="3" fill="#b3261e"/>`;
+  }
+  for(let i=1;i<=numFrets;i++)
+    s += `<line x1="${px}" y1="${py+i*fg}" x2="${px+pw}" y2="${py+i*fg}" stroke="#767c81" stroke-width="2.2"/>`;
+  for(let i=0;i<numStrings;i++)
+    s += `<line x1="${px+i*sg}" y1="${py}" x2="${px+i*sg}" y2="${py+ph}" stroke="#e6e9ec" stroke-width="${i===0?3.4:2.9}"/>`;
+  if(baseFret > 1)
+    for(let i=0;i<numFrets;i++)
+      s += `<text x="${px-16}" y="${py+i*fg+fg/2+6}" font-size="20" fill="#cfd4d8" text-anchor="middle">${baseFret+i}</text>`;
+  v.frets.forEach((f,i)=>{
+    const x = px+i*sg;
+    if(f === -1) s += `<text x="${x}" y="${py-14}" font-size="19" font-weight="600" fill="#e3e7ea" text-anchor="middle">x</text>`;
+    else if(f === 0) s += `<text x="${x}" y="${py-13}" font-size="18" fill="#e3e7ea" text-anchor="middle">o</text>`;
+  });
+  const dotR = sg*0.30;
+  v.frets.forEach((f,i)=>{
+    if(f <= 0) return;
+    const rel = f - baseFret + 1;
+    if(rel < 1 || rel > numFrets) return;
+    const x = px+i*sg, y = py+(rel-.5)*fg;
+    const fing = v.fingers[i] || 0;
+    const midi = open[i] + f;
+    const col = toneColor(rootPc, intervals, midi);
+    if(fing===1 && v.barre===f && i === v.frets.findIndex(ff=>ff===f)){
+      const js = v.frets.map((ff,j)=>ff===f?j:-1).filter(j=>j>=0);
+      const x1 = px+js[0]*sg-dotR, x2 = px+js[js.length-1]*sg+dotR;
+      s += `<rect x="${x1.toFixed(1)}" y="${(y-dotR).toFixed(1)}" width="${(x2-x1).toFixed(1)}" height="${(dotR*2).toFixed(1)}" rx="${dotR.toFixed(1)}" fill="${col}"/>`;
+    } else if(!(fing===1 && v.barre===f)){
+      s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${dotR.toFixed(1)}" fill="${col}"/>`;
+    }
+    if(showFingers && fing>0)
+      s += `<text x="${x.toFixed(1)}" y="${(y+4).toFixed(1)}" font-size="12" font-weight="800" fill="#10131a" text-anchor="middle">${fing}</text>`;
+  });
+  return s+"</svg>";
+}
+function chordNameFor(root, typeId){
+  const t = CHORD_TYPES.find(x=>x.id===typeId);
+  return root + (t?t.suffix:"");
+}
+function playVoicing(v, arpeggio=false){
+  if(CL.inst==="piano") playPianoChord(v.piano.midis, {arpeggio});
+  else playPlucked(chordStringMidis(v, CL.inst), {arpeggio});
+}
+function renderChords(){
+  stopMetro();
+  view.innerHTML = "";
+  scrollWrap().scrollTop = 0;
+  /* instrument chips + mode */
+  const top = el("div","chiprow");
+  Object.keys(INSTRUMENTS).forEach(k=>{
+    const b = el("button","chip"+(CL.inst===k?" on":""));
+    b.textContent = INSTRUMENTS[k].label;
+    b.onclick = ()=>{ switchInstrument(k); };
+    top.appendChild(b);
+  });
+  const mode = el("div","chiprow");
+  [["diagrams","Diagrams"],["progressions","Progressions"]].forEach(([k,label])=>{
+    const b = el("button","chip ghost"+(CL.mode===k?" on":""));
+    b.textContent = label;
+    b.onclick = ()=>{ CL.mode = k; renderChords(); };
+    mode.appendChild(b);
+  });
+  view.append(top, mode);
+  if(CL.mode === "progressions"){ renderProgressions(); return; }
+  /* page header with ♭/♯ enharmonic toggle (like the reference app) */
+  const clhead = el("div","clhead");
+  clhead.innerHTML = `<span class="sp"></span><b>Chord library</b><button id="flattog" title="Switch sharp / flat names">${CL.flat?"♯":"♭"}</button>`;
+  clhead.querySelector("#flattog").onclick = ()=>{ CL.flat = !CL.flat; CL.page = 0; renderChords(); };
+  view.appendChild(clhead);
+  /* root row — huge serif letters, selection centred like the reference */
+  const roots = el("div","rootrow");
+  const rootList = CL.flat ? FLAT_ROOTS : ALL_ROOTS;
+  rootList.forEach(r=>{
+    const b = el("button", CL.root===r?"on":"");
+    b.textContent = r.replace("#","♯");
+    b.onclick = ()=>{ CL.root = r; CL.page = 0; renderChords(); };
+    roots.appendChild(b);
+  });
+  /* type row */
+  const types = el("div","typerow");
+  CHORD_TYPES.forEach(t=>{
+    const b = el("button", CL.type===t.id?"on":"");
+    b.textContent = t.label;
+    b.onclick = ()=>{ CL.type = t.id; CL.page = 0; renderChords(); };
+    types.appendChild(b);
+  });
+  view.append(roots, types);
+  roots.querySelector(".on")?.scrollIntoView({inline:"center", block:"nearest"});
+  types.querySelector(".on")?.scrollIntoView({inline:"center", block:"nearest"});
+  /* voicing pages — GuitarTuna style: one big diagram per page, no header */
+  const name = chordNameFor(CL.root, CL.type);
+  const vs = allVoicings(CL.inst, CL.root, CL.type, 7);
+  const pager = el("div","pager");
+  vs.forEach((v,i)=>{
+    const page = el("div","page");
+    const card = el("div","");
+    card.style.cssText = "text-align:center";
+    if(v.posName) card.insertAdjacentHTML("beforeend", `<div style="font-size:11px;color:#6b7671;margin-bottom:4px">${name} · ${v.posName}</div>`);
+    card.insertAdjacentHTML("beforeend", gtChordSVG(v, CL.inst, CL.fingers));
+    card.onclick = ()=> playVoicing(v);
+    page.appendChild(card);
+    pager.appendChild(page);
+  });
+  pager.onscroll = ()=>{
+    const i = Math.round(pager.scrollLeft / pager.clientWidth);
+    if(i !== CL.page){ CL.page = i; dots.querySelectorAll("i").forEach((d,j)=>d.classList.toggle("on", j===i)); }
+  };
+  const dots = el("div","dots");
+  vs.forEach((_,i)=>{ const d = el("i", i===CL.page?"on":""); dots.appendChild(d); });
+  dots.onclick = (e)=>{
+    const idx = [...dots.children].indexOf(e.target);
+    if(idx>=0){ pager.scrollTo({left: idx*pager.clientWidth, behavior:"smooth"}); }
+  };
+  const bot = el("div","gtbot");
+  const snd = el("button","", ICONS.speaker);
+  snd.onclick = ()=> playVoicing(vs[CL.page] || vs[0]);
+  const fng = el("button", CL.fingers?"on":"", HAND_SVG);
+  fng.onclick = ()=>{ CL.fingers = !CL.fingers; fng.classList.toggle("on", CL.fingers); renderChords(); };
+  bot.append(snd, dots, fng);
+  view.append(pager, bot);
+  view.appendChild(el("p","note",`${vs.length} position${vs.length>1?"s":""} — swipe the diagram. Every note × 14 chord types × guitar / ukulele / bass / piano.`));
+}
+function renderProgressions(){
+  const keyrow = el("div","chiprow");
+  ALL_ROOTS.forEach(r=>{
+    const b = el("button","chip"+(CL.root===r?" on":""));
+    b.textContent = r;
+    b.onclick = ()=>{ CL.root = r; renderChords(); };
+    keyrow.appendChild(b);
+  });
+  view.append(el("div","sechead",`Progressions in the key of ${CL.root} major`), keyrow);
+  PROGRESSIONS.forEach(p=>{
+    const card = el("div","prog");
+    const chords = p.degs.map(d=>degChord(CL.root, d));
+    card.innerHTML = `<h4>${p.name}</h4><div class="dgs">${p.dgs}</div>`;
+    const mini = el("div","mini");
+    chords.forEach(c=>{
+      const v = allVoicings(CL.inst==="piano"?"piano":CL.inst, c.root, c.type, 1)[0];
+      const mi = el("div","mi");
+      mi.innerHTML = `<b>${chordNameFor(c.root, c.type)}</b>`;
+      if(v){
+        const svg = gtChordSVG(v, CL.inst==="piano"?"piano":CL.inst, false);
+        mi.insertAdjacentHTML("beforeend", svg.replace('class="gtdiag"', 'style="width:100%"'));
+      }
+      mi.onclick = ()=> playVoicing(v);
+      mini.appendChild(mi);
+    });
+    card.appendChild(mini);
+    const pb = el("button","playb");
+    pb.innerHTML = `${ICONS.play} Play progression`;
+    pb.onclick = ()=>{
+      chords.forEach((c,i)=>{
+        setTimeout(()=>{
+          const v = allVoicings(CL.inst, c.root, c.type, 1)[0];
+          if(v) playVoicing(v);
+        }, i*1100);
+      });
+    };
+    card.appendChild(pb);
+    view.appendChild(card);
+  });
+  view.appendChild(el("p","note","Tap a mini diagram to hear one chord, or play the whole progression."));
+}
+/* ══════════ METRONOME (reference-app circular dial) ══════════ */
+const TS_LIST = ["4/4","3/4","2/4","6/8","5/4"];
+const TS_BEATS = {"4/4":4,"3/4":3,"2/4":2,"6/8":6,"5/4":5};
+const M = {bpm:120, playing:false, tsIdx:0, beat:0, nextTime:0, timer:null, kind:"click", taps:[], flashTimers:[]};
+let mRefs = {};
+/* piecewise mapping like the reference dial: 30→-135°, 75→-90°, 135→0°, 195→90°, 240→135° */
+function metroAngle(bpm){
+  if(bpm<=75) return -135 + (bpm-30);
+  if(bpm<=135) return -90 + (bpm-75)*1.5;
+  if(bpm<=195) return (bpm-135)*1.5;
+  return 90 + (bpm-195);
+}
+function metroBpmFromAngle(a){
+  if(a<=-90) return 30 + (a+135);
+  if(a<=0) return 75 + (a+90)/1.5;
+  if(a<=90) return 135 + a/1.5;
+  return 195 + (a-90);
+}
+function polarT(angleDeg, r){
+  const rad = angleDeg*Math.PI/180;
+  return {x:150 + r*Math.sin(rad), y:150 - r*Math.cos(rad)};
+}
+function renderMetro(){
+  stopTuner(); stopMetro();
+  view.innerHTML = "";
+  scrollWrap().scrollTop = 0;
+  const bpmrow = el("div","bpmrow");
+  const minus = el("button","bpb","−"), plus = el("button","bpb","+");
+  minus.onclick = ()=>{ M.bpm = Math.max(30, M.bpm-1); updateMetro(); };
+  plus.onclick = ()=>{ M.bpm = Math.min(240, M.bpm+1); updateMetro(); };
+  const bpval = el("div","bpval");
+  bpval.innerHTML = `<b id="bpnum">120</b><span>Beats per min</span>`;
+  bpmrow.append(minus, bpval, plus);
+  view.appendChild(bpmrow);
+  /* circular dial: full tick ring, green knob, labels, centre play + tap hand */
+  const dialwrap = el("div","dialwrap");
+  let s = `<svg id="dialsvg" viewBox="0 0 300 300" style="width:min(88vw,340px)">`;
+  for(let k=0;k<180;k++){                       /* fine ticks all the way around */
+    const a = -180 + k*2;
+    const p1 = polarT(a, 118), p2 = polarT(a, 132);
+    s += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="rgba(255,255,255,.20)" stroke-width="1.6" stroke-linecap="round"/>`;
+  }
+  [[30,"30",-14],[75,"75",0],[135,"135",6],[195,"195",0],[240,"240",14]].forEach(([b,lb,dx])=>{
+    const p = polarT(metroAngle(b), 98);
+    s += `<text x="${(p.x+dx).toFixed(1)}" y="${(p.y+4).toFixed(1)}" font-size="14" fill="#8a908c" text-anchor="middle">${lb}</text>`;
+  });
+  s += `<line x1="76" y1="150" x2="224" y2="150" stroke="#3f4440" stroke-width="2"/>`;
+  const mp = polarT(metroAngle(M.bpm), 125);
+  s += `<circle id="mmark" cx="${mp.x.toFixed(1)}" cy="${mp.y.toFixed(1)}" r="20" fill="none" stroke="#22c55e" stroke-width="3.2"/>`;
+  s += `</svg>`;
+  const dial = el("div","", s);
+  dial.style.position = "relative";
+  dial.style.touchAction = "none";
+  const center = el("div","");
+  center.style.cssText = "position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;pointer-events:none";
+  const playBtn = el("button","");
+  playBtn.style.cssText = "width:70px;height:70px;display:flex;align-items:center;justify-content:center;pointer-events:auto";
+  playBtn.innerHTML = playIcon();
+  playBtn.onclick = ()=> toggleMetro();
+  const tapBtn = el("button","",
+    `<span style="color:#22c55e">${ICONS.tap}</span>`);
+  tapBtn.style.cssText = "width:52px;height:46px;display:flex;align-items:center;justify-content:center;pointer-events:auto";
+  tapBtn.onclick = ()=> tapTempo();
+  center.append(playBtn, tapBtn);
+  dial.appendChild(center);
+  /* drag anywhere on the ring to set the tempo */
+  let dragging = false;
+  const setFromEvent = (e)=>{
+    const svg = dial.querySelector("#dialsvg");
+    const r = svg.getBoundingClientRect();
+    const cx = r.left + r.width/2, cy = r.top + r.width/2;
+    const dx = e.clientX-cx, dy = e.clientY-cy;
+    if(Math.hypot(dx,dy) < r.width*0.18) return;
+    const ang = Math.max(-135, Math.min(135, Math.atan2(dx, -dy)*180/Math.PI));
+    M.bpm = Math.max(30, Math.min(240, Math.round(metroBpmFromAngle(ang))));
+    updateMetro();
+  };
+  dial.addEventListener("pointerdown", e=>{ if(e.target.closest("button")) return; dragging=true; try{dial.setPointerCapture(e.pointerId);}catch(_){} setFromEvent(e); });
+  dial.addEventListener("pointermove", e=>{ if(dragging) setFromEvent(e); });
+  dial.addEventListener("pointerup", ()=> dragging=false);
+  dial.addEventListener("pointercancel", ()=> dragging=false);
+  dialwrap.appendChild(dial);
+  view.appendChild(dialwrap);
+  /* beat dots */
+  const bd = el("div","beatdots");
+  view.appendChild(bd);
+  /* time signature */
+  const tsw = el("div","tspillwrap");
+  tsw.innerHTML = `<button class="tspill" id="tspill">${TS_LIST[M.tsIdx]}</button><span>Time signature</span>`;
+  tsw.querySelector("#tspill").onclick = ()=>{
+    M.tsIdx = (M.tsIdx+1) % TS_LIST.length;
+    tsw.querySelector("#tspill").textContent = TS_LIST[M.tsIdx];
+    M.beat = 0; drawDots();
+  };
+  view.appendChild(tsw);
+  function drawDots(){
+    const beats = TS_BEATS[TS_LIST[M.tsIdx]];
+    bd.innerHTML = "";
+    for(let i=0;i<beats;i++){ const d = el("i", i===M.beat%beats && M.playing ? "on" : ""); bd.appendChild(d); }
+  }
+  function playIcon(){ return M.playing ? ICONS.pause : `<svg width="46" height="46" viewBox="0 0 24 24" fill="#22c55e"><path d="M8 5v14l11-7z"/></svg>`; }
+  mRefs = {bpnum:bpval.querySelector("#bpnum"), mark:dial.querySelector("#mmark"), play:playBtn, drawDots};
+  drawDots();
+  updateMetro();
+  mRefs._playIcon = playIcon;
+}
+function updateMetro(){
+  if(mRefs.bpnum) mRefs.bpnum.textContent = M.bpm;
+  if(mRefs.mark){
+    const p = polarT(metroAngle(M.bpm), 125);
+    mRefs.mark.setAttribute("cx", p.x.toFixed(1));
+    mRefs.mark.setAttribute("cy", p.y.toFixed(1));
+  }
+}
+function toggleMetro(){
+  M.playing = !M.playing;
+  mRefs.play.innerHTML = mRefs._playIcon();
+  if(mRefs.drawDots) mRefs.drawDots();
+  if(M.playing){
+    const ctx = getCtx();
+    M.beat = 0; M.nextTime = ctx.currentTime + .08;
+    M.timer = setInterval(()=>{
+      const beats = TS_BEATS[TS_LIST[M.tsIdx]];
+      while(M.nextTime < ctx.currentTime + .12){
+        const beatIdx = M.beat % beats;
+        const accent = beatIdx === 0;
+        scheduleClick(M.nextTime, accent);
+        const delay = (M.nextTime - ctx.currentTime)*1000;
+        M.flashTimers.push(setTimeout(()=>{
+          if(mRefs.drawDots){ M.beat = beatIdx; mRefs.drawDots(); }
+        }, Math.max(0, delay)));
+        M.nextTime += 60/M.bpm;
+        M.beat++;
+      }
+    }, 40);
+  } else stopMetro(true);
+}
+function scheduleClick(time, accent){
+  try{
+    const ctx = getCtx();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "square";
+    o.frequency.value = accent ? 1200 : 800;
+    g.gain.setValueAtTime(0, time);
+    g.gain.linearRampToValueAtTime(accent?.4:.22, time+.002);
+    g.gain.exponentialRampToValueAtTime(.0001, time+.06);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(time); o.stop(time+.08);
+  }catch(e){}
+}
+function tapTempo(){
+  const now = performance.now();
+  M.taps = M.taps.filter(t=> now-t < 2400);
+  M.taps.push(now);
+  if(M.taps.length >= 2){
+    const spans = [];
+    for(let i=1;i<M.taps.length;i++) spans.push(M.taps[i]-M.taps[i-1]);
+    const avg = spans.reduce((a,b)=>a+b,0)/spans.length;
+    M.bpm = Math.max(30, Math.min(240, Math.round(60000/avg)));
+    updateMetro();
+  }
+}
+function stopMetro(keepState){
+  if(M.timer){ clearInterval(M.timer); M.timer=null; }
+  M.flashTimers.forEach(t=>clearTimeout(t)); M.flashTimers=[];
+  if(!keepState) M.playing = false;
+}
+/* ══════════ NAV ══════════ */
+let curTab = "songs";
+document.querySelectorAll(".tabbar button").forEach(b=>{
+  b.onclick = ()=>{
+    if(b.dataset.tab === curTab) return;
+    curTab = b.dataset.tab;
+    document.querySelectorAll(".tabbar button").forEach(x=>x.classList.toggle("on", x===b));
+    stopTuner(); stopMetro(); stopScroll();
+    overlayEl.style.display = "none";
+    if(curTab==="songs") renderSongs();
+    else if(curTab==="tune") renderTuner();
+    else if(curTab==="chords") renderChords();
+    else renderMetro();
+  };
+});
+overlayEl.addEventListener("click", e=>{ if(e.target===overlayEl) overlayEl.style.display="none"; });
+document.addEventListener("keydown", e=>{ if(e.key==="Escape") overlayEl.style.display="none"; });
+renderSongs();
+</script>
+</body>
+</html>
