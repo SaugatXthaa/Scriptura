@@ -1,10 +1,14 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { Mic, MicOff, ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { Mic, MicOff, ArrowLeft, ArrowRight, Check, ChevronRight, ChevronDown } from "lucide-react";
 import { autoCorrelate } from "@/lib/pitchDetect";
-import { noteToFrequency, TUNING_PRESETS, UKULELE_TUNING_PRESETS, NOTE_NAMES } from "@/lib/chordData";
+import { noteToFrequency, NOTE_NAMES } from "@/lib/chordData";
 import { playReferenceTone } from "@/lib/chordAudio";
 import { cn } from "@/lib/utils";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  TUNER_INSTR, TUNING_FAMILIES, splitNote, prettyNote, defaultTuning, HEADER_TO_INST,
+} from "./tunerData";
+import { headstockSVG } from "./headstockSvg";
 
 // Piano reference notes: 2 octaves from C3 to B4 (chromatic targets)
 const PIANO_REFERENCE_NOTES = [];
@@ -20,6 +24,8 @@ const BLACK_AFTER = { C: "C#", D: "D#", F: "F#", G: "G#", A: "A#" };
 
 const A4_OPTIONS = [430, 432, 434, 436, 438, 440, 442, 444, 446, 448, 450];
 
+const isChromatic = (k) => TUNER_INSTR[k]?.head === "none";
+
 export default function TunerView({ instrument = "guitar" }) {
   const [listening, setListening] = useState(false);
   const [targetNote, setTargetNote] = useState(null); // { note, octave } of current target
@@ -29,9 +35,14 @@ export default function TunerView({ instrument = "guitar" }) {
   const [inTune, setInTune] = useState(false);
   const [auto, setAuto] = useState(true);
   const [manualIdx, setManualIdx] = useState(null);   // selected string / piano key
-  const [tuningId, setTuningId] = useState(instrument === "guitar" ? "standard" : "uke-standard");
   const [a4, setA4] = useState(440);
   const [error, setError] = useState(null);
+
+  // ── v2: full instrument set + Select tuning flow ──
+  const [instKey, setInstKey] = useState(HEADER_TO_INST[instrument] || "guitar6");
+  const [tuning, setTuning] = useState(() => defaultTuning(HEADER_TO_INST[instrument] || "guitar6"));
+  const [page, setPage] = useState("tuner"); // "tuner" | "select" | "family"
+  const [familyKey, setFamilyKey] = useState(null);
 
   const audioCtxRef = useRef(null);
   const analyserRef = useRef(null);
@@ -50,15 +61,26 @@ export default function TunerView({ instrument = "guitar" }) {
   const manualIdxRef = useRef(manualIdx);
   useEffect(() => { manualIdxRef.current = manualIdx; }, [manualIdx]);
 
-  const presets = instrument === "guitar" ? TUNING_PRESETS : instrument === "ukulele" ? UKULELE_TUNING_PRESETS : [];
-  const preset = presets.find((t) => t.id === tuningId) || presets[0];
-  const numStrings = instrument === "guitar" ? 6 : instrument === "ukulele" ? 4 : 0;
+  // Header switcher (Guitar / Ukulele / Piano) jumps to the matching tuner
+  useEffect(() => {
+    const k = HEADER_TO_INST[instrument] || "guitar6";
+    setInstKey(k);
+    setTuning(defaultTuning(k));
+    setPage("tuner");
+    setManualIdx(null);
+    setAuto(true);
+    setTargetNote(null);
+    setCents(null);
+    setInTune(false);
+  }, [instrument]);
 
-  // Target list: strings for guitar/ukulele, chromatic C3–B4 for piano
+  const numStrings = isChromatic(instKey) ? 0 : (tuning?.notes?.length || 0);
+
+  // Target list: tuning notes for instruments, chromatic C3–B4 for the piano strip
   const targets = useMemo(() => {
-    if (instrument === "piano") return PIANO_REFERENCE_NOTES;
-    return (preset?.notes || []).map((n) => ({ note: n.note, octave: n.octave }));
-  }, [instrument, preset]);
+    if (isChromatic(instKey)) return PIANO_REFERENCE_NOTES;
+    return (tuning?.notes || []).map((n) => splitNote(n));
+  }, [instKey, tuning]);
 
   const targetFreqs = useMemo(
     () => targets.map((n) => noteToFrequency(n.note, n.octave, a4)),
@@ -163,16 +185,6 @@ export default function TunerView({ instrument = "guitar" }) {
 
   useEffect(() => () => stop(), [stop]);
 
-  // Reset per-instrument state
-  useEffect(() => {
-    setTuningId(instrument === "guitar" ? "standard" : instrument === "ukulele" ? "uke-standard" : "");
-    setManualIdx(null);
-    setAuto(true);
-    setTargetNote(null);
-    setCents(null);
-    setInTune(false);
-  }, [instrument]);
-
   const playTarget = (idx) => {
     const t = targets[idx];
     if (t) playReferenceTone(noteToFrequency(t.note, t.octave, a4));
@@ -183,6 +195,25 @@ export default function TunerView({ instrument = "guitar" }) {
     setManualIdx(idx);
     prevTargetRef.current = null;
     playTarget(idx);
+  };
+
+  // Open the "Select tuning" browser — leave the mic like the web version
+  const openSelect = (famKey = null) => {
+    stop();
+    setFamilyKey(famKey);
+    setPage(famKey ? "family" : "select");
+  };
+
+  const pickTuning = (inst, tun) => {
+    stop();
+    setInstKey(inst);
+    setTuning(tun);
+    setAuto(true);
+    setManualIdx(null);
+    setTargetNote(null);
+    setCents(null);
+    setInTune(false);
+    setPage("tuner");
   };
 
   // ─── Gauge geometry ──────────────────────────────────────────────────────────
@@ -202,14 +233,14 @@ export default function TunerView({ instrument = "guitar" }) {
   const needleColor = inTune ? "#22c55e" : cents === null ? "#64748b" : (cents || 0) < 0 ? "#60a5fa" : "#f87171";
 
   const statusText = !listening
-    ? (instrument === "piano" ? "Tap the mic, then play any key" : "Tap the mic, then play any string")
+    ? (isChromatic(instKey) ? "Tap the mic, then play any key" : "Tap the mic, then play any string")
     : cents === null
-      ? (instrument === "piano" ? "Play a key…" : "Play a string…")
+      ? (isChromatic(instKey) ? "Play a key…" : "Play a string…")
       : inTune
         ? "In tune!"
         : cents < 0 ? "Too low — tighten" : "Too high — loosen";
 
-  // ─── Piano keyboard strip ────────────────────────────────────────────────────
+  // ─── Piano keyboard strip (chromatic) ────────────────────────────────────────
   const keyW = 13, whiteH = 64, blackH = 40;
   const renderPianoStrip = () => {
     const octaves = 2;
@@ -263,8 +294,156 @@ export default function TunerView({ instrument = "guitar" }) {
     );
   };
 
-  return (
+  // ─── Headstock + side string pills (all string instruments) ──────────────────
+  const renderHeadstockBody = () => {
+    const cfg = TUNER_INSTR[instKey];
+    const html = headstockSVG(instKey);
+    const pill = (i) => {
+      const t = targets[i];
+      if (!t) return null;
+      const isTarget = targetNote && targetNote.note === t.note && targetNote.octave === t.octave && listening;
+      const isManual = !auto && manualIdx === i;
+      return (
+        <button
+          key={i}
+          onClick={() => (auto ? playTarget(i) : selectString(i))}
+          className={cn(
+            "flex flex-col items-center justify-center w-11 h-12 rounded-xl border transition-all shrink-0",
+            isTarget && inTune
+              ? "bg-green-500 border-green-400 text-white shadow-md shadow-green-500/30"
+              : isTarget
+                ? "bg-[#1f3040] border-green-500/60 text-green-400"
+                : isManual
+                  ? "bg-[#1f3040] border-white/40 text-white"
+                  : "bg-[#16222e] border-white/10 text-white/70 hover:text-white"
+          )}
+        >
+          <span className="text-[15px] font-heading font-bold leading-none">{prettyNote(t.note)}</span>
+          <span className="text-[8px] font-body opacity-60 mt-0.5">{numStrings - i}</span>
+        </button>
+      );
+    };
+    const onHeadClick = (e) => {
+      const g = e.target.closest("[data-idx]");
+      if (!g) return;
+      const idx = Number(g.dataset.idx);
+      if (targets[idx] == null) return;
+      if (auto) playTarget(idx); else selectString(idx);
+    };
+    return (
+      <div className="flex items-start justify-center gap-2 px-3 pb-3">
+        <div className="flex flex-col gap-2 pt-6">{cfg.pills.left.map(pill)}</div>
+        <div
+          className="flex-1 min-w-0 flex justify-center [&_svg]:max-w-full"
+          onClick={onHeadClick}
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+        <div className="flex flex-col gap-2 pt-6">{cfg.pills.right.map(pill)}</div>
+      </div>
+    );
+  };
+
+  // ─── Select tuning pages ─────────────────────────────────────────────────────
+  const hexBadge = (letter) => (
+    <svg width="34" height="36" viewBox="0 0 34 36" fill="none" stroke="currentColor" strokeWidth="1.6" className="text-primary shrink-0">
+      <path d="M17 2 30 9.5v17L17 34 4 26.5v-17z" />
+      <text x="17" y="22.5" textAnchor="middle" fontSize="13" fontWeight="700" fill="currentColor" stroke="none" fontFamily="Inter">{letter}</text>
+    </svg>
+  );
+
+  const renderSelectPage = () => (
     <div className="py-3">
+      <div className="flex items-center gap-2 mb-3">
+        <button
+          onClick={() => setPage("tuner")}
+          className="w-9 h-9 rounded-lg bg-muted/40 flex items-center justify-center text-muted-foreground hover:text-foreground active:bg-muted transition-colors"
+        >
+          <ArrowLeft className="w-4.5 h-4.5" />
+        </button>
+        <h2 className="text-[15px] font-heading font-bold">Select tuning</h2>
+      </div>
+      <p className="text-[13px] font-heading font-bold text-foreground mb-2">All instruments</p>
+      <div className="rounded-2xl border border-border/40 bg-card overflow-hidden">
+        {TUNING_FAMILIES.map((f) => (
+          <button
+            key={f.key}
+            onClick={() => openSelect(f.key)}
+            className="w-full flex items-center gap-3 px-4 py-3.5 border-b border-border/30 last:border-0 hover:bg-muted/40 active:bg-muted/60 transition-colors text-left"
+          >
+            {hexBadge(f.hex)}
+            <span className="flex-1 text-[14px] font-body font-semibold">{f.label}</span>
+            <ChevronRight className="w-4 h-4 text-muted-foreground" />
+          </button>
+        ))}
+      </div>
+      <p className="text-center text-[11px] text-muted-foreground font-body mt-3 px-2">
+        Every instrument uses its real concert pitches. Pick one and the tuner re-draws with its own headstock and strings.
+      </p>
+    </div>
+  );
+
+  const renderFamilyPage = () => {
+    const fam = TUNING_FAMILIES.find((f) => f.key === familyKey);
+    if (!fam) return renderSelectPage();
+    return (
+      <div className="py-3">
+        <div className="flex items-center gap-2 mb-3">
+          <button
+            onClick={() => setPage("select")}
+            className="w-9 h-9 rounded-lg bg-muted/40 flex items-center justify-center text-muted-foreground hover:text-foreground active:bg-muted transition-colors"
+          >
+            <ArrowLeft className="w-4.5 h-4.5" />
+          </button>
+          <h2 className="text-[15px] font-heading font-bold">{fam.label} tuning</h2>
+        </div>
+        <div className="rounded-2xl border border-border/40 bg-card overflow-hidden">
+          {fam.heads.map((hd) =>
+            hd.tunings.map((tn) => (
+              <button
+                key={tn.id}
+                onClick={() => pickTuning(hd.inst, tn)}
+                className="w-full flex items-center justify-between gap-3 px-4 py-3.5 border-b border-border/30 last:border-0 hover:bg-muted/40 active:bg-muted/60 transition-colors text-left"
+              >
+                <div>
+                  <p className="text-[14px] font-body font-bold leading-tight">{hd.fam}</p>
+                  <p className="text-[12px] font-body text-muted-foreground">{tn.name}</p>
+                </div>
+                <div className="flex gap-1 flex-wrap justify-end">
+                  {tn.notes.slice(0, 6).map((n, i) => (
+                    <span key={i} className="px-1.5 py-0.5 rounded-md bg-muted/50 text-[10px] font-body font-semibold text-foreground/70">
+                      {prettyNote(n)}
+                    </span>
+                  ))}
+                  {tn.notes.length > 6 && <span className="px-1 py-0.5 text-[10px] font-body text-muted-foreground">+{tn.notes.length - 6}</span>}
+                </div>
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  // ─── Tuner page ──────────────────────────────────────────────────────────────
+  const renderTunerPage = () => (
+    <div className="py-3">
+      {/* Instrument / tuning row — tapping opens the Select tuning browser */}
+      <button
+        onClick={() => openSelect()}
+        className="w-full flex items-center justify-between gap-2 mb-2.5 px-4 py-3 rounded-2xl bg-card border border-border/40 hover:bg-muted/40 active:bg-muted/60 transition-colors text-left"
+      >
+        <div className="min-w-0">
+          <p className="text-[14px] font-heading font-bold text-foreground flex items-center gap-1">
+            {TUNER_INSTR[instKey].name}
+            <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
+          </p>
+          <p className="text-[12px] font-body text-muted-foreground truncate">
+            {tuning?.name} · A4 {a4}Hz
+          </p>
+        </div>
+        <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+      </button>
+
       {/* ── Dark tuner panel (GuitarTuna-style) ── */}
       <div className={cn(
         "relative rounded-3xl overflow-hidden transition-colors",
@@ -275,21 +454,11 @@ export default function TunerView({ instrument = "guitar" }) {
           <div className="absolute inset-0 bg-green-500/10 pointer-events-none animate-pulse" />
         )}
 
-        {/* Top bar: tuning preset + A4 + AUTO */}
+        {/* Top bar: A4 + AUTO */}
         <div className="relative flex items-center gap-2 px-4 pt-4 pb-1">
-          {instrument !== "piano" && (
-            <Select value={tuningId} onValueChange={setTuningId}>
-              <SelectTrigger className="flex-1 h-9 bg-[#16222e] border-white/10 text-white text-xs font-body [&>svg]:text-white/60">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="z-[80]">
-                {presets.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          )}
-          {instrument === "piano" && (
-            <p className="flex-1 text-xs font-body text-white/50">Chromatic · tap a key to target it</p>
-          )}
+          <p className="flex-1 text-xs font-body text-white/50">
+            {isChromatic(instKey) ? "Chromatic · tap a key to target it" : `${tuning?.name} · ${numStrings} strings`}
+          </p>
           <Select value={String(a4)} onValueChange={(v) => setA4(Number(v))}>
             <SelectTrigger className="w-20 h-9 bg-[#16222e] border-white/10 text-white text-xs font-body [&>svg]:text-white/60">
               <SelectValue />
@@ -298,7 +467,7 @@ export default function TunerView({ instrument = "guitar" }) {
               {A4_OPTIONS.map((h) => <SelectItem key={h} value={String(h)}>{h}Hz</SelectItem>)}
             </SelectContent>
           </Select>
-          {instrument !== "piano" && (
+          {!isChromatic(instKey) && (
             <button
               onClick={() => { setAuto(!auto); if (auto) setManualIdx(null); }}
               className={cn(
@@ -345,7 +514,7 @@ export default function TunerView({ instrument = "guitar" }) {
               fontSize="44" fontWeight="800"
               fill={inTune ? "#4ade80" : "#f1f5f9"}
             >
-              {targetNote ? targetNote.note : "—"}
+              {targetNote ? prettyNote(targetNote.note) : "—"}
               {targetNote && (
                 <tspan fontSize="16" fill="#94a3b8" fontWeight="600">{targetNote.octave}</tspan>
               )}
@@ -370,40 +539,13 @@ export default function TunerView({ instrument = "guitar" }) {
           </div>
         </div>
 
-        {/* String pills (guitar / ukulele) */}
-        {instrument !== "piano" && (
-          <div className="relative flex justify-center gap-1.5 px-3 pb-3 flex-wrap">
-            {targets.map((t, i) => {
-              const isTarget = targetNote && targetNote.note === t.note && targetNote.octave === t.octave && listening;
-              const isManual = !auto && manualIdx === i;
-              return (
-                <button
-                  key={i}
-                  onClick={() => (auto ? playTarget(i) : selectString(i))}
-                  className={cn(
-                    "flex flex-col items-center justify-center w-11 h-12 rounded-xl border transition-all",
-                    isTarget && inTune
-                      ? "bg-green-500 border-green-400 text-white shadow-md shadow-green-500/30"
-                      : isTarget
-                        ? "bg-[#1f3040] border-green-500/60 text-green-400"
-                        : isManual
-                          ? "bg-[#1f3040] border-white/40 text-white"
-                          : "bg-[#16222e] border-white/10 text-white/70 hover:text-white"
-                  )}
-                >
-                  <span className="text-[15px] font-heading font-bold leading-none">{t.note}</span>
-                  <span className="text-[8px] font-body opacity-60 mt-0.5">{numStrings - i}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Piano keyboard strip */}
-        {instrument === "piano" && (
+        {/* Headstock with pegs + string pills, or piano strip for chromatic */}
+        {isChromatic(instKey) ? (
           <div className="relative overflow-x-auto scrollbar-hide px-3 pb-3 flex justify-center">
             {renderPianoStrip()}
           </div>
+        ) : (
+          renderHeadstockBody()
         )}
 
         {/* Volume meter */}
@@ -456,12 +598,16 @@ export default function TunerView({ instrument = "guitar" }) {
 
       {/* Help text */}
       <p className="text-center text-[11px] text-muted-foreground font-body mt-3 px-2">
-        {instrument === "piano"
+        {isChromatic(instKey)
           ? "Chromatic tuner: play any key — the dial shows the nearest note and how far off it is."
           : auto
-            ? "Auto mode: play any string — the tuner finds it. Tap a string pill to hear its reference pitch."
+            ? "AUTO finds the string you play. Tap a string circle or tuning peg to hear its reference pitch."
             : "Manual mode: tap a string to target it, then tune until the needle locks green."}
       </p>
     </div>
   );
+
+  if (page === "select") return renderSelectPage();
+  if (page === "family") return renderFamilyPage();
+  return renderTunerPage();
 }

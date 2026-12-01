@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import SongLyricsView from "./SongLyricsView";
+import { SEED_SONGS } from "./songsSeed";
 
 const CATEGORIES = [
   { id: "bhajan", label: "Bhajan", labelNe: "भजन", book: "bhajan" },
@@ -39,16 +40,25 @@ export default function SongsTab({ language }) {
     setSelectedArtist(null);
 
     let filterPromise;
+    let seedBook;
     if (view === "category") {
       const book = CATEGORIES.find((c) => c.id === activeCategory)?.book;
+      seedBook = book;
       filterPromise = db.entities.Song.filter({ book }, { sort: "number", limit: 900 });
     } else {
+      seedBook = "songs";
       filterPromise = db.entities.Song.filter({ book: "songs" }, { sort: "title", limit: 800 });
     }
 
     filterPromise
-      .then((page) => setSongs(Array.isArray(page) ? page : (page.items || [])))
-      .catch(() => setSongs([]))
+      .then((page) => {
+        const remote = Array.isArray(page) ? page : (page.items || []);
+        // Built-in songbook: seed bhajans always show, backend songs merge on top
+        const seeds = SEED_SONGS.filter((s) => s.book === seedBook);
+        const seen = new Set(remote.map((s) => (s.title || "").toLowerCase()));
+        setSongs([...seeds.filter((s) => !seen.has((s.title || "").toLowerCase())), ...remote]);
+      })
+      .catch(() => setSongs(SEED_SONGS.filter((s) => s.book === seedBook)))
       .finally(() => setLoading(false));
   }, [view, activeCategory]);
 
