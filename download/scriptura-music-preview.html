@@ -109,8 +109,12 @@ h1.app small{display:block;font-size:10px;font-weight:500;color:var(--dim)}
   padding:8px 8px 14px; overflow:hidden}
 .needlezone{position:relative;height:120px}
 .nline{position:absolute;left:50%;top:0;bottom:0;width:2px;background:rgba(255,255,255,.28);transform:translateX(-50%);transition:none}
-.ncirc{position:absolute;left:50%;top:34px;width:52px;height:52px;margin-left:-26px;border-radius:99px;border:3px solid rgba(255,255,255,.85);background:transparent;transition:transform .08s linear;display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:800;color:var(--ink)}
+.ncirc{position:absolute;left:50%;top:30px;width:60px;height:60px;margin-left:-30px;border-radius:99px;border:3.5px solid rgba(255,255,255,.88);background:transparent;transition:transform .08s linear;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;color:var(--ink)}
 .ncirc.intune{border-color:var(--grn2);box-shadow:0 0 22px rgba(74,222,128,.35);color:var(--grn2)}
+.ncirc::after{content:"";position:absolute;bottom:-10px;left:50%;margin-left:-6px;width:0;height:0;
+  border-left:6px solid transparent;border-right:6px solid transparent;border-top:9px solid currentColor}
+.flb,.shb{position:absolute;top:52px;font-size:26px;color:rgba(255,255,255,.8);font-family:Georgia,serif;line-height:1}
+.flb{left:12px}.shb{right:12px}
 .nbig{position:absolute;left:50%;top:88px;transform:translateX(-50%);font-size:0;white-space:nowrap}
 .nbig b{font-size:34px;font-weight:800}
 .nbig span{font-size:14px;color:var(--mut);font-weight:600}
@@ -132,24 +136,29 @@ h1.app small{display:block;font-size:10px;font-weight:500;color:var(--dim)}
 .micnote{background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.25);border-radius:12px;padding:10px 12px;font-size:11.5px;color:var(--grn2);margin:10px 0}
 
 /* ── Chord library (GuitarTuna style) ──────────── */
-.rootrow{display:flex;gap:6px;overflow-x:auto;padding:8px 2px 6px;scrollbar-width:none;border-bottom:1px solid var(--line)}
+.clhead{display:flex;align-items:center;padding:12px 2px 0}
+.clhead b{flex:1;text-align:center;font-size:17px;font-weight:700}
+.clhead .sp{width:40px}
+.clhead button{width:40px;height:40px;border-radius:12px;color:var(--ink);font-size:24px;font-family:Georgia,serif;line-height:1}
+.rootrow{display:flex;align-items:center;gap:clamp(16px,5vw,30px);overflow-x:auto;padding:14px 2px 13px;scrollbar-width:none;border-bottom:1px solid var(--line)}
 .rootrow::-webkit-scrollbar{display:none}
-.rootrow button{flex:0 0 auto;min-width:44px;padding:8px 6px;font-size:clamp(19px,5vw,24px);font-weight:700;color:#5f6862;font-family:Georgia,serif}
-.rootrow button.on{color:#fff;font-weight:800}
-.typerow{display:flex;gap:18px;overflow-x:auto;padding:8px 2px 10px;scrollbar-width:none;border-bottom:1px solid var(--line)}
+.rootrow button{flex:0 0 auto;font-size:clamp(30px,9vw,42px);color:#828a85;font-family:Georgia,serif;line-height:1;font-weight:600}
+.rootrow button.on{color:#fff;font-weight:700}
+.typerow{display:flex;align-items:center;gap:clamp(18px,5.5vw,34px);overflow-x:auto;padding:13px 2px;scrollbar-width:none;border-bottom:1px solid var(--line)}
 .typerow::-webkit-scrollbar{display:none}
-.typerow button{flex:0 0 auto;font-size:clamp(17px,4.6vw,21px);font-weight:500;color:#5f6862}
-.typerow button.on{color:#fff;font-weight:700}
+.typerow button{flex:0 0 auto;font-size:clamp(22px,6.5vw,32px);color:#828a85;font-family:Georgia,serif;line-height:1}
+.typerow button.on{color:#fff;font-weight:600}
 .pager{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin-top:6px}
 .pager::-webkit-scrollbar{display:none}
 .page{flex:0 0 100%;scroll-snap-align:center;display:flex;align-items:center;justify-content:center;padding:10px 0}
-.dots{display:flex;gap:9px;justify-content:center;padding:8px 0 2px}
-.dots i{width:11px;height:11px;border-radius:99px;background:#3a403d}
-.dots i.on{background:#e8ece9}
-.gtdiag{width:min(300px,78vw)}
-.gtbot{display:flex;align-items:center;justify-content:space-between;padding:6px 8px 0}
-.gtbot button{width:48px;height:48px;border-radius:14px;background:#22262a;display:flex;align-items:center;justify-content:center;color:#cfd6d2}
+.dots{display:flex;gap:10px;justify-content:center;align-items:center}
+.dots i{width:12px;height:12px;border-radius:99px;background:#8a8d90}
+.dots i.on{background:#fff;width:13px;height:13px}
+.gtdiag{width:min(320px,82vw)}
+.gtbot{display:flex;align-items:center;gap:10px;padding:8px 8px 0}
+.gtbot button{width:58px;height:58px;border-radius:16px;background:#26292c;display:flex;align-items:center;justify-content:center;color:#e8ece9;flex:0 0 auto}
 .gtbot button.on{background:var(--grnsoft);color:var(--grn2)}
+.gtbot .dots{flex:1}
 .gtdiag text{font-family:Inter,sans-serif}
 /* progressions */
 .prog{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px}
@@ -165,14 +174,16 @@ h1.app small{display:block;font-size:10px;font-weight:500;color:var(--dim)}
 
 /* ── Metronome ─────────────────────────────────── */
 .bpmrow{display:flex;align-items:center;justify-content:center;gap:clamp(18px,6vw,34px);padding:16px 0 6px}
-.bpb{width:52px;height:52px;border-radius:99px;border:2px solid #3d4440;color:var(--ink);font-size:24px;display:flex;align-items:center;justify-content:center}
+.bpb{width:52px;height:52px;border-radius:99px;border:2px solid #4a504c;color:var(--ink);font-size:24px;display:flex;align-items:center;justify-content:center}
 .bpval{text-align:center}
-.bpval b{font-size:clamp(38px,11vw,52px);font-weight:800;line-height:1}
-.bpval span{display:block;font-size:14px;color:var(--mut);margin-top:2px}
+.bpval b{font-size:clamp(44px,13vw,62px);font-weight:800;line-height:1}
+.bpval span{display:block;font-size:15px;color:var(--mut);margin-top:4px}
 .dialwrap{display:flex;justify-content:center;padding:8px 0 0}
-.mstop{display:flex;gap:10px;justify-content:center;padding:4px 0 6px}
-.tspillwrap{text-align:center;padding:10px 0 4px}
-.tspill{display:inline-block;border:2px solid #3d4440;border-radius:99px;padding:9px 26px;font-size:17px;font-weight:700;color:var(--ink)}
+.beatdots{display:flex;gap:14px;justify-content:center;align-items:center;padding:14px 0 0}
+.beatdots i{width:14px;height:14px;border-radius:99px;background:#565b60;transition:transform .1s,background .1s}
+.beatdots i.on{background:#e8ece9;transform:scale(1.3)}
+.tspillwrap{text-align:center;padding:14px 0 4px}
+.tspill{display:inline-block;border:2px solid #4a504c;border-radius:99px;padding:10px 30px;font-size:17px;font-weight:700;color:var(--ink)}
 .tspillwrap span{display:block;font-size:14px;color:var(--mut);margin-top:6px}
 </style>
 </head>
@@ -402,6 +413,17 @@ Uhaañ nai mero surya ra Dhaal`
 /* ══════════ CHORD DATA + ENGINES ══════════ */
 const NOTE_NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
 const ALL_ROOTS = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const FLAT_ROOTS = ["C","Db","D","Eb","E","F","Gb","G","Ab","A","Bb","B"];
+const FLAT_TO_SHARP = {Db:"C#", Eb:"D#", Gb:"F#", Ab:"G#", Bb:"A#"};
+/* colorful-fingers hand icon (reference-app style) */
+const HAND_SVG = `<svg width="30" height="30" viewBox="0 0 34 34">
+  <rect x="6.5" y="9" width="5" height="13" rx="2.5" fill="#fff"/><circle cx="9" cy="9.6" r="2.6" fill="#4aa8e8"/>
+  <rect x="12.5" y="4.5" width="5" height="17.5" rx="2.5" fill="#fff"/><circle cx="15" cy="5.1" r="2.6" fill="#f5993d"/>
+  <rect x="18.5" y="6" width="5" height="16" rx="2.5" fill="#fff"/><circle cx="21" cy="6.6" r="2.6" fill="#c94ff0"/>
+  <rect x="24.5" y="9.5" width="5" height="12.5" rx="2.5" fill="#fff"/><circle cx="27" cy="10.1" r="2.6" fill="#ef6a85"/>
+  <path d="M7.5 19 C6.5 27 10.5 30.8 16 30.8 C21.5 30.8 26.5 28 27 21.5 L27 19 Z" fill="#fff"/>
+  <rect x="1.5" y="16.5" width="7" height="4.4" rx="2.2" fill="#fff" transform="rotate(-32 5 18.7)"/>
+</svg>`;
 const CHORD_TYPES = [
   {id:"major",suffix:"",    label:"major", intervals:[0,4,7]},
   {id:"minor",suffix:"m",   label:"minor", intervals:[0,3,7]},
@@ -503,7 +525,7 @@ function allVoicings(inst, root, typeId, maxResults=7){
   if(voiceCache.has(key)) return voiceCache.get(key);
   const t = CHORD_TYPES.find(x=>x.id===typeId);
   const open = INSTRUMENTS[inst].open;
-  const rootPc = NOTE_NAMES.indexOf(root);
+  const rootPc = NOTE_NAMES.indexOf(FLAT_TO_SHARP[root] || root);
   let out = [];
   if(!open){ // piano: root position + 1st inversion, exact MIDI voicings
     const fit = (arr)=>{ // keep every note inside the C3..C5 diagram range
@@ -966,73 +988,84 @@ function headstockSVG(){
   const H = inst==="guitar" ? 380 : inst==="bass" ? 352 : 332;
   const cx = 160;
   const botW = inst==="bass" ? 54 : inst==="ukulele" ? 42 : 50;
-  const shW  = inst==="bass" ? 102 : inst==="ukulele" ? 78 : 92;
-  const nutY = H - 28;
-  const topY = 48;
+  const shW  = inst==="bass" ? 104 : inst==="ukulele" ? 80 : 96;
+  const nutY = H - 26;
+  const topY = 46;
   const bl = cx-botW/2, br = cx+botW/2, sl = cx-shW/2, sr = cx+shW/2;
-  const pegYs = mid===3 ? [102,174,246] : [116,220];
-  const btnW = inst==="bass" ? 58 : inst==="ukulele" ? 40 : 50;
-  const btnH = inst==="bass" ? 30 : inst==="ukulele" ? 22 : 25;
+  const pegYs = mid===3 ? [104,176,248] : [120,224];
+  const btnW = inst==="bass" ? 60 : inst==="ukulele" ? 44 : 54;
+  const btnH = inst==="bass" ? 34 : inst==="ukulele" ? 24 : 30;
   const strGap = inst==="bass" ? 10.2 : 8.4;
-  let s = `<svg viewBox="0 0 320 ${H}" style="width:min(62vw,262px);display:block">`;
+  let s = `<svg viewBox="0 0 320 ${H}" style="width:min(64vw,272px);display:block">`;
   s += `<defs>
     <linearGradient id="woodG" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#4e2c15"/><stop offset=".18" stop-color="#8a5a30"/>
-      <stop offset=".5" stop-color="#a87242"/><stop offset=".82" stop-color="#8a5a30"/>
-      <stop offset="1" stop-color="#4e2c15"/>
+      <stop offset="0" stop-color="#552c13"/><stop offset=".16" stop-color="#8a4d26"/>
+      <stop offset=".5" stop-color="#b2693a"/><stop offset=".84" stop-color="#8a4d26"/>
+      <stop offset="1" stop-color="#552c13"/>
     </linearGradient>
     <linearGradient id="chromeG" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f2f6fa"/><stop offset=".45" stop-color="#c3ccd4"/>
-      <stop offset=".7" stop-color="#8f99a2"/><stop offset="1" stop-color="#aab3bb"/>
+      <stop offset="0" stop-color="#f6f9fc"/><stop offset=".35" stop-color="#d5dde4"/>
+      <stop offset=".55" stop-color="#9aa5ae"/><stop offset=".75" stop-color="#cfd7dd"/>
+      <stop offset="1" stop-color="#7e8890"/>
     </linearGradient>
     <linearGradient id="chromeG2" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#f2f6fa"/><stop offset=".5" stop-color="#b6bfc7"/>
+      <stop offset="0" stop-color="#eef2f6"/><stop offset=".5" stop-color="#b6bfc7"/>
       <stop offset="1" stop-color="#8f99a2"/>
     </linearGradient>
+    <radialGradient id="postG" cx=".35" cy=".3" r="1">
+      <stop offset="0" stop-color="#f2f6fa"/><stop offset=".5" stop-color="#aeb8c0"/>
+      <stop offset="1" stop-color="#6f7880"/>
+    </radialGradient>
   </defs>`;
   /* fretboard strip below the nut */
-  s += `<rect x="${bl}" y="${nutY}" width="${botW}" height="${H-nutY}" fill="#2b1c10"/>`;
-  /* headstock body — flares from the nut up to rounded shoulders */
+  s += `<rect x="${bl}" y="${nutY}" width="${botW}" height="${H-nutY}" fill="#33200f"/>`;
+  /* headstock body — crown top with gentle centre dip, flared shoulders */
   s += `<path d="M${bl},${nutY} L${bl},${nutY-8}
-      C${bl-2},${nutY-64} ${sl+8},${nutY-118} ${sl},${nutY-172}
-      C${sl-2},${112} ${sl+10},${topY} ${cx},${topY}
-      C${sr-10},${topY} ${sr+2},${112} ${sr},${nutY-172}
-      C${sr-8},${nutY-118} ${br+2},${nutY-64} ${br},${nutY-8}
-      L${br},${nutY} Z" fill="url(#woodG)" stroke="#3a2110" stroke-width="2"/>`;
-  /* cream binding + grain */
-  s += `<path d="M${bl+3},${nutY-6} L${bl+3},${nutY-70}" stroke="rgba(238,222,190,.5)" stroke-width="1.6" fill="none"/>`;
-  s += `<path d="M${br-3},${nutY-6} L${br-3},${nutY-70}" stroke="rgba(238,222,190,.5)" stroke-width="1.6" fill="none"/>`;
-  s += `<path d="M${cx-12},62 C${cx-16},140 ${cx-10},210 ${cx-13},${nutY-18}" stroke="rgba(58,33,16,.35)" stroke-width="1.4" fill="none"/>`;
-  s += `<path d="M${cx+10},66 C${cx+14},150 ${cx+8},220 ${cx+11},${nutY-20}" stroke="rgba(58,33,16,.3)" stroke-width="1.2" fill="none"/>`;
-  /* truss-rod cover */
-  s += `<path d="M${cx},${nutY-98} C${cx+13},${nutY-78} ${cx+11},${nutY-36} ${cx},${nutY-20} C${cx-11},${nutY-36} ${cx-13},${nutY-78} ${cx},${nutY-98} Z" fill="#191008" stroke="rgba(255,255,255,.14)" stroke-width="1.2"/>`;
+      C${bl-2},${nutY-66} ${sl+10},${nutY-122} ${sl},${nutY-174}
+      C${sl-3},${118} ${sl+4},${topY+12} ${cx-28},${topY+7}
+      C${cx-13},${topY+4} ${cx-7},${topY+7} ${cx},${topY+8}
+      C${cx+7},${topY+7} ${cx+13},${topY+4} ${cx+28},${topY+7}
+      C${sr-4},${topY+12} ${sr+3},${118} ${sr},${nutY-174}
+      C${sr-10},${nutY-122} ${br+2},${nutY-66} ${br},${nutY-8}
+      L${br},${nutY} Z" fill="url(#woodG)" stroke="#efe3cd" stroke-width="2.6"/>`;
+  s += `<path d="M${bl+3},${nutY-6} L${bl+3},${nutY-72}" stroke="rgba(58,33,16,.5)" stroke-width="1.4" fill="none"/>`;
+  s += `<path d="M${br-3},${nutY-6} L${br-3},${nutY-72}" stroke="rgba(58,33,16,.5)" stroke-width="1.4" fill="none"/>`;
+  /* wood grain streaks */
+  for(const [dx1,dy1,dx2] of [[-18,64,-14],[ -8,58,-10],[6,62,9],[16,66,13],[26,70,24]]){
+    s += `<path d="M${cx+dx1},${topY+dy1} C${cx+dx1-4},${topY+dy1+70} ${cx+dx2+4},${nutY-110} ${cx+dx2},${nutY-20}" stroke="rgba(58,25,8,.28)" stroke-width="1.3" fill="none"/>`;
+  }
+  /* truss-rod cover with two screws */
+  s += `<path d="M${cx},${nutY-118} C${cx+17},${nutY-98} ${cx+16},${nutY-42} ${cx},${nutY-22} C${cx-16},${nutY-42} ${cx-17},${nutY-98} ${cx},${nutY-118} Z" fill="#1b1108" stroke="rgba(255,255,255,.16)" stroke-width="1.2"/>`;
+  s += `<circle cx="${cx}" cy="${nutY-102}" r="3.6" fill="#c8cfd6"/><circle cx="${cx}" cy="${nutY-36}" r="3.6" fill="#c8cfd6"/>`;
   /* nut */
-  s += `<rect x="${bl-2.5}" y="${nutY-8}" width="${botW+5}" height="8" rx="2" fill="#f2ead8" stroke="#c9bfa6" stroke-width=".8"/>`;
-  /* tuning machines */
+  s += `<rect x="${bl-3}" y="${nutY-8}" width="${botW+6}" height="8" rx="2.5" fill="#f2ead8" stroke="#c9bfa6" stroke-width=".8"/>`;
+  /* tuning machines: post on the face, chrome button outside */
   for(let j=0;j<mid;j++){
     const y = pegYs[j];
     s += `<g data-idx="${mid-1-j}" style="cursor:pointer">
-      <rect x="${sl-btnW}" y="${y-btnH/2}" width="${btnW}" height="${btnH}" rx="${btnH/2}" fill="url(#chromeG)" stroke="#6f7880" stroke-width="1.2" transform="rotate(-3 ${sl} ${y})"/>
-      <circle cx="${sl-btnW+btnH/2-2}" cy="${y}" r="3.4" fill="#5f686f"/>
-      <rect x="${sl-4}" y="${y-7}" width="18" height="14" rx="4" fill="url(#chromeG2)" stroke="#6f7880" stroke-width="1"/>
-      <circle cx="${sl+9}" cy="${y}" r="4.8" fill="#525b62" stroke="#2f363c" stroke-width="1.2"/>
+      <rect x="${sl-btnW}" y="${y-btnH/2}" width="${btnW}" height="${btnH}" rx="${btnH/2.4}" fill="url(#chromeG)" stroke="#5f686f" stroke-width="1.4" transform="rotate(-6 ${sl} ${y})"/>
+      <circle cx="${sl-btnW+btnH/2-3}" cy="${y}" r="3.6" fill="#525b62"/>
+      <rect x="${cx-40}" y="${y-8}" width="14" height="16" rx="5" fill="url(#chromeG2)" stroke="#5f686f" stroke-width="1"/>
+      <circle cx="${cx-33}" cy="${y}" r="7.2" fill="url(#postG)" stroke="#4c545b" stroke-width="1.2"/>
+      <line x1="${cx-36}" y1="${y-3}" x2="${cx-30}" y2="${y-3}" stroke="#3a4147" stroke-width="1.4"/>
     </g>`;
     s += `<g data-idx="${mid+j}" style="cursor:pointer">
-      <rect x="${sr}" y="${y-btnH/2}" width="${btnW}" height="${btnH}" rx="${btnH/2}" fill="url(#chromeG)" stroke="#6f7880" stroke-width="1.2" transform="rotate(3 ${sr} ${y})"/>
-      <circle cx="${sr+btnW-btnH/2+2}" cy="${y}" r="3.4" fill="#5f686f"/>
-      <rect x="${sr-14}" y="${y-7}" width="18" height="14" rx="4" fill="url(#chromeG2)" stroke="#6f7880" stroke-width="1"/>
-      <circle cx="${sr-9}" cy="${y}" r="4.8" fill="#525b62" stroke="#2f363c" stroke-width="1.2"/>
+      <rect x="${sr}" y="${y-btnH/2}" width="${btnW}" height="${btnH}" rx="${btnH/2.4}" fill="url(#chromeG)" stroke="#5f686f" stroke-width="1.4" transform="rotate(6 ${sr} ${y})"/>
+      <circle cx="${sr+btnW-btnH/2+3}" cy="${y}" r="3.6" fill="#525b62"/>
+      <rect x="${cx+26}" y="${y-8}" width="14" height="16" rx="5" fill="url(#chromeG2)" stroke="#5f686f" stroke-width="1"/>
+      <circle cx="${cx+33}" cy="${y}" r="7.2" fill="url(#postG)" stroke="#4c545b" stroke-width="1.2"/>
+      <line x1="${cx+30}" y1="${y-3}" x2="${cx+36}" y2="${y-3}" stroke="#3a4147" stroke-width="1.4"/>
     </g>`;
   }
-  /* strings: nut → tuning post, and nut → fretboard below */
+  /* strings: post → nut (V pattern), nut → fretboard below */
   for(let i=0;i<n;i++){
     const nx = cx - ((n-1)*strGap)/2 + i*strGap;
-    const pegX = i < mid ? sl+9 : sr-9;
+    const pegX = i < mid ? cx-33 : cx+33;
     const pegIdx = i < mid ? mid-1-i : i-mid;
     const py2 = pegYs[pegIdx];
     const wdt = inst==="bass" ? 1.5 - i*.12 : 1.5 - i*.16;
-    s += `<path d="M${pegX},${py2} Q${pegX+(nx-pegX)*.35},${(py2+nutY)/2} ${nx},${nutY}" stroke="#d7dde2" stroke-width="${Math.max(.7,wdt*.8).toFixed(2)}" fill="none" opacity=".9"/>`;
-    s += `<line x1="${nx}" y1="${nutY}" x2="${nx}" y2="${H}" stroke="#d7dde2" stroke-width="${Math.max(.8,wdt).toFixed(2)}"/>`;
+    s += `<path d="M${pegX},${py2} Q${pegX+(nx-pegX)*.42},${(py2+nutY)/2} ${nx},${nutY}" stroke="#dde3e8" stroke-width="${Math.max(.7,wdt*.85).toFixed(2)}" fill="none" opacity=".92"/>`;
+    s += `<line x1="${nx}" y1="${nutY}" x2="${nx}" y2="${H}" stroke="#dde3e8" stroke-width="${Math.max(.9,wdt).toFixed(2)}"/>`;
   }
   return s+"</svg>";
 }
@@ -1088,6 +1121,7 @@ function renderTuner(){
   const stage = el("div","tunerstage");
   stage.innerHTML = `
     <div class="needlezone">
+      <span class="flb">♭</span><span class="shb">♯</span>
       <div class="nline" id="nline"></div>
       <div class="ncirc" id="ncirc"></div>
       <div class="nbig" id="nbig"><b style="color:#8b9490">—</b></div>
@@ -1273,7 +1307,7 @@ function tunerUpdate(){
   tunerRaf = requestAnimationFrame(tunerUpdate);
 }
 /* ══════════ CHORD LIBRARY (GuitarTuna style) ══════════ */
-const CL = {inst:"guitar", root:"C", type:"major", mode:"diagrams", page:0, fingers:false};
+const CL = {inst:"guitar", root:"C", type:"major", mode:"diagrams", page:0, fingers:false, flat:false};
 /* GuitarTuna dot colors = chord tone function: root orange, 3rd blue, 5th purple, others green */
 function toneColor(rootPc, intervals, midi){
   const pc = ((midi%12)+12)%12;
@@ -1325,30 +1359,36 @@ function gtChordSVG(v, inst, showFingers){
     return pianoKeysSVG(v.piano.midis, true);
   }
   const numStrings = inst==="guitar" ? 6 : 4;
-  const numFrets = 5;
-  const W=260, H=345;
-  const px=64, pw=W-px-18, py=66, ph=H-py-46;
+  const numFrets = 4;
+  const W=300, H=340;
+  const px=58, pw=W-px-26, py=70, ph=H-py-44;
   const sg=pw/(numStrings-1), fg=ph/numFrets;
   const baseFret = v.baseFret || 1;
   const rootPc = v.rootPc !== undefined ? v.rootPc : NOTE_NAMES.indexOf(CL.root);
   const intervals = v.intervals || (CHORD_TYPES.find(x=>x.id===CL.type) || CHORD_TYPES[0]).intervals;
   const open = INSTRUMENTS[inst].open;
   let s = `<svg class="gtdiag" viewBox="0 0 ${W} ${H}">`;
-  s += `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" rx="10" fill="#22262a"/>`;
-  if(baseFret > 1) s += `<rect x="${px-2}" y="${py}" width="5" height="${ph}" fill="#b3261e"/>`;
-  for(let i=0;i<=numFrets;i++)
-    s += `<line x1="${px}" y1="${py+i*fg}" x2="${px+pw}" y2="${py+i*fg}" stroke="#565e66" stroke-width="${i===0?0:1.4}"/>`;
+  s += `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" rx="12" fill="#3d4348"/>`;
+  /* red position markers: nut bar for open chords, side lines for positions */
+  if(baseFret > 1){
+    s += `<line x1="${px+3.5}" y1="${py}" x2="${px+3.5}" y2="${py+ph}" stroke="#b3261e" stroke-width="2.6"/>`;
+    s += `<line x1="${px+pw-3.5}" y1="${py}" x2="${px+pw-3.5}" y2="${py+ph}" stroke="#b3261e" stroke-width="2.6"/>`;
+  } else {
+    s += `<rect x="${px}" y="${py}" width="${pw}" height="6" rx="3" fill="#b3261e"/>`;
+  }
+  for(let i=1;i<=numFrets;i++)
+    s += `<line x1="${px}" y1="${py+i*fg}" x2="${px+pw}" y2="${py+i*fg}" stroke="#767c81" stroke-width="2.2"/>`;
   for(let i=0;i<numStrings;i++)
-    s += `<line x1="${px+i*sg}" y1="${py}" x2="${px+i*sg}" y2="${py+ph}" stroke="#b9c2c9" stroke-width="${i===0?2.6:i===numStrings-1?1:1.8}"/>`;
+    s += `<line x1="${px+i*sg}" y1="${py}" x2="${px+i*sg}" y2="${py+ph}" stroke="#e6e9ec" stroke-width="${i===0?3.4:2.9}"/>`;
   if(baseFret > 1)
     for(let i=0;i<numFrets;i++)
-      s += `<text x="${px-12}" y="${py+i*fg+fg/2+4}" font-size="13" fill="#9aa5a0" text-anchor="middle">${baseFret+i}</text>`;
+      s += `<text x="${px-16}" y="${py+i*fg+fg/2+6}" font-size="20" fill="#cfd4d8" text-anchor="middle">${baseFret+i}</text>`;
   v.frets.forEach((f,i)=>{
     const x = px+i*sg;
-    if(f === -1) s += `<text x="${x}" y="${py-14}" font-size="15" font-weight="600" fill="#9aa5a0" text-anchor="middle">✕</text>`;
-    else if(f === 0) s += `<text x="${x}" y="${py-15}" font-size="14" fill="#9aa5a0" text-anchor="middle">○</text>`;
+    if(f === -1) s += `<text x="${x}" y="${py-14}" font-size="19" font-weight="600" fill="#e3e7ea" text-anchor="middle">x</text>`;
+    else if(f === 0) s += `<text x="${x}" y="${py-13}" font-size="18" fill="#e3e7ea" text-anchor="middle">o</text>`;
   });
-  const dotR = numStrings>4 ? 12 : 13;
+  const dotR = sg*0.30;
   v.frets.forEach((f,i)=>{
     if(f <= 0) return;
     const rel = f - baseFret + 1;
@@ -1357,19 +1397,16 @@ function gtChordSVG(v, inst, showFingers){
     const fing = v.fingers[i] || 0;
     const midi = open[i] + f;
     const col = toneColor(rootPc, intervals, midi);
-    const isBarre = fing===1 && v.barre===f;
-    if(isBarre){
+    if(fing===1 && v.barre===f && i === v.frets.findIndex(ff=>ff===f)){
       const js = v.frets.map((ff,j)=>ff===f?j:-1).filter(j=>j>=0);
-      const x1 = px+js[0]*sg-11, x2 = px+js[js.length-1]*sg+11;
-      s += `<rect x="${x1}" y="${y-dotR}" width="${x2-x1}" height="${dotR*2}" rx="${dotR}" fill="${col}"/>`;
-    } else {
-      s += `<circle cx="${x}" cy="${y}" r="${dotR}" fill="${col}"/>`;
+      const x1 = px+js[0]*sg-dotR, x2 = px+js[js.length-1]*sg+dotR;
+      s += `<rect x="${x1.toFixed(1)}" y="${(y-dotR).toFixed(1)}" width="${(x2-x1).toFixed(1)}" height="${(dotR*2).toFixed(1)}" rx="${dotR.toFixed(1)}" fill="${col}"/>`;
+    } else if(!(fing===1 && v.barre===f)){
+      s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${dotR.toFixed(1)}" fill="${col}"/>`;
     }
     if(showFingers && fing>0)
-      s += `<text x="${x}" y="${y+4}" font-size="11" font-weight="800" fill="#10131a" text-anchor="middle">${fing}</text>`;
+      s += `<text x="${x.toFixed(1)}" y="${(y+4).toFixed(1)}" font-size="12" font-weight="800" fill="#10131a" text-anchor="middle">${fing}</text>`;
   });
-  for(let i=0;i<numStrings;i++)
-    s += `<text x="${px+i*sg}" y="${H-12}" font-size="11" fill="#5f6862" text-anchor="middle">${numStrings-i}</text>`;
   return s+"</svg>";
 }
 function chordNameFor(root, typeId){
@@ -1401,11 +1438,17 @@ function renderChords(){
   });
   view.append(top, mode);
   if(CL.mode === "progressions"){ renderProgressions(); return; }
-  /* root row */
+  /* page header with ♭/♯ enharmonic toggle (like the reference app) */
+  const clhead = el("div","clhead");
+  clhead.innerHTML = `<span class="sp"></span><b>Chord library</b><button id="flattog" title="Switch sharp / flat names">${CL.flat?"♯":"♭"}</button>`;
+  clhead.querySelector("#flattog").onclick = ()=>{ CL.flat = !CL.flat; CL.page = 0; renderChords(); };
+  view.appendChild(clhead);
+  /* root row — huge serif letters, selection centred like the reference */
   const roots = el("div","rootrow");
-  ALL_ROOTS.forEach(r=>{
+  const rootList = CL.flat ? FLAT_ROOTS : ALL_ROOTS;
+  rootList.forEach(r=>{
     const b = el("button", CL.root===r?"on":"");
-    b.textContent = r;
+    b.textContent = r.replace("#","♯");
     b.onclick = ()=>{ CL.root = r; CL.page = 0; renderChords(); };
     roots.appendChild(b);
   });
@@ -1418,6 +1461,8 @@ function renderChords(){
     types.appendChild(b);
   });
   view.append(roots, types);
+  roots.querySelector(".on")?.scrollIntoView({inline:"center", block:"nearest"});
+  types.querySelector(".on")?.scrollIntoView({inline:"center", block:"nearest"});
   /* voicing pages — GuitarTuna style: one big diagram per page, no header */
   const name = chordNameFor(CL.root, CL.type);
   const vs = allVoicings(CL.inst, CL.root, CL.type, 7);
@@ -1445,10 +1490,10 @@ function renderChords(){
   const bot = el("div","gtbot");
   const snd = el("button","", ICONS.speaker);
   snd.onclick = ()=> playVoicing(vs[CL.page] || vs[0]);
-  const fng = el("button", CL.fingers?"on":"", ICONS.hand);
+  const fng = el("button", CL.fingers?"on":"", HAND_SVG);
   fng.onclick = ()=>{ CL.fingers = !CL.fingers; fng.classList.toggle("on", CL.fingers); renderChords(); };
-  bot.append(snd, fng);
-  view.append(pager, dots, bot);
+  bot.append(snd, dots, fng);
+  view.append(pager, bot);
   view.appendChild(el("p","note",`${vs.length} position${vs.length>1?"s":""} — swipe the diagram. Every note × 14 chord types × guitar / ukulele / bass / piano.`));
 }
 function renderProgressions(){
@@ -1492,12 +1537,24 @@ function renderProgressions(){
   });
   view.appendChild(el("p","note","Tap a mini diagram to hear one chord, or play the whole progression."));
 }
-/* ══════════ METRONOME ══════════ */
+/* ══════════ METRONOME (reference-app circular dial) ══════════ */
 const TS_LIST = ["4/4","3/4","2/4","6/8","5/4"];
 const TS_BEATS = {"4/4":4,"3/4":3,"2/4":2,"6/8":6,"5/4":5};
 const M = {bpm:120, playing:false, tsIdx:0, beat:0, nextTime:0, timer:null, kind:"click", taps:[], flashTimers:[]};
 let mRefs = {};
-function metroAngle(bpm){ return -150 + ((bpm-30)/210)*300; }
+/* piecewise mapping like the reference dial: 30→-135°, 75→-90°, 135→0°, 195→90°, 240→135° */
+function metroAngle(bpm){
+  if(bpm<=75) return -135 + (bpm-30);
+  if(bpm<=135) return -90 + (bpm-75)*1.5;
+  if(bpm<=195) return (bpm-135)*1.5;
+  return 90 + (bpm-195);
+}
+function metroBpmFromAngle(a){
+  if(a<=-90) return 30 + (a+135);
+  if(a<=0) return 75 + (a+90)/1.5;
+  if(a<=90) return 135 + a/1.5;
+  return 195 + (a-90);
+}
 function polarT(angleDeg, r){
   const rad = angleDeg*Math.PI/180;
   return {x:150 + r*Math.sin(rad), y:150 - r*Math.cos(rad)};
@@ -1514,67 +1571,82 @@ function renderMetro(){
   bpval.innerHTML = `<b id="bpnum">120</b><span>Beats per min</span>`;
   bpmrow.append(minus, bpval, plus);
   view.appendChild(bpmrow);
-  /* dial */
+  /* circular dial: full tick ring, green knob, labels, centre play + tap hand */
   const dialwrap = el("div","dialwrap");
   let s = `<svg id="dialsvg" viewBox="0 0 300 300" style="width:min(88vw,340px)">`;
-  for(let b=30; b<=240; b++){
-    const a = metroAngle(b);
-    const long = b%15===0;
-    const p1 = polarT(a, long?122:126), p2 = polarT(a, 138);
-    s += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${long?"#3f4650":"#2c3237"}" stroke-width="${long?2.4:1.6}" stroke-linecap="round"/>`;
+  for(let k=0;k<180;k++){                       /* fine ticks all the way around */
+    const a = -180 + k*2;
+    const p1 = polarT(a, 118), p2 = polarT(a, 132);
+    s += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="rgba(255,255,255,.20)" stroke-width="1.6" stroke-linecap="round"/>`;
   }
-  [[30,"30"],[75,"75"],[135,"135"],[195,"195"],[240,"240"]].forEach(([b,lb])=>{
-    const p = polarT(metroAngle(b), 108);
-    s += `<text x="${p.x.toFixed(1)}" y="${p.y.toFixed(1)+4}" font-size="13" fill="#9aa5a0" text-anchor="middle">${lb}</text>`;
+  [[30,"30",-14],[75,"75",0],[135,"135",6],[195,"195",0],[240,"240",14]].forEach(([b,lb,dx])=>{
+    const p = polarT(metroAngle(b), 98);
+    s += `<text x="${(p.x+dx).toFixed(1)}" y="${(p.y+4).toFixed(1)}" font-size="14" fill="#8a908c" text-anchor="middle">${lb}</text>`;
   });
-  const mp = polarT(metroAngle(M.bpm), 130);
-  s += `<circle id="mmark" cx="${mp.x.toFixed(1)}" cy="${mp.y.toFixed(1)}" r="15" fill="none" stroke="#22c55e" stroke-width="3"/>`;
+  s += `<line x1="76" y1="150" x2="224" y2="150" stroke="#3f4440" stroke-width="2"/>`;
+  const mp = polarT(metroAngle(M.bpm), 125);
+  s += `<circle id="mmark" cx="${mp.x.toFixed(1)}" cy="${mp.y.toFixed(1)}" r="20" fill="none" stroke="#22c55e" stroke-width="3.2"/>`;
   s += `</svg>`;
   const dial = el("div","", s);
   dial.style.position = "relative";
+  dial.style.touchAction = "none";
   const center = el("div","");
-  center.style.cssText = "position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px";
+  center.style.cssText = "position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;pointer-events:none";
   const playBtn = el("button","");
-  playBtn.style.cssText = "width:74px;height:74px;display:flex;align-items:center;justify-content:center";
+  playBtn.style.cssText = "width:70px;height:70px;display:flex;align-items:center;justify-content:center;pointer-events:auto";
   playBtn.innerHTML = playIcon();
   playBtn.onclick = ()=> toggleMetro();
   const tapBtn = el("button","",
     `<span style="color:#22c55e">${ICONS.tap}</span>`);
-  tapBtn.style.cssText = "width:52px;height:44px;display:flex;align-items:center;justify-content:center";
+  tapBtn.style.cssText = "width:52px;height:46px;display:flex;align-items:center;justify-content:center;pointer-events:auto";
   tapBtn.onclick = ()=> tapTempo();
   center.append(playBtn, tapBtn);
   dial.appendChild(center);
-  dial.addEventListener("click", e=>{
-    if(e.target.closest("button")) return;
+  /* drag anywhere on the ring to set the tempo */
+  let dragging = false;
+  const setFromEvent = (e)=>{
     const svg = dial.querySelector("#dialsvg");
     const r = svg.getBoundingClientRect();
     const cx = r.left + r.width/2, cy = r.top + r.width/2;
-    const ang = Math.atan2(e.clientX-cx, cy-e.clientY)*180/Math.PI;
-    let clamped = Math.max(-150, Math.min(150, ang));
-    const bpm = Math.round(30 + ((clamped+150)/300)*210);
-    M.bpm = Math.max(30, Math.min(240, bpm));
+    const dx = e.clientX-cx, dy = e.clientY-cy;
+    if(Math.hypot(dx,dy) < r.width*0.18) return;
+    const ang = Math.max(-135, Math.min(135, Math.atan2(dx, -dy)*180/Math.PI));
+    M.bpm = Math.max(30, Math.min(240, Math.round(metroBpmFromAngle(ang))));
     updateMetro();
-  });
+  };
+  dial.addEventListener("pointerdown", e=>{ if(e.target.closest("button")) return; dragging=true; try{dial.setPointerCapture(e.pointerId);}catch(_){} setFromEvent(e); });
+  dial.addEventListener("pointermove", e=>{ if(dragging) setFromEvent(e); });
+  dial.addEventListener("pointerup", ()=> dragging=false);
+  dial.addEventListener("pointercancel", ()=> dragging=false);
   dialwrap.appendChild(dial);
   view.appendChild(dialwrap);
+  /* beat dots */
+  const bd = el("div","beatdots");
+  view.appendChild(bd);
   /* time signature */
   const tsw = el("div","tspillwrap");
-  tsw.innerHTML = `<button class="tspill" id="tspill">4/4</button><span>Time signature</span>`;
+  tsw.innerHTML = `<button class="tspill" id="tspill">${TS_LIST[M.tsIdx]}</button><span>Time signature</span>`;
   tsw.querySelector("#tspill").onclick = ()=>{
     M.tsIdx = (M.tsIdx+1) % TS_LIST.length;
     tsw.querySelector("#tspill").textContent = TS_LIST[M.tsIdx];
-    if(M.playing){ M.beat = 0; }
+    M.beat = 0; drawDots();
   };
   view.appendChild(tsw);
-  mRefs = {bpnum:bpval.querySelector("#bpnum"), mark:dial.querySelector("#mmark"), play:playBtn};
-  updateMetro();
+  function drawDots(){
+    const beats = TS_BEATS[TS_LIST[M.tsIdx]];
+    bd.innerHTML = "";
+    for(let i=0;i<beats;i++){ const d = el("i", i===M.beat%beats && M.playing ? "on" : ""); bd.appendChild(d); }
+  }
   function playIcon(){ return M.playing ? ICONS.pause : `<svg width="46" height="46" viewBox="0 0 24 24" fill="#22c55e"><path d="M8 5v14l11-7z"/></svg>`; }
+  mRefs = {bpnum:bpval.querySelector("#bpnum"), mark:dial.querySelector("#mmark"), play:playBtn, drawDots};
+  drawDots();
+  updateMetro();
   mRefs._playIcon = playIcon;
 }
 function updateMetro(){
   if(mRefs.bpnum) mRefs.bpnum.textContent = M.bpm;
   if(mRefs.mark){
-    const p = polarT(metroAngle(M.bpm), 130);
+    const p = polarT(metroAngle(M.bpm), 125);
     mRefs.mark.setAttribute("cx", p.x.toFixed(1));
     mRefs.mark.setAttribute("cy", p.y.toFixed(1));
   }
@@ -1582,21 +1654,19 @@ function updateMetro(){
 function toggleMetro(){
   M.playing = !M.playing;
   mRefs.play.innerHTML = mRefs._playIcon();
+  if(mRefs.drawDots) mRefs.drawDots();
   if(M.playing){
     const ctx = getCtx();
     M.beat = 0; M.nextTime = ctx.currentTime + .08;
     M.timer = setInterval(()=>{
       const beats = TS_BEATS[TS_LIST[M.tsIdx]];
       while(M.nextTime < ctx.currentTime + .12){
-        const accent = M.beat % beats === 0;
+        const beatIdx = M.beat % beats;
+        const accent = beatIdx === 0;
         scheduleClick(M.nextTime, accent);
         const delay = (M.nextTime - ctx.currentTime)*1000;
         M.flashTimers.push(setTimeout(()=>{
-          if(mRefs.mark){
-            mRefs.mark.setAttribute("fill", accent ? "#22c55e" : "rgba(34,197,94,.35)");
-            mRefs.mark.setAttribute("r", "17");
-            setTimeout(()=>{ if(mRefs.mark){ mRefs.mark.setAttribute("fill","none"); mRefs.mark.setAttribute("r","15"); } }, 110);
-          }
+          if(mRefs.drawDots){ M.beat = beatIdx; mRefs.drawDots(); }
         }, Math.max(0, delay)));
         M.nextTime += 60/M.bpm;
         M.beat++;
