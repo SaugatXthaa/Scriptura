@@ -8,7 +8,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   TUNER_INSTR, TUNING_FAMILIES, splitNote, prettyNote, defaultTuning, HEADER_TO_INST,
 } from "./tunerData";
-import { headstockSVG } from "./headstockSvg";
 
 // Piano reference notes: 2 octaves from C3 to B4 (chromatic targets)
 const PIANO_REFERENCE_NOTES = [];
@@ -216,21 +215,21 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
     setPage("tuner");
   };
 
-  // ─── Gauge geometry ──────────────────────────────────────────────────────────
-  const cx = 150, cy = 150, R = 112;
-  const centsToAngle = (c) => Math.max(-50, Math.min(50, c || 0)) * 1.2; // ±60°
-  const polar = (angleDeg, radius) => {
+  // ─── Circular gauge geometry (±50 cents over a 240° dial, gap at the bottom) ──
+  const DIAL_CX = 170, DIAL_CY = 190, DIAL_R = 138;
+  const centsToAngle = (c) => Math.max(-50, Math.min(50, c || 0)) * 2.4; // −50→−120°, 0→up, +50→+120°
+  const dialPolar = (angleDeg, radius) => {
     const rad = ((angleDeg - 90) * Math.PI) / 180;
-    return { x: cx + radius * Math.cos(rad), y: cy + radius * Math.sin(rad) };
+    return { x: DIAL_CX + radius * Math.cos(rad), y: DIAL_CY + radius * Math.sin(rad) };
   };
-  const arcPath = (fromC, toC, radius) => {
-    const a1 = polar(centsToAngle(fromC), radius);
-    const a2 = polar(centsToAngle(toC), radius);
-    return `M ${a1.x} ${a1.y} A ${radius} ${radius} 0 0 1 ${a2.x} ${a2.y}`;
+  const dialArc = (fromC, toC, radius) => {
+    const a1 = dialPolar(centsToAngle(fromC), radius);
+    const a2 = dialPolar(centsToAngle(toC), radius);
+    const large = (centsToAngle(toC) - centsToAngle(fromC)) > 180 ? 1 : 0;
+    return `M ${a1.x.toFixed(1)} ${a1.y.toFixed(1)} A ${radius} ${radius} 0 ${large} 1 ${a2.x.toFixed(1)} ${a2.y.toFixed(1)}`;
   };
   const needleAngle = centsToAngle(cents);
-  const needleTip = polar(needleAngle, R - 22);
-  const needleColor = inTune ? "#22c55e" : cents === null ? "#64748b" : (cents || 0) < 0 ? "#60a5fa" : "#f87171";
+  const needleTip = dialPolar(needleAngle, DIAL_R - 30);
 
   const statusText = !listening
     ? (isChromatic(instKey) ? "Tap the mic, then play any key" : "Tap the mic, then play any string")
@@ -287,18 +286,16 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
       });
     }
     return (
-      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto max-w-[340px]">
+      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto max-w-[330px]">
         {whiteKeys}
         {blackKeys}
       </svg>
     );
   };
 
-  // ─── Headstock + side string pills (all string instruments) ──────────────────
-  const renderHeadstockBody = () => {
-    const cfg = TUNER_INSTR[instKey];
-    const html = headstockSVG(instKey);
-    const pill = (i) => {
+  // ─── String dot row (replaces the headstock image in the full-screen design) ──
+  const renderStringDots = () => {
+    const dot = (i) => {
       const t = targets[i];
       if (!t) return null;
       const isTarget = targetNote && targetNote.note === t.note && targetNote.octave === t.octave && listening;
@@ -308,42 +305,23 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
           key={i}
           onClick={() => (auto ? playTarget(i) : selectString(i))}
           className={cn(
-            "flex flex-col items-center justify-center w-11 h-12 rounded-xl border transition-all shrink-0",
+            "flex flex-col items-center justify-center rounded-full border transition-all shrink-0 w-[46px] h-[46px]",
             isTarget && inTune
-              ? "bg-green-500 border-green-400 text-white shadow-md shadow-green-500/30"
+              ? "bg-emerald-500 border-emerald-300 text-white shadow-md shadow-emerald-500/40"
               : isTarget
-                ? "bg-[#1f3040] border-green-500/60 text-green-400"
+                ? "bg-[#1b2739] border-emerald-400/70 text-emerald-300"
                 : isManual
-                  ? "bg-[#1f3040] border-white/40 text-white"
-                  : "bg-[#16222e] border-white/10 text-white/70 hover:text-white"
+                  ? "bg-[#1b2739] border-white/50 text-white"
+                  : "bg-[#131c2b] border-white/10 text-white/65 hover:text-white"
           )}
+          title={`${prettyNote(t.note)}${t.octave} · string ${numStrings - i}`}
         >
           <span className="text-[15px] font-heading font-bold leading-none">{prettyNote(t.note)}</span>
-          <span className="text-[8px] font-body opacity-60 mt-0.5">{numStrings - i}</span>
+          <span className="text-[8px] font-body opacity-55 mt-0.5">{numStrings - i}</span>
         </button>
       );
     };
-    const onHeadClick = (e) => {
-      const g = e.target.closest("[data-idx]");
-      if (!g) return;
-      const idx = Number(g.dataset.idx);
-      if (targets[idx] == null) return;
-      if (auto) playTarget(idx); else selectString(idx);
-    };
-    return (
-      <div className="flex items-start justify-center gap-2 px-3 pb-3">
-        <div className="flex flex-col gap-2 pt-6">{cfg.pills.left.map(pill)}</div>
-        <div
-          className={cn(
-            "flex-1 min-w-0 flex justify-center [&_svg]:max-w-full [&_svg]:h-auto [&_svg]:max-h-[300px]",
-            compact && "[&_svg]:max-h-[32vh]"
-          )}
-          onClick={onHeadClick}
-          dangerouslySetInnerHTML={{ __html: html }}
-        />
-        <div className="flex flex-col gap-2 pt-6">{cfg.pills.right.map(pill)}</div>
-      </div>
-    );
+    return <div className="flex items-center justify-center gap-2 px-3 flex-wrap">{targets.map((_, i) => dot(i))}</div>;
   };
 
   // ─── Select tuning pages ─────────────────────────────────────────────────────
@@ -380,7 +358,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
         ))}
       </div>
       <p className="text-center text-[11px] text-muted-foreground font-body mt-3 px-2">
-        Every instrument uses its real concert pitches. Pick one and the tuner re-draws with its own headstock and strings.
+        Every instrument uses its real concert pitches. Pick one and the tuner re-draws with its own strings.
       </p>
     </div>
   );
@@ -427,189 +405,174 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
     );
   };
 
-  // ─── Tuner page ──────────────────────────────────────────────────────────────
+  // ─── Full-screen tuner page (dark single-screen design) ──────────────────────
   const renderTunerPage = () => (
-    <div className="py-3">
-      {/* Instrument / tuning row — tapping opens the Select tuning browser */}
-      <button
-        onClick={() => openSelect()}
-        className="w-full flex items-center justify-between gap-2 mb-2.5 px-4 py-3 rounded-2xl bg-card border border-border/40 hover:bg-muted/40 active:bg-muted/60 transition-colors text-left"
-      >
-        <div className="min-w-0">
-          <p className="text-[14px] font-heading font-bold text-foreground flex items-center gap-1">
+    <div
+      className="w-full h-full flex flex-col overflow-hidden"
+      style={{ background: "radial-gradient(115% 85% at 50% 0%, #14202e 0%, #0c1420 58%, #080d16 100%)" }}
+    >
+      {/* Top bar: instrument/tuning · A4 · AUTO */}
+      <div className="flex items-center gap-2 px-4 pt-3 pb-2 shrink-0">
+        <button onClick={() => openSelect()} className="min-w-0 flex-1 text-left">
+          <p className="text-[13px] font-heading font-bold text-white/90 flex items-center gap-1 truncate">
             {TUNER_INSTR[instKey].name}
-            <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
+            <ChevronRight className="w-3.5 h-3.5 text-white/40" />
           </p>
-          <p className="text-[12px] font-body text-muted-foreground truncate">
-            {tuning?.name} · A4 {a4}Hz
+          <p className="text-[11px] font-body text-white/45 truncate">
+            {isChromatic(instKey) ? "Chromatic" : `${tuning?.name} · ${numStrings} strings`} · A4 {a4}Hz
           </p>
-        </div>
-        <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
-      </button>
-
-      {/* ── Dark tuner panel (GuitarTuna-style) ── */}
-      <div className={cn(
-        "relative rounded-3xl overflow-hidden transition-colors",
-        "bg-[#0e1a26] border shadow-xl",
-        inTune ? "border-green-500/60" : "border-white/5"
-      )}>
-        {inTune && (
-          <div className="absolute inset-0 bg-green-500/10 pointer-events-none animate-pulse" />
-        )}
-
-        {/* Top bar: A4 + AUTO */}
-        <div className="relative flex items-center gap-2 px-4 pt-4 pb-1">
-          <p className="flex-1 text-xs font-body text-white/50">
-            {isChromatic(instKey) ? "Chromatic · tap a key to target it" : `${tuning?.name} · ${numStrings} strings`}
-          </p>
-          <Select value={String(a4)} onValueChange={(v) => setA4(Number(v))}>
-            <SelectTrigger className="w-20 h-9 bg-[#16222e] border-white/10 text-white text-xs font-body [&>svg]:text-white/60">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="z-[80]">
-              {A4_OPTIONS.map((h) => <SelectItem key={h} value={String(h)}>{h}Hz</SelectItem>)}
-            </SelectContent>
-          </Select>
-          {!isChromatic(instKey) && (
-            <button
-              onClick={() => { setAuto(!auto); if (auto) setManualIdx(null); }}
-              className={cn(
-                "shrink-0 h-9 px-3 rounded-lg text-[11px] font-body font-bold tracking-wide transition-colors",
-                auto ? "bg-green-500 text-white shadow-sm" : "bg-[#16222e] text-white/60 border border-white/10"
-              )}
-            >
-              AUTO
-            </button>
-          )}
-        </div>
-
-        {/* Gauge */}
-        <div className="relative flex flex-col items-center px-4 pt-2">
-          <svg viewBox="0 0 300 175" className={cn("w-full", compact ? "max-w-[270px]" : "max-w-[320px]")}>
-            {/* outer arc */}
-            <path d={arcPath(-50, 50, R)} fill="none" stroke="#22303d" strokeWidth="12" strokeLinecap="round" />
-            {/* green in-tune zone (±10 cents) */}
-            <path d={arcPath(-10, 10, R)} fill="none" stroke={inTune ? "#4ade80" : "#22c55e"} strokeWidth="12" />
-            {/* ticks */}
-            {[-50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50].map((c) => {
-              const a1 = polar(centsToAngle(c), R - 12);
-              const a2 = polar(centsToAngle(c), R + 8);
-              return (
-                <line
-                  key={c} x1={a1.x} y1={a1.y} x2={a2.x} y2={a2.y}
-                  stroke={c === 0 ? "#94a3b8" : "#3a4c5c"} strokeWidth={c % 50 === 0 ? 2 : 1}
-                />
-              );
-            })}
-            <text x={polar(-60, R + 16).x} y={polar(-60, R + 16).y + 4} fontSize="10" fill="#64748b" textAnchor="middle">-50</text>
-            <text x={polar(0, R + 16).x} y={polar(0, R + 16).y + 2} fontSize="10" fill="#64748b" textAnchor="middle">0</text>
-            <text x={polar(60, R + 16).x} y={polar(60, R + 16).y + 4} fontSize="10" fill="#64748b" textAnchor="middle">+50</text>
-            {/* needle */}
-            <line
-              x1={cx} y1={cy} x2={needleTip.x} y2={needleTip.y}
-              stroke={needleColor} strokeWidth="4" strokeLinecap="round"
-              style={{ transition: "all 90ms linear" }}
-            />
-            <circle cx={cx} cy={cy} r="7" fill="#1b2a38" stroke="#3a4c5c" strokeWidth="1.5" />
-            {/* big note readout */}
-            <text
-              x={cx} y={cy - 18} textAnchor="middle"
-              fontSize="44" fontWeight="800"
-              fill={inTune ? "#4ade80" : "#f1f5f9"}
-            >
-              {targetNote ? prettyNote(targetNote.note) : "—"}
-              {targetNote && (
-                <tspan fontSize="16" fill="#94a3b8" fontWeight="600">{targetNote.octave}</tspan>
-              )}
-            </text>
-            <text x={cx} y={cy + 2} textAnchor="middle" fontSize="13"
-              fill={inTune ? "#4ade80" : "#94a3b8"}>
-              {cents === null ? (listening ? "listening…" : " ") : `${cents > 0 ? "+" : ""}${cents} ¢`}
-            </text>
-          </svg>
-
-          {/* status line with direction hint */}
-          <div className="flex items-center gap-1.5 -mt-2 mb-2">
-            {!inTune && listening && cents !== null && cents < 0 && <ArrowLeft className="w-3.5 h-3.5 text-blue-400" />}
-            {inTune && <Check className="w-4 h-4 text-green-400" />}
-            <p className={cn("text-[13px] font-body font-medium", inTune ? "text-green-400" : "text-white/60")}>
-              {statusText}
-            </p>
-            {!inTune && listening && cents !== null && cents > 0 && <ArrowRight className="w-3.5 h-3.5 text-red-400" />}
-            {listening && detectedFreq && (
-              <span className="text-[10px] font-body text-white/30 ml-1">{detectedFreq.toFixed(1)} Hz</span>
-            )}
-          </div>
-        </div>
-
-        {/* Headstock with pegs + string pills, or piano strip for chromatic */}
-        {isChromatic(instKey) ? (
-          <div className="relative overflow-x-auto scrollbar-hide px-3 pb-3 flex justify-center">
-            {renderPianoStrip()}
-          </div>
-        ) : (
-          renderHeadstockBody()
-        )}
-
-        {/* Volume meter */}
-        {listening && (
-          <div className="relative flex items-center gap-2 px-5 pb-3">
-            <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
-              <div
-                className={cn("h-full rounded-full transition-all", inTune ? "bg-green-400" : "bg-blue-400")}
-                style={{ width: `${Math.round(volume * 100)}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Bottom controls: reference tone + mic */}
-        <div className={cn("relative flex items-center justify-center gap-4 pt-1", compact ? "pb-3" : "pb-5")}>
+        </button>
+        <Select value={String(a4)} onValueChange={(v) => setA4(Number(v))}>
+          <SelectTrigger className="w-[74px] h-8 bg-[#16222e] border-white/10 text-white text-[11px] font-body [&>svg]:text-white/60">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="z-[80]">
+            {A4_OPTIONS.map((h) => <SelectItem key={h} value={String(h)}>{h}Hz</SelectItem>)}
+          </SelectContent>
+        </Select>
+        {!isChromatic(instKey) && (
           <button
-            onClick={() => {
-              const idx = targetNote
-                ? targets.findIndex((t) => t.note === targetNote.note && t.octave === targetNote.octave)
-                : (manualIdx ?? 0);
-              playTarget(Math.max(0, idx));
-            }}
-            className="w-11 h-11 rounded-full bg-[#16222e] border border-white/10 flex items-center justify-center hover:bg-[#1f3040] active:scale-95 transition-all"
-            title="Play reference tone"
-          >
-            {/* tuning fork icon */}
-            <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="#7dd3fc" strokeWidth="1.8" strokeLinecap="round">
-              <path d="M7 3v7a5 5 0 0 0 10 0V3" />
-              <path d="M12 15v6" />
-              <path d="M9 21h6" />
-            </svg>
-          </button>
-          <button
-            onClick={listening ? stop : start}
+            onClick={() => { setAuto(!auto); if (auto) setManualIdx(null); }}
             className={cn(
-              "rounded-full flex items-center justify-center shadow-lg active:scale-95 transition-all",
-              compact ? "w-14 h-14" : "w-16 h-16",
-              listening
-                ? "bg-green-500 shadow-green-500/30 hover:bg-green-400"
-                : "bg-[#1f3040] border border-white/15 hover:bg-[#25394c]"
+              "shrink-0 h-8 px-3 rounded-lg text-[11px] font-body font-bold tracking-wide transition-colors",
+              auto ? "bg-emerald-500 text-white shadow-sm" : "bg-[#16222e] text-white/60 border border-white/10"
             )}
           >
-            {listening ? <Mic className={compact ? "w-6 h-6 text-white" : "w-7 h-7 text-white"} /> : <MicOff className={compact ? "w-6 h-6 text-white/70" : "w-7 h-7 text-white/70"} />}
+            AUTO
           </button>
-          <div className="w-11 h-11" />
-        </div>
-
-        {error && <p className="relative text-center text-xs text-red-400 font-body pb-4 px-4">{error}</p>}
+        )}
       </div>
 
-      {/* Help text (hidden on the compact full-screen page) */}
-      {!compact && (
-        <p className="text-center text-[11px] text-muted-foreground font-body mt-3 px-2">
-          {isChromatic(instKey)
-            ? "Chromatic tuner: play any key — the dial shows the nearest note and how far off it is."
-            : auto
-              ? "AUTO finds the string you play. Tap a string circle or tuning peg to hear its reference pitch."
-              : "Manual mode: tap a string to target it, then tune until the needle locks green."}
-        </p>
+      {/* Circular dial — dominates the screen */}
+      <div className="flex-1 min-h-0 flex items-center justify-center px-2">
+        <svg viewBox="0 0 340 316" className="w-full h-full" style={{ maxHeight: "100%" }} preserveAspectRatio="xMidYMid meet">
+          {/* dial track */}
+          <path d={dialArc(-50, 50, DIAL_R)} fill="none" stroke="#1d2a3a" strokeWidth="20" strokeLinecap="round" />
+          {/* in-tune zone (±8 cents) */}
+          <path d={dialArc(-8, 8, DIAL_R)} fill="none" stroke={inTune ? "#34d399" : "#1f7a55"} strokeWidth="20" />
+          {/* current-position arc glow */}
+          {cents !== null && (
+            <path d={dialArc(0, Math.max(-50, Math.min(50, cents)), DIAL_R)}
+              fill="none" stroke={inTune ? "#34d399" : (cents < 0 ? "#4f83e0" : "#e05a5a")}
+              strokeWidth="20" opacity="0.35" />
+          )}
+          {/* ticks + labels */}
+          {[-50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50].map((c) => {
+            const a1 = dialPolar(centsToAngle(c), DIAL_R - 14);
+            const a2 = dialPolar(centsToAngle(c), DIAL_R + 14);
+            const lp = dialPolar(centsToAngle(c), DIAL_R + 26);
+            return (
+              <g key={c}>
+                <line x1={a1.x} y1={a1.y} x2={a2.x} y2={a2.y}
+                  stroke={c === 0 ? "#8fa2b5" : "#35485c"} strokeWidth={c % 50 === 0 ? 2.2 : 1.1} />
+                {c % 25 === 0 && (
+                  <text x={lp.x} y={lp.y + 4} fontSize="11" fill="#5c7086" textAnchor="middle" fontWeight="600">
+                    {c > 0 ? `+${c}` : c}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+          {/* needle */}
+          <line
+            x1={DIAL_CX} y1={DIAL_CY} x2={needleTip.x} y2={needleTip.y}
+            stroke={inTune ? "#34d399" : cents === null ? "#64748b" : (cents || 0) < 0 ? "#6d9bef" : "#ef7b7b"}
+            strokeWidth="5" strokeLinecap="round"
+            style={{ transition: "all 90ms linear" }}
+          />
+          <circle cx={DIAL_CX} cy={DIAL_CY} r="9" fill="#111b28" stroke="#3a4c5c" strokeWidth="2" />
+          {/* center readout: giant note letter */}
+          {targetNote ? (
+            <text
+              x={DIAL_CX} y={DIAL_CY - 34} textAnchor="middle"
+              fontFamily="'Crimson Pro', Georgia, serif"
+              fontSize="86" fontWeight="700"
+              fill={inTune ? "#34d399" : "#eef3f8"}
+            >
+              {prettyNote(targetNote.note)}
+              <tspan fontSize="26" fill="#7c8ea2" fontWeight="600">{targetNote.octave}</tspan>
+            </text>
+          ) : (
+            <text x={DIAL_CX} y={DIAL_CY - 30} textAnchor="middle" fontFamily="'Crimson Pro', Georgia, serif" fontSize="58" fill="#3d4f63">
+              {isChromatic(instKey) ? "tune" : tuning?.name?.split(" ")[0] || "tune"}
+            </text>
+          )}
+          <text x={DIAL_CX} y={DIAL_CY - 4} textAnchor="middle" fontSize="16" fontWeight="600"
+            fill={inTune ? "#34d399" : "#93a5b8"}>
+            {cents === null ? (listening ? "listening…" : " ") : `${cents > 0 ? "+" : ""}${cents} ¢`}
+          </text>
+          <text x={DIAL_CX} y={DIAL_CY + 16} textAnchor="middle" fontSize="11" fill="#54687d">
+            {listening && detectedFreq ? `${detectedFreq.toFixed(1)} Hz` : " "}
+          </text>
+          {/* status + direction hints inside the dial */}
+          <g>
+            {!inTune && listening && cents !== null && cents < 0 && (
+              <text x={DIAL_CX - 62} y={DIAL_CY + 44} fontSize="18" fill="#6d9bef">◀</text>
+            )}
+            {inTune && <text x={DIAL_CX} y={DIAL_CY + 48} fontSize="15" fill="#34d399" textAnchor="middle" fontWeight="700">✓ In tune</text>}
+            {!inTune && listening && cents !== null && cents > 0 && (
+              <text x={DIAL_CX + 62} y={DIAL_CY + 44} fontSize="18" fill="#ef7b7b">▶</text>
+            )}
+            {!listening && (
+              <text x={DIAL_CX} y={DIAL_CY + 48} fontSize="12.5" fill="#7c8ea2" textAnchor="middle">
+                {isChromatic(instKey) ? "Tap the mic, then play any key" : "Tap the mic, then play any string"}
+              </text>
+            )}
+          </g>
+        </svg>
+      </div>
+
+      {/* String dots (or piano strip in chromatic mode) */}
+      <div className="shrink-0 pb-1">
+        {isChromatic(instKey) ? (
+          <div className="overflow-x-auto scrollbar-hide px-3 flex justify-center">{renderPianoStrip()}</div>
+        ) : (
+          renderStringDots()
+        )}
+      </div>
+
+      {/* Volume meter */}
+      {listening && (
+        <div className="shrink-0 flex items-center gap-2 px-8 pb-2">
+          <div className="flex-1 h-1 rounded-full bg-white/10 overflow-hidden">
+            <div className={cn("h-full rounded-full transition-all", inTune ? "bg-emerald-400" : "bg-blue-400")} style={{ width: `${Math.round(volume * 100)}%` }} />
+          </div>
+        </div>
       )}
+
+      {/* Bottom controls: reference fork + mic */}
+      <div className="shrink-0 flex items-center justify-center gap-5 pt-1 pb-4">
+        <button
+          onClick={() => {
+            const idx = targetNote
+              ? targets.findIndex((t) => t.note === targetNote.note && t.octave === targetNote.octave)
+              : (manualIdx ?? 0);
+            playTarget(Math.max(0, idx));
+          }}
+          className="w-11 h-11 rounded-full bg-[#16222e] border border-white/10 flex items-center justify-center hover:bg-[#1f3040] active:scale-95 transition-all"
+          title="Play reference tone"
+        >
+          <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="#7dd3fc" strokeWidth="1.8" strokeLinecap="round">
+            <path d="M7 3v7a5 5 0 0 0 10 0V3" />
+            <path d="M12 15v6" />
+            <path d="M9 21h6" />
+          </svg>
+        </button>
+        <button
+          onClick={listening ? stop : start}
+          className={cn(
+            "w-[64px] h-[64px] rounded-full flex items-center justify-center shadow-lg active:scale-95 transition-all",
+            listening
+              ? "bg-emerald-500 shadow-emerald-500/30 hover:bg-emerald-400"
+              : "bg-[#1f3040] border border-white/15 hover:bg-[#25394c]"
+          )}
+        >
+          {listening ? <Mic className="w-7 h-7 text-white" /> : <MicOff className="w-7 h-7 text-white/70" />}
+        </button>
+        <div className="w-11 h-11" />
+      </div>
+
+      {error && <p className="shrink-0 text-center text-xs text-red-400 font-body pb-3 px-4">{error}</p>}
     </div>
   );
 
