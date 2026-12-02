@@ -1,0 +1,60 @@
+{
+  "name": "DirectMessage",
+  "type": "object",
+  "properties": {
+    "from_user_id": {
+      "type": "string",
+      "description": "User ID of the sender"
+    },
+    "to_user_id": {
+      "type": "string",
+      "description": "User ID of the recipient"
+    },
+    "text": {
+      "type": "string",
+      "description": "Message text"
+    }
+  },
+  "required": [
+    "from_user_id",
+    "to_user_id",
+    "text"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "id": "{{user.id}}"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "data.from_user_id": "{{user.id}}"
+        },
+        {
+          "data.to_user_id": "{{user.id}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.from_user_id": "{{user.id}}"
+        },
+        {
+          "data.to_user_id": "{{user.id}}"
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.from_user_id": "{{user.id}}"
+        },
+        {
+          "data.to_user_id": "{{user.id}}"
+        }
+      ]
+    }
+  }
+}
