@@ -52,8 +52,8 @@ input,select{font-family:inherit}
 .sechead{font-size:12px;font-weight:700;color:var(--dim);margin:16px 2px 8px;text-transform:uppercase;letter-spacing:.07em}
 .songrow{width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:12px 14px;border-radius:14px;background:var(--panel);border:1px solid var(--line);margin-bottom:8px}
 .badge{flex:0 0 auto;width:38px;height:38px;border-radius:99px;background:var(--grn);color:#fff;font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center}
-.songrow .ti{font-weight:700;font-size:15px}
-.songrow .meta{font-size:11.5px;color:var(--mut);margin-top:2px}
+.songrow .ti{font-weight:700;font-size:16.5px}
+.songrow .meta{font-size:12.5px;color:var(--mut);margin-top:2px}
 
 /* ── lyrics screen ─────────────────────────────── */
 .lyrhead{position:sticky;top:0;z-index:40;background:rgba(252,250,246,.96);backdrop-filter:blur(6px);padding:12px 0 4px;border-bottom:1px solid var(--line)}
@@ -192,13 +192,13 @@ input,select{font-family:inherit}
 .clhead b{flex:1;text-align:center;font-size:17px;font-weight:700}
 .clhead .sp{width:40px}
 .clhead button{width:40px;height:40px;border-radius:12px;color:var(--ink);font-size:24px;font-family:Georgia,serif;line-height:1}
-.rootrow{display:flex;align-items:center;gap:clamp(16px,5vw,30px);overflow-x:auto;padding:14px 2px 13px;scrollbar-width:none;border-bottom:1px solid var(--line)}
+.rootrow{display:flex;align-items:baseline;gap:clamp(14px,4.5vw,26px);overflow-x:auto;padding:14px 2px 13px;scrollbar-width:none;border-bottom:1px solid var(--line)}
 .rootrow::-webkit-scrollbar{display:none}
-.rootrow button{flex:0 0 auto;font-size:clamp(30px,9vw,42px);color:#828a85;font-family:Georgia,serif;line-height:1;font-weight:600}
+.rootrow button{flex:0 0 auto;font-size:clamp(40px,13vw,62px);color:#828a85;font-family:Georgia,serif;line-height:1;font-weight:600}
 .rootrow button.on{color:#fff;font-weight:700}
-.typerow{display:flex;align-items:center;gap:clamp(18px,5.5vw,34px);overflow-x:auto;padding:13px 2px;scrollbar-width:none;border-bottom:1px solid var(--line)}
+.typerow{display:flex;align-items:center;gap:clamp(16px,5vw,30px);overflow-x:auto;padding:13px 2px;scrollbar-width:none;border-bottom:1px solid var(--line)}
 .typerow::-webkit-scrollbar{display:none}
-.typerow button{flex:0 0 auto;font-size:clamp(22px,6.5vw,32px);color:#828a85;font-family:Georgia,serif;line-height:1}
+.typerow button{flex:0 0 auto;font-size:clamp(24px,7.5vw,40px);color:#828a85;font-family:Georgia,serif;line-height:1}
 .typerow button.on{color:#fff;font-weight:600}
 .pager{display:flex;flex-direction:column;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;
   margin-top:6px;height:calc(100dvh - 348px);min-height:280px}
@@ -444,6 +444,51 @@ select.ssel{background:var(--panel2);color:var(--ink);border:1px solid var(--lin
 .fempty p{margin:0 0 14px;font-size:14.5px}
 .gtitle{font-family:"Crimson Pro",Georgia,serif;font-weight:700;font-size:19px;padding:10px 2px 0;color:var(--ink)}
 .noteglass{background:hsla(225,25%,50%,.06);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:12.5px;color:var(--mut);margin-bottom:12px}
+
+/* ── guitar tools pages ── */
+.chordfit{display:flex;flex-direction:column;overflow:hidden;padding-bottom:10px}
+.chordfit .pager{flex:1;min-height:240px;height:auto}
+.stagedark .pghead{background:rgba(13,15,14,.96);color:var(--ink);border-bottom-color:rgba(255,255,255,.08)}
+.stagedark .pghead b{color:var(--ink)}
+.stagedark .pghead .iconb{background:rgba(255,255,255,.07)}
+/* metronome — reference layout */
+.metrofit{display:flex;flex-direction:column;align-items:center;padding:8px 16px 20px}
+.mdots{display:flex;gap:12px;margin:18px 0 4px}
+.mdots i{width:30px;height:30px;border-radius:99px;background:var(--panel2);transition:background .1s}
+.mdots i.on{background:var(--primary)}
+.bpmbig{text-align:center;margin:10px 0 16px}
+.bpmbig b{display:block;font-family:"Crimson Pro",Georgia,serif;font-size:clamp(56px,17vw,84px);line-height:1;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.bpmbig span{font-size:15px;color:var(--mut)}
+.mslider{-webkit-appearance:none;appearance:none;width:100%;max-width:420px;height:6px;border-radius:99px;
+  background:linear-gradient(90deg,var(--primary) var(--fill,50%),var(--panel2) var(--fill,50%));outline:none;margin:0 0 18px}
+.mslider::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:99px;background:#fff;
+  border:1px solid var(--line);box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer}
+.mslider::-moz-range-thumb{width:26px;height:26px;border-radius:99px;background:#fff;border:1px solid var(--line);cursor:pointer}
+.mchips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:0 0 14px}
+.mchip{padding:8px 14px;border-radius:12px;background:var(--panel2);font-size:13.5px;font-weight:600;color:var(--mut)}
+.mchip.on{background:var(--primary);color:#fff}
+.tslab{font-size:12.5px;color:var(--mut);align-self:center;margin-right:2px}
+.mplay{width:64px;height:64px;border-radius:99px;background:var(--primary);display:flex;align-items:center;justify-content:center;
+  margin:8px 0 8px;box-shadow:0 6px 18px hsla(225,45%,22%,.35)}
+.mplay.on{background:var(--red)}
+.mtap{font-size:12px;font-weight:600;color:var(--mut);padding:7px 14px;border-radius:99px;background:var(--panel2)}
+/* in-app song media */
+.lh-media{display:flex;gap:8px;padding:2px 2px 8px}
+.lh-media button{width:34px;height:34px;border-radius:10px;background:var(--grnsoft);color:var(--grn2);
+  display:flex;align-items:center;justify-content:center}
+.aplayer{position:absolute;left:10px;right:10px;bottom:calc(72px + env(safe-area-inset-bottom));z-index:80;display:flex;align-items:center;gap:10px;
+  background:rgba(18,20,19,.94);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:10px 12px;color:#eef3ee}
+.aplayer button{color:#eef3ee;display:flex;align-items:center}
+.aplayer .apt{font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;color:#cfd6d1;min-width:36px;text-align:center}
+.aplayer input[type=range]{-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:5px;border-radius:99px;background:#3a4140;outline:none}
+.aplayer input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:99px;background:#fff;cursor:pointer}
+.vpanel{position:absolute;left:10px;right:10px;bottom:calc(72px + env(safe-area-inset-bottom));z-index:80;
+  background:rgba(18,20,19,.97);border:1px solid rgba(255,255,255,.1);border-radius:16px;overflow:hidden;color:#eef3ee}
+.vphead{display:flex;align-items:center;gap:8px;padding:8px 12px}
+.vphead b{flex:1;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vphead button{color:#eef3ee;font-size:15px;padding:4px 8px}
+.vpframe{position:relative;width:100%;padding-top:56.25%;background:#000}
+.vpframe iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 
 </style>
 </head>
@@ -823,19 +868,27 @@ function pluckBuffer(ctx, freq, dur=2.4, brightness=.996){
   const len = Math.floor(sr*dur);
   const buf = ctx.createBuffer(1, len, sr);
   const out = buf.getChannelData(0);
+  /* two decay strings: the fundamental + one octave up — clearer, more
+     guitar-like attack while every string keeps its exact pitch */
   const ring = new Float32Array(n);
+  const n2 = Math.max(2, Math.round(sr/(freq*2)));
+  const ring2 = new Float32Array(n2);
   for(let i=0;i<n;i++) ring[i] = Math.random()*2-1;
-  let prev = 0;
-  const fadeLen = Math.floor(sr*.2);
+  for(let i=0;i<n2;i++) ring2[i] = Math.random()*2-1;
+  let prev = 0, prev2 = 0;
+  const fadeLen = Math.floor(sr*.25);
   for(let i=0;i<len;i++){
     const cur = ring[i%n];
     const nxt = brightness*.5*(cur+prev);
-    let s = cur;
+    const cur2 = ring2[i%n2];
+    const nxt2 = brightness*.5*(cur2+prev2);
+    let s = cur*.82 + cur2*.18;
     if(i > len-fadeLen) s *= Math.max(0,(len-i)/fadeLen);
     if(i < 200) s *= i/200;
     out[i] = s;
     ring[i%n] = nxt;
-    prev = cur;
+    ring2[i%n2] = nxt2;
+    prev = cur; prev2 = cur2;
   }
   return buf;
 }
@@ -845,8 +898,9 @@ function playPlucked(midis, opts={}){
     stopCurrent();
     const notes = (midis||[]).filter(m=>m!==null && m!==undefined);
     if(!notes.length) return;
-    const master = ctx.createGain(); master.gain.value = .85;
-    master.connect(ctx.destination);
+    const master = ctx.createGain(); master.gain.value = .9;
+    const lp = ctx.createBiquadFilter(); lp.type="lowpass"; lp.frequency.value=3200; lp.Q.value=.7;
+    master.connect(lp); lp.connect(ctx.destination);
     const sources = [];
     const delay = opts.arpeggio ? .21 : .025;
     notes.forEach((m,i)=>{
@@ -1015,7 +1069,7 @@ function songBookList(book){
 }
 
 function renderSongs(){
-  stopScroll();
+  stopScroll(); closeSongMedia();
   view.innerHTML = "";
   scrollWrap().scrollTop = 0;
   view.appendChild(secRow("musici", L("Songs","गीतहरू")));
@@ -1250,6 +1304,7 @@ async function renderLyricsScreen(){
       <div class="songtitle">${songTitle(e)}</div>
       <button class="iconb" id="lyrmenu">${ICONS.dots}</button>
     </div>
+    ${(e.v||e.au)?`<div class="lh-media">${e.v?`<button id="mvid" title="Video">${ICONS.videoi}</button>`:""}${e.au?`<button id="maud" title="Listen">${ICONS.musici}</button>`:""}</div>`:""}
     <div class="lh-mid">
       <div class="keybox"><b>${transposeChord(songScale(e), lyricState.transpose)||"—"}</b><span>Scale</span></div>
       ${(rs.ne && rs.ro) ? `<div class="langt">
@@ -1260,6 +1315,7 @@ async function renderLyricsScreen(){
     </div>`;
   head.innerHTML = headHTML(rows || {});
   view.appendChild(head);
+  wireSongMedia(head, e);
 
   const tb = el("div","toolbar");
   const mkTb = (html)=>{ const b=el("div","tb"); b.innerHTML=html; return b; };
@@ -1304,6 +1360,7 @@ async function renderLyricsScreen(){
   } else {
     /* Refresh the header now that the book rows are known (language pills). */
     head.innerHTML = headHTML(rows);
+    wireSongMedia(head, e);
   }
 
   function updateLyrics(){
@@ -2146,6 +2203,13 @@ function renderChords(){
   stopMetro();
   view.innerHTML = "";
   scrollWrap().scrollTop = 0;
+  /* page header: back + title + ♭/♯ enharmonic toggle */
+  const clhead = el("div","pghead");
+  clhead.innerHTML = `<button id="clback">${ICONS.back}</button><b>${L("Chord library","कॉर्ड लाइब्रेरी")}</b>
+    <button class="iconb" id="flattog" style="margin-left:auto" title="Switch sharp / flat names">${CL.flat?"♯":"♭"}</button>`;
+  clhead.querySelector("#clback").onclick = ()=> goTab("daily", true);
+  clhead.querySelector("#flattog").onclick = ()=>{ CL.flat = !CL.flat; CL.page = 0; renderChords(); };
+  view.appendChild(clhead);
   /* instrument chips + mode */
   const top = el("div","chiprow");
   Object.keys(INSTRUMENTS).forEach(k=>{
@@ -2163,11 +2227,6 @@ function renderChords(){
   });
   view.append(top, mode);
   if(CL.mode === "progressions"){ renderProgressions(); return; }
-  /* page header with ♭/♯ enharmonic toggle (like the reference app) */
-  const clhead = el("div","clhead");
-  clhead.innerHTML = `<span class="sp"></span><b>Chord library</b><button id="flattog" title="Switch sharp / flat names">${CL.flat?"♯":"♭"}</button>`;
-  clhead.querySelector("#flattog").onclick = ()=>{ CL.flat = !CL.flat; CL.page = 0; renderChords(); };
-  view.appendChild(clhead);
   /* root row — huge serif letters, selection centred like the reference */
   const roots = el("div","rootrow");
   const rootList = CL.flat ? FLAT_ROOTS : ALL_ROOTS;
@@ -2263,9 +2322,9 @@ function renderProgressions(){
   view.appendChild(el("p","note","Tap a mini diagram to hear one chord, or play the whole progression."));
 }
 /* ══════════ METRONOME (reference-app circular dial) ══════════ */
-const TS_LIST = ["4/4","3/4","2/4","6/8","5/4"];
-const TS_BEATS = {"4/4":4,"3/4":3,"2/4":2,"6/8":6,"5/4":5};
-const M = {bpm:120, playing:false, tsIdx:0, beat:0, nextTime:0, timer:null, kind:"click", taps:[], flashTimers:[]};
+const TS_LIST = ["2/4","3/4","4/4","6/4"];
+const TS_BEATS = {"2/4":2,"3/4":3,"4/4":4,"6/4":6,"6/8":6,"5/4":5};
+const M = {bpm:120, playing:false, tsIdx:2, beat:0, nextTime:0, timer:null, kind:"click", taps:[], flashTimers:[]};
 let mRefs = {};
 /* piecewise mapping like the reference dial: 30→-135°, 75→-90°, 135→0°, 195→90°, 240→135° */
 function metroAngle(bpm){
@@ -2286,87 +2345,59 @@ function polarT(angleDeg, r){
 }
 function renderMetro(){
   stopTuner(); stopMetro();
-  view.innerHTML = "";
-  scrollWrap().scrollTop = 0;
-  const bpmrow = el("div","bpmrow");
-  const minus = el("button","bpb","−"), plus = el("button","bpb","+");
-  minus.onclick = ()=>{ M.bpm = Math.max(30, M.bpm-1); updateMetro(); };
-  plus.onclick = ()=>{ M.bpm = Math.min(240, M.bpm+1); updateMetro(); };
-  const bpval = el("div","bpval");
-  bpval.innerHTML = `<b id="bpnum">120</b><span>Beats per min</span>`;
-  bpmrow.append(minus, bpval, plus);
-  view.appendChild(bpmrow);
-  /* circular dial: full tick ring, green knob, labels, centre play + tap hand */
-  const dialwrap = el("div","dialwrap");
-  let s = `<svg id="dialsvg" viewBox="0 0 300 300" style="width:min(88vw,340px)">`;
-  for(let k=0;k<180;k++){                       /* fine ticks all the way around */
-    const a = -180 + k*2;
-    const p1 = polarT(a, 118), p2 = polarT(a, 132);
-    s += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="rgba(255,255,255,.20)" stroke-width="1.6" stroke-linecap="round"/>`;
-  }
-  [[30,"30",-14],[75,"75",0],[135,"135",6],[195,"195",0],[240,"240",14]].forEach(([b,lb,dx])=>{
-    const p = polarT(metroAngle(b), 98);
-    s += `<text x="${(p.x+dx).toFixed(1)}" y="${(p.y+4).toFixed(1)}" font-size="14" fill="#8a908c" text-anchor="middle">${lb}</text>`;
+  view.innerHTML="";
+  scrollWrap().scrollTop=0;
+  const mhead=el("div","pghead");
+  mhead.innerHTML=`<button id="pgback">${ICONS.back}</button><b>${L("Metronome","मेट्रोनोम")}</b><span class="sp"></span>`;
+  mhead.querySelector("#pgback").onclick=()=>goTab("daily", true);
+  view.appendChild(mhead);
+  /* Reference layout: beat dots · giant BPM · slider · presets · time sig · play */
+  const wrap=el("div","metrofit");
+  const dots=el("div","mdots");
+  const big=el("div","bpmbig");
+  big.innerHTML=`<b id="bpnum">${M.bpm}</b><span>BPM</span>`;
+  const sl=el("input","mslider");
+  sl.type="range"; sl.min="30"; sl.max="240"; sl.step="1"; sl.value=M.bpm;
+  const setFill=()=> sl.style.setProperty("--fill", (((M.bpm-30)/210)*100).toFixed(1)+"%");
+  setFill();
+  sl.oninput=()=>{ M.bpm=parseInt(sl.value,10)||120; setFill(); syncChips(); updateMetro(); };
+  const chips=el("div","mchips");
+  [60,80,100,120,140,160,180].forEach(p=>{
+    const c=el("button","mchip"+(M.bpm===p?" on":""), String(p));
+    c.onclick=()=>{ M.bpm=p; sl.value=p; setFill(); syncChips(); updateMetro(); };
+    chips.appendChild(c);
   });
-  s += `<line x1="76" y1="150" x2="224" y2="150" stroke="#3f4440" stroke-width="2"/>`;
-  const mp = polarT(metroAngle(M.bpm), 125);
-  s += `<circle id="mmark" cx="${mp.x.toFixed(1)}" cy="${mp.y.toFixed(1)}" r="20" fill="none" stroke="#22c55e" stroke-width="3.2"/>`;
-  s += `</svg>`;
-  const dial = el("div","", s);
-  dial.style.position = "relative";
-  dial.style.touchAction = "none";
-  const center = el("div","");
-  center.style.cssText = "position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;pointer-events:none";
-  const playBtn = el("button","");
-  playBtn.style.cssText = "width:70px;height:70px;display:flex;align-items:center;justify-content:center;pointer-events:auto";
-  playBtn.innerHTML = playIcon();
-  playBtn.onclick = ()=> toggleMetro();
-  const tapBtn = el("button","",
-    `<span style="color:#22c55e">${ICONS.tap}</span>`);
-  tapBtn.style.cssText = "width:52px;height:46px;display:flex;align-items:center;justify-content:center;pointer-events:auto";
-  tapBtn.onclick = ()=> tapTempo();
-  center.append(playBtn, tapBtn);
-  dial.appendChild(center);
-  /* drag anywhere on the ring to set the tempo */
-  let dragging = false;
-  const setFromEvent = (e)=>{
-    const svg = dial.querySelector("#dialsvg");
-    const r = svg.getBoundingClientRect();
-    const cx = r.left + r.width/2, cy = r.top + r.width/2;
-    const dx = e.clientX-cx, dy = e.clientY-cy;
-    if(Math.hypot(dx,dy) < r.width*0.18) return;
-    const ang = Math.max(-135, Math.min(135, Math.atan2(dx, -dy)*180/Math.PI));
-    M.bpm = Math.max(30, Math.min(240, Math.round(metroBpmFromAngle(ang))));
-    updateMetro();
-  };
-  dial.addEventListener("pointerdown", e=>{ if(e.target.closest("button")) return; dragging=true; try{dial.setPointerCapture(e.pointerId);}catch(_){} setFromEvent(e); });
-  dial.addEventListener("pointermove", e=>{ if(dragging) setFromEvent(e); });
-  dial.addEventListener("pointerup", ()=> dragging=false);
-  dial.addEventListener("pointercancel", ()=> dragging=false);
-  dialwrap.appendChild(dial);
-  view.appendChild(dialwrap);
-  /* beat dots */
-  const bd = el("div","beatdots");
-  view.appendChild(bd);
-  /* time signature */
-  const tsw = el("div","tspillwrap");
-  tsw.innerHTML = `<button class="tspill" id="tspill">${TS_LIST[M.tsIdx]}</button><span>Time signature</span>`;
-  tsw.querySelector("#tspill").onclick = ()=>{
-    M.tsIdx = (M.tsIdx+1) % TS_LIST.length;
-    tsw.querySelector("#tspill").textContent = TS_LIST[M.tsIdx];
-    M.beat = 0; drawDots();
-  };
-  view.appendChild(tsw);
-  function drawDots(){
-    const beats = TS_BEATS[TS_LIST[M.tsIdx]];
-    bd.innerHTML = "";
-    for(let i=0;i<beats;i++){ const d = el("i", i===M.beat%beats && M.playing ? "on" : ""); bd.appendChild(d); }
+  const tsrow=el("div","mchips");
+  tsrow.appendChild(el("span","tslab",L("Time sig:","ताल:")));
+  ["2/4","3/4","4/4","6/4"].forEach(t=>{
+    const c=el("button","mchip"+(TS_LIST[M.tsIdx]===t?" on":""), t);
+    c.onclick=()=>{ const i=TS_LIST.indexOf(t); if(i>=0){ M.tsIdx=i; M.beat=0; syncChips(); if(mRefs.drawDots) mRefs.drawDots(); } };
+    tsrow.appendChild(c);
+  });
+  const playBtn=el("button","mplay"+(M.playing?" on":""));
+  playBtn.innerHTML=metroPlayIcon();
+  playBtn.onclick=()=>toggleMetro();
+  const tap=el("button","mtap",L("Tap tempo","ट्याप टेम्पो"));
+  tap.onclick=()=>tapTempo();
+  wrap.append(dots, big, sl, chips, tsrow, playBtn, tap);
+  view.appendChild(wrap);
+  function syncChips(){
+    [...chips.querySelectorAll("button")].forEach(c=>c.classList.toggle("on", parseInt(c.textContent,10)===M.bpm));
+    [...tsrow.querySelectorAll("button")].forEach(c=>c.classList.toggle("on", c.textContent===TS_LIST[M.tsIdx]));
   }
-  function playIcon(){ return M.playing ? ICONS.pause : `<svg width="46" height="46" viewBox="0 0 24 24" fill="#22c55e"><path d="M8 5v14l11-7z"/></svg>`; }
-  mRefs = {bpnum:bpval.querySelector("#bpnum"), mark:dial.querySelector("#mmark"), play:playBtn, drawDots};
+  function drawDots(){
+    const beats=TS_BEATS[TS_LIST[M.tsIdx]];
+    dots.innerHTML="";
+    for(let i=0;i<beats;i++){ dots.appendChild(el("i", (i===M.beat%beats && M.playing)?"on":"")); }
+  }
+  mRefs={bpnum:big.querySelector("#bpnum"), play:playBtn, drawDots, _playIcon:metroPlayIcon};
   drawDots();
   updateMetro();
-  mRefs._playIcon = playIcon;
+}
+function metroPlayIcon(){
+  return M.playing
+    ? `<svg width="24" height="24" viewBox="0 0 24 24" fill="#fff"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>`
+    : `<svg width="24" height="24" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>`;
 }
 function updateMetro(){
   if(mRefs.bpnum) mRefs.bpnum.textContent = M.bpm;
@@ -2379,6 +2410,7 @@ function updateMetro(){
 function toggleMetro(){
   M.playing = !M.playing;
   mRefs.play.innerHTML = mRefs._playIcon();
+  if(mRefs.play.classList) mRefs.play.classList.toggle("on", M.playing);
   if(mRefs.drawDots) mRefs.drawDots();
   if(M.playing){
     const ctx = getCtx();
@@ -2927,6 +2959,8 @@ function renderDaily(){
     {ic:"bookmarki", col:"#ef4444", bg:"rgba(239,68,68,.1)", label:L("Bookmarks","बुकमार्क"), badge:bms.length, go:()=>goTab("fav", true)},
     {ic:"sticky", col:"#eab308", bg:"rgba(234,179,8,.14)", label:L("Notes","नोटहरू"), go:()=>toast(L("Tap a Bible verse to add notes","बाइबलको वचन थिचेर नोट थप्नुहोस्"))},
     {ic:"columns", col:"#22c55e", bg:"var(--grnsoft)", label:L("Side by Side","साइड बाइ साइड"), go:()=>{ S.paraOn=true; applySettings(); B.page=B.book?"read":"books"; goTab("bible", true); }},
+    {ic:"musici", col:"#16a34a", bg:"var(--grnsoft)", label:L("Chords Library","कॉर्ड लाइब्रेरी"), go:()=>goTab("chords")},
+    {ic:"clocki", col:"#9333ea", bg:"rgba(147,51,234,.1)", label:L("Metronome","मेट्रोनोम"), go:()=>goTab("metro")},
   ];
   tiles.forEach(t=>{
     const b=el("button","qa");
@@ -3401,26 +3435,98 @@ function renderVideo(){
 }
 const COMM={tab:"friends", friend:null, open:false};
 
+/* ── in-app song media: audio plays in the app with a seekable player bar;
+   video embeds YouTube inline — nothing opens externally ── */
+let songAudio=null;
+function closeSongMedia(){
+  if(songAudio){ try{ songAudio.pause(); }catch{} songAudio=null; }
+  const a=document.getElementById("aplayer"); if(a) a.remove();
+  const v=document.getElementById("vpanel"); if(v) v.remove();
+}
+function fmtTime(s){
+  s=Math.max(0, Math.floor(s||0));
+  return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
+}
+function ytId(url){
+  const m=String(url||"").match(/(?:youtu\.be\/|v=|shorts\/|embed\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+function openSongAudio(e){
+  /* Some entries keep a YouTube link in the audio field — play those in the
+     inline video/audio panel instead of a raw <audio> element. */
+  if(ytId(e.au)){ openSongVideo(e); return; }
+  closeSongMedia();
+  const bar=el("div","aplayer"); bar.id="aplayer";
+  bar.innerHTML=`<button id="apx">${ICONS.back}</button>
+    <button id="aplay" aria-label="Play/Pause"></button>
+    <span class="apt" id="apt0">0:00</span>
+    <input type="range" id="apseek" min="0" max="1000" value="0">
+    <span class="apt" id="apt1">--:--</span>`;
+  document.getElementById("app").appendChild(bar);
+  const au=new Audio(); au.src=e.au; au.preload="metadata"; songAudio=au;
+  const btn=bar.querySelector("#aplay");
+  const setIcon=()=>{ btn.innerHTML = au.paused
+    ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`
+    : `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>`; };
+  btn.onclick=()=>{ if(au.paused) au.play().catch(()=>toast(L("Could not play this audio","यो अडियो बजाउन सकिएन"))); else au.pause(); };
+  bar.querySelector("#apx").onclick=()=>closeSongMedia();
+  const seek=bar.querySelector("#apseek");
+  let seeking=false;
+  seek.oninput=()=>{ seeking=true; bar.querySelector("#apt0").textContent=fmtTime(seek.value/1000*(au.duration||0)); };
+  seek.onchange=()=>{ if(au.duration) au.currentTime=seek.value/1000*au.duration; seeking=false; };
+  au.addEventListener("loadedmetadata", ()=>{ bar.querySelector("#apt1").textContent=fmtTime(au.duration); });
+  au.addEventListener("timeupdate", ()=>{
+    if(!seeking && au.duration){
+      seek.value=Math.round(au.currentTime/au.duration*1000);
+      bar.querySelector("#apt0").textContent=fmtTime(au.currentTime);
+    }
+  });
+  au.addEventListener("ended", ()=>{ seek.value=0; bar.querySelector("#apt0").textContent="0:00"; setIcon(); });
+  au.addEventListener("play", setIcon);
+  au.addEventListener("pause", setIcon);
+  au.play().catch(()=>toast(L("Could not play this audio","यो अडियो बजाउन सकिएन")));
+  setIcon();
+}
+function wireSongMedia(head, e){
+  const maud=head.querySelector("#maud"); if(maud) maud.onclick=()=>openSongAudio(e);
+  const mvid=head.querySelector("#mvid"); if(mvid) mvid.onclick=()=>openSongVideo(e);
+}
+function openSongVideo(e){
+  const id=ytId(e.v);
+  if(!id){ window.open(e.v, "_blank", "noopener"); return; }
+  closeSongMedia();
+  const pan=el("div","vpanel"); pan.id="vpanel";
+  pan.innerHTML=`<div class="vphead"><b>${songTitle(e)}</b><button id="vpx">✕</button></div>
+    <div class="vpframe"><iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen frameborder="0"></iframe></div>`;
+  document.getElementById("app").appendChild(pan);
+  pan.querySelector("#vpx").onclick=()=>closeSongMedia();
+}
+
 /* ══════════ GUITAR TAB (wraps the three music tools) ══════════ */
 function renderGuitar(){
   curTab="guitar"; syncTabbar();
   scrollWrap().scrollTop=0;
-  const sub=document.getElementById("subnav");
-  sub.className="stagedark";
-  sub.style.padding="8px 16px 0";
-  sub.innerHTML="";
-  sub.appendChild(el("div","gtitle",L("Music Tools","संगीत उपकरण")));
-  const pills=el("div", "subpill");
-  [["tune",L("Tuner","ट्यूनर")],["chords",L("Chords","कॉर्डहरू")],["metro",L("Metronome","मेट्रोनोम")]].forEach(([id,label])=>{
-    const b=el("button", "", label);
-    b.classList.toggle("on", GT.tab===id);
-    b.onclick=()=>{ GT.tab=id; renderGuitar(); };
-    pills.appendChild(b);
-  });
-  sub.appendChild(pills);
-  if(GT.tab==="tune") renderTuner();
-  else if(GT.tab==="chords") renderChords();
-  else renderMetro();
+  /* Full-screen tuner: the Guitar tab IS the tuner. Chord library and
+     Metronome live in Home → Quick Access as their own pages. */
+  renderTuner();
+}
+function renderChordsPage(){
+  curTab="chords"; syncTabbar();
+  document.getElementById("subnav").innerHTML="";
+  view.classList.add("stagedark");
+  view.classList.add("chordfit");
+  view.innerHTML="";
+  scrollWrap().scrollTop=0;
+  renderChords();
+}
+function renderMetroPage(){
+  curTab="metro"; syncTabbar();
+  document.getElementById("subnav").innerHTML="";
+  view.classList.remove("stagedark");
+  view.classList.remove("chordfit");
+  view.innerHTML="";
+  scrollWrap().scrollTop=0;
+  renderMetro();
 }
 
 /* ══════════ SETTINGS VIEW ══════════ */
@@ -3514,16 +3620,18 @@ function syncTabbar(){
 function goTab(id, force){
   if(id===curTab && !force) return;
   curTab = id;
-  stopTuner(); stopMetro(); stopScroll();
+  stopTuner(); stopMetro(); stopScroll(); closeSongMedia();
   overlayEl.style.display = "none";
   const sub=document.getElementById("subnav");
   if(id!=="guitar"){ sub.innerHTML=""; sub.style.cssText=""; sub.className=""; }
-  view.classList.toggle("stagedark", id==="guitar");
+  view.classList.toggle("stagedark", id==="guitar"||id==="chords");
+  view.classList.toggle("chordfit", id==="chords");
   /* Reference layout: the search header shows on Home / Bible / Settings only */
   document.getElementById("appbar").style.display =
     (id==="daily"||id==="bible"||id==="settings") ? "flex" : "none";
   syncTabbar();
   ({daily:renderDaily, bible:renderBible, songs:renderSongs, guitar:renderGuitar,
+    chords:renderChordsPage, metro:renderMetroPage,
     friends:renderFriends, chats:renderChats, video:renderVideo,
     prayer:renderPrayer, fav:renderFav, settings:renderSettings})[id]();
 }

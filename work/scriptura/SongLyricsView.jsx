@@ -230,6 +230,7 @@ export default function SongLyricsView({ song, onClose }) {
   const [rowsLoading, setRowsLoading] = useState(true);
   const [rowsError, setRowsError] = useState(null);
   const [tapChord, setTapChord] = useState(null);
+  const [media, setMedia] = useState(null); // null | "audio" | "video"
 
   const scrollRef = useRef(null);
 
@@ -432,14 +433,22 @@ export default function SongLyricsView({ song, onClose }) {
           {(song.video_url || song.audio_url) && (
             <div className="flex items-center gap-1">
               {song.video_url && (
-                <a href={song.video_url} target="_blank" rel="noopener noreferrer" className="w-9 h-9 flex items-center justify-center rounded-lg text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors">
+                <button
+                  onClick={() => setMedia(media === "video" ? null : "video")}
+                  className={cn("w-9 h-9 flex items-center justify-center rounded-lg transition-colors", media === "video" ? "text-red-500 bg-red-500/10" : "text-muted-foreground hover:text-red-500 hover:bg-red-500/10")}
+                  aria-label="Play video in app"
+                >
                   <Youtube className="w-5 h-5" />
-                </a>
+                </button>
               )}
               {song.audio_url && (
-                <a href={song.audio_url} target="_blank" rel="noopener noreferrer" className="w-9 h-9 flex items-center justify-center rounded-lg text-muted-foreground hover:text-green-600 hover:bg-green-500/10 transition-colors">
+                <button
+                  onClick={() => setMedia(media === "audio" ? null : "audio")}
+                  className={cn("w-9 h-9 flex items-center justify-center rounded-lg transition-colors", media === "audio" ? "text-green-600 bg-green-500/10" : "text-muted-foreground hover:text-green-600 hover:bg-green-500/10")}
+                  aria-label="Play audio in app"
+                >
                   <Volume2 className="w-5 h-5" />
-                </a>
+                </button>
               )}
             </div>
           )}
@@ -580,6 +589,124 @@ export default function SongLyricsView({ song, onClose }) {
           </div>
         </div>
       )}
+      {media && <SongInlineMedia song={song} media={media} onClose={() => setMedia(null)} />}
+    </div>
+  );
+}
+
+// ─── In-app song media ────────────────────────────────────────────────────────
+// Audio plays inside the app with a seekable player bar; YouTube videos embed
+// inline in a floating panel — nothing opens externally.
+function ytVideoId(url) {
+  const m = String(url || "").match(/(?:youtu\.be\/|v=|shorts\/|embed\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+
+function SongInlineMedia({ song, media, onClose }) {
+  const audioRef = useRef(null);
+  const seekingRef = useRef(false);
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [dur, setDur] = useState(0);
+  const videoId = media === "video" ? ytVideoId(song.video_url) : null;
+
+  // Create/attach the audio element whenever the audio mode turns on.
+  useEffect(() => {
+    if (media !== "audio" || !song.audio_url) return;
+    const au = new Audio(song.audio_url);
+    au.preload = "metadata";
+    audioRef.current = au;
+    const onTime = () => { if (!seekingRef.current) setTime(au.currentTime); };
+    const onMeta = () => setDur(au.duration || 0);
+    const onEnd = () => { setPlaying(false); setTime(0); };
+    const onPlay = () => setPlaying(true);
+    const onPause = () => setPlaying(false);
+    au.addEventListener("timeupdate", onTime);
+    au.addEventListener("loadedmetadata", onMeta);
+    au.addEventListener("durationchange", onMeta);
+    au.addEventListener("ended", onEnd);
+    au.addEventListener("play", onPlay);
+    au.addEventListener("pause", onPause);
+    au.play().catch(() => {});
+    return () => {
+      au.pause();
+      au.removeEventListener("timeupdate", onTime);
+      au.removeEventListener("loadedmetadata", onMeta);
+      au.removeEventListener("durationchange", onMeta);
+      au.removeEventListener("ended", onEnd);
+      au.removeEventListener("play", onPlay);
+      au.removeEventListener("pause", onPause);
+      if (audioRef.current === au) audioRef.current = null;
+    };
+  }, [media, song.audio_url]);
+
+  const fmt = (s) => {
+    s = Math.max(0, Math.floor(s || 0));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  };
+
+  if (!media) return null;
+
+  if (media === "video") {
+    return (
+      <div className="fixed left-3 right-3 bottom-3 z-[80] rounded-2xl overflow-hidden bg-black border border-border shadow-2xl">
+        <div className="flex items-center gap-2 px-3 py-2">
+          <b className="flex-1 text-[13px] font-body text-white truncate">{song.title || "Video"}</b>
+          <button onClick={onClose} className="text-white/80 hover:text-white px-2 py-1 text-[15px]" aria-label="Close video">✕</button>
+        </div>
+        {videoId ? (
+          <div className="relative w-full pt-[56.25%] bg-black">
+            <iframe
+              className="absolute inset-0 w-full h-full border-0"
+              src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&playsinline=1`}
+              allow="autoplay; encrypted-media; picture-in-picture"
+              allowFullScreen
+              title={song.title || "Song video"}
+            />
+          </div>
+        ) : (
+          <a href={song.video_url} target="_blank" rel="noopener noreferrer" className="block px-4 py-6 text-center text-[13px] text-muted-foreground">
+            Open video externally ↗
+          </a>
+        )}
+      </div>
+    );
+  }
+
+  // Audio bar — play/pause, times and a seek slider, like a mini music player.
+  return (
+    <div className="fixed left-3 right-3 bottom-3 z-[80] flex items-center gap-2.5 rounded-2xl bg-black/90 backdrop-blur px-3 py-2.5 border border-white/10 text-white">
+      <button onClick={onClose} aria-label="Close player" className="text-white/80 hover:text-white shrink-0">
+        <ArrowLeft className="w-5 h-5" />
+      </button>
+      <button
+        onClick={() => {
+          const au = audioRef.current;
+          if (!au) return;
+          if (au.paused) au.play().catch(() => {});
+          else au.pause();
+        }}
+        aria-label={playing ? "Pause" : "Play"}
+        className="shrink-0"
+      >
+        {playing ? (
+          <span className="flex gap-[3px]">
+            <span className="w-[5px] h-[18px] bg-white rounded-[1px] inline-block" />
+            <span className="w-[5px] h-[18px] bg-white rounded-[1px] inline-block" />
+          </span>
+        ) : (
+          <span className="inline-block w-0 h-0 border-y-[9px] border-y-transparent border-l-[15px] border-l-white" />
+        )}
+      </button>
+      <span className="text-[11.5px] font-body font-semibold tabular-nums text-white/85 w-9 text-center">{fmt(time)}</span>
+      <input
+        type="range" min={0} max={1000} value={dur ? Math.round((time / dur) * 1000) : 0}
+        onInput={(e) => { seekingRef.current = true; setTime((Number(e.target.value) / 1000) * (dur || 0)); }}
+        onChange={(e) => { if (audioRef.current && dur) audioRef.current.currentTime = (Number(e.target.value) / 1000) * dur; seekingRef.current = false; }}
+        className="flex-1 min-w-0 h-1.5 rounded-full bg-white/25 accent-white cursor-pointer"
+        aria-label="Seek"
+      />
+      <span className="text-[11.5px] font-body font-semibold tabular-nums text-white/85 w-9 text-center">{dur ? fmt(dur) : "--:--"}</span>
     </div>
   );
 }

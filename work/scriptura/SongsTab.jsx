@@ -97,7 +97,8 @@ export default function SongsTab({ language }) {
 
   // Songs of the book currently browsed
   const bookSongs = useMemo(() => {
-    const book = view === "other" ? "songs" : BOOKS.find((b) => b.id === activeCategory)?.id || "bhajan";
+    // Artist-wise browses the "Others" book grouped by artist, like the reference
+    const book = (view === "other" || view === "artist") ? "songs" : BOOKS.find((b) => b.id === activeCategory)?.id || "bhajan";
     const list = allSongs.filter((s) => s.book === book);
     if (book === "songs") {
       return [...list].sort((a, b) => (a.title || "").localeCompare(b.title || ""));
