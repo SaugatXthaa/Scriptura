@@ -262,18 +262,59 @@ async function loadNNRVFullData() {
   return nnrvLoadPromise;
 }
 
+// ─── NNRV per-book files (public/nnrv/<bookId>.json) ──────────────────────────
+// The same godlytalias source split into 66 files (~40-350KB each) so a
+// chapter fetch never downloads the whole 13.5MB Bible. Cached per book in
+// IndexedDB; loadNNRVFullData stays as the fallback.
+const nnrvBookCache = new Map();
+const nnrvBookPromises = new Map();
+
+async function loadNNRVBook(bookId) {
+  if (nnrvBookCache.has(bookId)) return nnrvBookCache.get(bookId);
+  const idbKey = `NNRV_BOOK_${bookId}`;
+  const cached = await idbGet(IDB_TEXT, idbKey);
+  if (cached && cached.Chapter) {
+    nnrvBookCache.set(bookId, cached);
+    return cached;
+  }
+  if (!nnrvBookPromises.has(bookId)) {
+    nnrvBookPromises.set(
+      bookId,
+      (async () => {
+        try {
+          const base = (import.meta.env && import.meta.env.BASE_URL) || "/";
+          const res = await fetch(`${base.replace(/\/$/, "")}/nnrv/${encodeURIComponent(bookId)}.json`);
+          if (!res.ok) throw new Error(`NNRV book fetch failed: ${res.status}`);
+          const data = await res.json();
+          if (data?.Chapter) {
+            nnrvBookCache.set(bookId, data);
+            idbSet(IDB_TEXT, idbKey, data); // cache for offline use
+          }
+          return data;
+        } catch {
+          return null; // caller falls back to the full-data loader
+        } finally {
+          nnrvBookPromises.delete(bookId);
+        }
+      })()
+    );
+  }
+  return nnrvBookPromises.get(bookId);
+}
+
 async function fetchNNRV(bookId, chapter) {
   try {
-    const data = await loadNNRVFullData();
-    if (!data?.Book) return [];
-
     const bookIndex = ALL_BOOKS.findIndex((b) => b.id === bookId);
     if (bookIndex < 0) return [];
 
-    const book = data.Book[bookIndex];
-    if (!book?.Chapter) return [];
-
-    const chapterData = book.Chapter[chapter - 1];
+    // Per-book file first; fall back to the legacy full-Bible loader.
+    let chapterData = (await loadNNRVBook(bookId))?.Chapter?.[chapter - 1];
+    if (!chapterData?.Verse) {
+      const data = await loadNNRVFullData();
+      if (!data?.Book) return [];
+      const book = data.Book[bookIndex];
+      chapterData = book?.Chapter?.[chapter - 1];
+    }
     if (!chapterData?.Verse) return [];
 
     return (chapterData.Verse || [])

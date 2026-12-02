@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 
 import { Search, Music, MoreVertical, User, ArrowLeft, Mic2, ChevronRight, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -54,6 +54,11 @@ function toSong(entry) {
 
 const FALLBACK_KEYS = ["C", "D", "E", "F", "G", "A", "B"];
 
+// Progressive list rendering: 120 rows paint first, the rest stream in as the
+// user scrolls (invisible IntersectionObserver sentinel) — keeps the
+// 1,987-song library and 848-song books painting instantly.
+const PAGE_SIZE = 120;
+
 function getScale(song) {
   if (song.main_chords) return song.main_chords;
   const chords = song.chords_used || [];
@@ -71,6 +76,13 @@ export default function SongsTab({ language }) {
   const [search, setSearch] = useState("");
   const [selectedSong, setSelectedSong] = useState(null);
   const [selectedArtist, setSelectedArtist] = useState(null);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const moreSentinelRef = useRef(null);
+
+  // Re-paginate whenever the visible list changes
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [view, selectedArtist, activeCategory, search]);
 
   const loadLibrary = () => {
     setLoading(true);
@@ -153,9 +165,27 @@ export default function SongsTab({ language }) {
     ? []
     : filtered;
 
+  // Stream more rows in as the invisible sentinel scrolls toward the viewport
+  useEffect(() => {
+    const node = moreSentinelRef.current;
+    if (!node || visibleCount >= displaySongs.length) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleCount((c) => Math.min(c + PAGE_SIZE, displaySongs.length));
+        }
+      },
+      { rootMargin: "900px" }
+    );
+    io.observe(node);
+    return () => io.disconnect();
+  });
+
   if (selectedSong) {
     return <SongLyricsView song={selectedSong} onClose={() => setSelectedSong(null)} />;
   }
+
+  const shownSongs = displaySongs.slice(0, visibleCount);
 
   const titleText =
     view === "artist" ? (isNe ? "कलाकार अनुसार" : "Artist-wise")
@@ -309,7 +339,7 @@ export default function SongsTab({ language }) {
                 <EmptyState icon={Music} text={isNe ? "कुनै गीत भेटिएन" : "No songs found"} />
               ) : (
                 <div>
-                  {displaySongs.map((song) => (
+                  {shownSongs.map((song) => (
                     <button
                       key={song.id}
                       onClick={() => setSelectedSong(song)}
@@ -339,6 +369,9 @@ export default function SongsTab({ language }) {
                       <ChevronRight className="w-4 h-4 text-muted-foreground/30 group-hover:text-muted-foreground/60 transition-colors shrink-0" />
                     </button>
                   ))}
+                  {displaySongs.length > shownSongs.length && (
+                    <div ref={moreSentinelRef} style={{ height: 2 }} aria-hidden="true" />
+                  )}
                 </div>
               )
             )}

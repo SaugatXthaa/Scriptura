@@ -405,15 +405,13 @@ const BOOKS_META = [
   { id:"kids",   label:"Baal Chorus" },
   { id:"songs",  label:"Others" }
 ];
-const SONG_DB = { index: [], byBook: {}, promise: null, count: 0, failed: false };
+const SONG_DB = { index: [], byBook: {}, bookPromise: {}, promise: null, count: 0, failed: false };
 function loadSongLibrary(){
   if(SONG_DB.promise) return SONG_DB.promise;
-  SONG_DB.promise = Promise.all([
-    fetchJSON("songs/index.json"),
-    ...BOOKS_META.map(b=> fetchJSON("songs/lyrics-"+b.id+".json").then(rows=>[b.id,rows]).catch(()=>[b.id,{}]))
-  ]).then(([index, ...bookRows])=>{
+  /* Slim index only (~460KB) — the list paints immediately. Lyric rows
+     (~75KB-2MB per book) load on demand when a song is opened. */
+  SONG_DB.promise = fetchJSON("songs/index.json").then(index=>{
     SONG_DB.index = Array.isArray(index) ? index : [];
-    bookRows.forEach(([b,rows])=> SONG_DB.byBook[b]=rows||{});
     SONG_DB.count = SONG_DB.index.length;
     return SONG_DB;
   }).catch(err=>{
@@ -422,6 +420,19 @@ function loadSongLibrary(){
     throw err;
   });
   return SONG_DB.promise;
+}
+function loadBookRows(bookId){
+  if(SONG_DB.byBook[bookId]) return Promise.resolve(SONG_DB.byBook[bookId]);
+  if(!SONG_DB.bookPromise[bookId]){
+    SONG_DB.bookPromise[bookId] = fetchJSON("songs/lyrics-"+bookId+".json").then(rows=>{
+      SONG_DB.byBook[bookId] = rows || {};
+      return SONG_DB.byBook[bookId];
+    }).catch(err=>{
+      delete SONG_DB.bookPromise[bookId];   // allow retry on next open
+      throw err;
+    });
+  }
+  return SONG_DB.bookPromise[bookId];
 }
 function songRowsFor(entry){ const br = SONG_DB.byBook[entry.b]; return (br && br[entry.id]) || null; }
 function songScale(e){ return e.k || (e.c && e.c[0]) || ""; }
@@ -845,8 +856,30 @@ function songHomeRow(e){
   return row;
 }
 
-function appendSongRows(wrap, list){
-  list.forEach(e=> wrap.appendChild(songHomeRow(e)));
+function appendSongRows(wrap, list, batch){
+  /* Paint the first chunk instantly, stream the rest in as the user scrolls
+     (invisible sentinel + IntersectionObserver) — same UI, no jank. */
+  const CHUNK = batch || 120;
+  let i = 0;
+  const sentinel = el("div");
+  sentinel.style.height = "2px";
+  function more(){
+    const frag = document.createDocumentFragment();
+    const end = Math.min(i + CHUNK, list.length);
+    for(; i < end; i++) frag.appendChild(songHomeRow(list[i]));
+    if(sentinel.isConnected) wrap.insertBefore(frag, sentinel);
+    else wrap.appendChild(frag);
+    if(i >= list.length){ sentinel.remove(); return false; }
+    return true;
+  }
+  if(!more()) return;
+  wrap.appendChild(sentinel);
+  try{
+    const io = new IntersectionObserver(entries=>{
+      if(entries.some(x=>x.isIntersecting) && !more()) io.disconnect();
+    }, { rootMargin: "900px" });  /* viewport root: correct even inside .wrap scroller */
+    io.observe(sentinel);
+  }catch(e){ while(more()); }
 }
 
 function songBookList(book){
@@ -1043,15 +1076,15 @@ function buildPositionedChordLine(container, text, chords, opts){
   if(pos < text.length) lineEl.appendChild(document.createTextNode(text.slice(pos)));
   container.appendChild(lineEl);
 }
-function renderLyricsScreen(){
+async function renderLyricsScreen(){
   stopScroll();
   const e = lyricState.song;
-  const rows = songRowsFor(e) || {};
+  let rows = songRowsFor(e);
   view.innerHTML = "";
   scrollWrap().scrollTop = 0;
 
   const head = el("div","lyrhead");
-  head.innerHTML = `
+  const headHTML = (rs)=>`
     <div class="lh-top">
       <button class="iconb" id="lyrback">${ICONS.back}</button>
       <div class="songtitle">${songTitle(e)}</div>
@@ -1059,12 +1092,13 @@ function renderLyricsScreen(){
     </div>
     <div class="lh-mid">
       <div class="keybox"><b>${transposeChord(songScale(e), lyricState.transpose)||"—"}</b><span>Scale</span></div>
-      ${(rows.ne && rows.ro) ? `<div class="langt">
+      ${(rs.ne && rs.ro) ? `<div class="langt">
         <button data-l="ne" class="${lyricState.lang!=="en"?"on":""}">नेपाली</button>
         <button data-l="en" class="${lyricState.lang==="en"?"on":""}">English</button>
-      </div>` : `<div class="langt"><button class="on">${rows.ne?"नेपाली":"English"}</button></div>`}
+      </div>` : `<div class="langt"><button class="on">${rs.ne?"नेपाली":"English"}</button></div>`}
       <div class="keybox"><b>${e.bt||""}</b><span>Beat</span></div>
     </div>`;
+  head.innerHTML = headHTML(rows || {});
   view.appendChild(head);
 
   const tb = el("div","toolbar");
@@ -1094,6 +1128,24 @@ function renderLyricsScreen(){
   body.style.setProperty("--lfs", lyricState.fontSize+"px");
   view.appendChild(body);
 
+  /* Lyric rows load per book on demand — the song list stays index-only. */
+  if(!rows){
+    body.innerHTML = `<div class="err">${L("Loading lyrics…","गीतको शब्द लोड हुँदै…")}</div>`;
+  }
+  try{
+    await loadBookRows(e.b);
+    rows = songRowsFor(e) || {};
+  }catch(err){
+    rows = rows || {};
+    if(!Object.keys(rows).length) body.innerHTML = `<div class="err">${L("Could not load the lyrics — check connection.","शब्द लोड गर्न सकिएन — इन्टरनेट जाँच गर्नुहोस्।")}</div>`;
+  }
+  if(!rows.ne && !rows.ro){
+    if(!body.querySelector(".cline")) body.innerHTML = `<div class="err">${L("No lyrics available for this song.","यो गीतको शब्द छैन।")}</div>`;
+  } else {
+    /* Refresh the header now that the book rows are known (language pills). */
+    head.innerHTML = headHTML(rows);
+  }
+
   function updateLyrics(){
     const isEn = lyricState.lang==="en";
     document.getElementById("tval").textContent = lyricState.transpose>0 ? "+"+lyricState.transpose : String(lyricState.transpose);
@@ -1104,11 +1156,14 @@ function renderLyricsScreen(){
     const rs = (isEn ? (rows.ro||rows.ne) : (rows.ne||rows.ro)) || [];
     rs.forEach(r=> buildPositionedChordLine(body, r[0], r[1]||[], {transpose:lyricState.transpose, showChords:lyricState.showChords}));
   }
-  updateLyrics();
-  document.getElementById("lyrback").onclick = ()=>{ stopScroll(); renderSongs(); };
-  head.querySelectorAll(".langt button[data-l]").forEach(b=>{
-    b.onclick = ()=>{ lyricState.lang = b.dataset.l; renderLyricsScreen(); };
-  });
+  function bindHead(){
+    document.getElementById("lyrback").onclick = ()=>{ stopScroll(); renderSongs(); };
+    head.querySelectorAll(".langt button[data-l]").forEach(b=>{
+      b.onclick = ()=>{ lyricState.lang = b.dataset.l; renderLyricsScreen(); };
+    });
+  }
+  bindHead();
+  if(rows.ne || rows.ro) updateLyrics();
 }
 /* ══════════ TUNER (GuitarTuna style) ══════════ */
 const T = {inst:"guitar6", tuning:{id:"g6std", name:"Standard", notes:["E2","A2","D3","G3","B3","E4"]},
@@ -2508,11 +2563,35 @@ async function loadNNRVFullData(){
   })();
   return nnrvLoadPromise;
 }
+/* NNRV ships as 66 per-book files (nnrv/<bookId>.json, ~40-350KB, see
+   scripts/split_nnrv.py), cached per book in IndexedDB. The 13.5MB full-Bible
+   JSON stays available as a fallback (loadNNRVFullData). */
+const nnrvBookCache = {}, nnrvBookPromise = {};
+async function loadNNRVBook(bookId){
+  if(nnrvBookCache[bookId]) return nnrvBookCache[bookId];
+  const key = "NNRV_BOOK_" + bookId;
+  const cached = await idbGet("chapters", key);
+  if(cached && cached.Chapter){ nnrvBookCache[bookId] = cached; return cached; }
+  if(!nnrvBookPromise[bookId]){
+    nnrvBookPromise[bookId] = (async()=>{
+      try{
+        const data = await fetchJSON("nnrv/"+encodeURIComponent(bookId)+".json", 2);
+        if(data?.Chapter){ nnrvBookCache[bookId] = data; idbSet("chapters", key, data); }
+        return data;
+      } finally { delete nnrvBookPromise[bookId]; }
+    })();
+  }
+  return nnrvBookPromise[bookId];
+}
 async function fetchNNRV(bookId, chapter){
   try{
-    const data=await loadNNRVFullData(); if(!data?.Book) return [];
     const idx=ALL_BOOKS.findIndex(b=>b.id===bookId); if(idx<0) return [];
-    const cd=data.Book[idx]?.Chapter?.[chapter-1]; if(!cd?.Verse) return [];
+    let cd = (await loadNNRVBook(bookId))?.Chapter?.[chapter-1];
+    if(!cd?.Verse){ // fallback: legacy full-Bible data (IndexedDB or remote)
+      const data=await loadNNRVFullData(); if(!data?.Book) return [];
+      cd=data.Book[idx]?.Chapter?.[chapter-1];
+    }
+    if(!cd?.Verse) return [];
     return cd.Verse.map((v,i)=>({verse:i+1, text:(v.Verse||"").trim()})).filter(v=>v.text.length>0);
   }catch{ return []; }
 }
@@ -3067,6 +3146,9 @@ applySettings();
 lyricState.fontSize = S.lyrFont;
 themeIcon();
 renderDaily();
+/* Warm the slim songbook index in the background so the Songs tab opens
+   instantly (lyric rows still load per book on demand). */
+setTimeout(()=>{ loadSongLibrary().catch(()=>{}); }, 1500);
 </script>
 </body>
 </html>
