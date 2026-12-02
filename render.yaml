@@ -1,41 +1,43 @@
-# Render Blueprint — Scriptura (Vite + React static build)
+# Render Blueprint for the Scriptura monorepo.
 #
-# Deploy via Blueprint: Render Dashboard -> New + -> Blueprint ->
-# select the SaugatXthaa/Scriptura repo -> Apply. Everything below is applied
-# automatically (Static Site, correct root directory, build and SPA routes).
+# Easiest deploy: Render dashboard -> New + -> Blueprint -> pick this repo.
+# Render reads this file (it must sit at the repo root) and creates BOTH
+# static sites. Manual setup works too - see the settings mirrored below.
 #
-# Manual alternative (same result): New + -> Static Site ->
-#   Root Directory:     work/scriptura
-#   Build Command:      npm ci --no-audit --no-fund && npm run build
-#   Publish Directory:  dist
-#   + add a Rewrite rule: source "/*" -> destination "/index.html"
-#   + add environment variable NODE_VERSION = 24.22.3
+# 1) scriptura-app  = the full PWA (Bible, Songs, Tuner, Chords, Metronome,
+#    Community). Built with Vite.
+# 2) scriptura-web  = the standalone static web version (no build step).
 #
-# NOTE: this is a STATIC site. Do NOT use "npm start" — there is no Node
-# server here; `vite build` emits ./dist and Render's CDN serves it.
+# NOTE: the repo root has no package.json on purpose - the apps live in
+# subdirectories. That is why "npm install" / "npm start" fail at the root;
+# every service below sets the correct Root Directory instead.
 
 services:
   - type: web
-    name: scriptura
+    name: scriptura-app
     runtime: static
     rootDir: work/scriptura
-    buildCommand: npm ci --no-audit --no-fund && npm run build
+    buildCommand: npm install && npm run build
     staticPublishPath: dist
-    envVars:
-      - key: NODE_VERSION
-        value: 24.22.3
     routes:
-      # SPA fallback: client-side routes (e.g. /settings) serve index.html.
-      # Per Render docs, rewrite rules are NOT applied when a real file
-      # exists at the path, so /assets/*, /icons/*, manifest.webmanifest
-      # and sw.js are always served directly.
       - type: rewrite
         source: /*
         destination: /index.html
     headers:
-      - path: /assets/*
-        name: Cache-Control
-        value: public, max-age=31536000, immutable
-      - path: /sw.js
-        name: Cache-Control
-        value: no-cache
+      - path: /*
+        name: X-Frame-Options
+        value: SAMEORIGIN
+
+  - type: web
+    name: scriptura-web
+    runtime: static
+    rootDir: download/scriptura-web
+    staticPublishPath: .
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: SAMEORIGIN
