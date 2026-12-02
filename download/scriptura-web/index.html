@@ -81,6 +81,12 @@ input,select{font-family:inherit}
   font-family:"Noto Sans Devanagari",Inter,sans-serif;
   font-size:var(--lfs); line-height:2.02}
 .cline.plain{line-height:1.75}
+.cline{white-space:pre-wrap}
+/* flutter_chord segment model: chord label stacked above its own text piece */
+.cseg{display:inline-block}
+.cseg .chd{display:block;height:1.4em;line-height:1.4;font-family:Inter,sans-serif;
+  font-weight:700;font-size:var(--cfs);color:var(--grn2);white-space:nowrap}
+.cseg.tail{min-width:.65em}
 .lyrbody.en .cline{font-family:"Crimson Pro",Georgia,serif;font-weight:500}
 .ach{position:relative}
 .ach .c{position:absolute; bottom:calc(100% - .18em); left:-.12em; display:flex; gap:.45em;
@@ -383,209 +389,43 @@ select.ssel{background:var(--panel2);color:var(--ink);border:1px solid var(--lin
 <script>
 "use strict";
 /* ══════════ SONGS — lyrics with inline [chord] markers ══════════ */
-const SONGS = [
- {
-  id:"s1", number:3, title:"Ishwor Maharajalai", book:"Bhajan", scale:"G", beat:"3/4",
-  ne:`१: देई[G]श्वर महाराजलाईगर प्र णाम, [D] [G] [Am] [D7] [G]
-अै मान उनकागुण,[G]सामर्थ रप्रेम, [A7] [D]
-जो[Em]हाम्रा छन्दाल ररक्षक सधैं, [C] [G] [D]
-जो[C]बसछन् प्रतापमा पहिरनस्तुतकालाई। [D] [C] [D7] [G]
-
-२: प्र[G]ताप अनितेज तगरप्रकाश, [D] [G] [Am] [D7] [G]
-हो बस्त्रउज्यालो,डेरा आकाश, [D] [G] [A7] [D]
-
-कोरस :
-ईश्वरको[C]प्रेम कति प्रशस्त, छ बहुमूल्य [F]अपार [G7] [C]`,
-  en:`1: i[G]shwor mahaaraajalaaigarapranaam, [D] [G] [Am] [D7] [G]
-añ maan unkaagun,[G]saamartha raprem, [A7] [D]
-jo[Em]haamraa chandhaal rarakchyek sadhaiñ, [C] [G] [D]
-jo[C]baschan prataapmaa pahiranastutakaalai. [D] [C] [D7] [G]
-
-2: pra[G]taap anitej tagaraprakaash, [D] [G] [Am] [D7] [G]
-ho bastraujyaalo,deraa aakaash, [D] [G] [A7] [D]
-
-chorus:
-ishworko[C]prem kati prashasta, cha bahumulya [F]apaar [G7] [C]`
- },
- {
-  id:"s2", number:15, title:"Ishworko Prem Cha", book:"Bhajan", scale:"C", beat:"3/4",
-  ne:`९: [C]ईश्वरको प्रेम छकतिमहान्, [F]वर्णन [C]गरी नसकिने, [G7] [C]
-तारागणदेखि[F]अड्डाउघ्य्, [C]पातालसम्म फैलिएको, [G7] [C]
-विशामर[F]हित आत्माकोलागि, [C]ईश्वरलेपुत्र दिए, [G7] [C]
-पापको का[F]लो दागलाई मेटाई, [C]हिउँजस्तोसेतो पार। [G7] [C]
-
-२: अफ्सोसी दिन जब बिनेछन्, सांसारिक राज्य नाश हुनेछ,
-प्रथेना नगर्ने, हरेक जन मृत्यु भनी बोलाउनेछ,
-ईश्वरको प्रेम रहने अड्डैं, कति छ दुद्र र महान्,
-अनुग्रह आदम वंशलाई, भनी गाउनेछन् दुतगण।
-
-३: समुद्र मसीले भरेको, आकाश पन्भएको भए,
-हर रुखको डाँठ कलम बनेको, र हरेक मानिस लेखक भए,
-लेखन ईश्वरको महान् प्रेम, समुद्र सुकिजान्थ्यो,
-न त अटाउँथ्यो आकाशमा, वर्णन त्यो दिव्य प्रेमको।
-
-कोरस :
-ईश्वरको[C]प्रेम कति प्रशस्त, छ बहुमूल्य [F]अपार [G7] [C]`,
-  en:`1: [C]ishworko prem chakatimahaan, [F]barnan [C]gari nasakine, [G7] [C]
-taaraagnadekhi[F]ajhaucca, [C]paataalsamma failiyeko, [G7] [C]
-bishraamra[F]hit aatmaakolaagi, [C]ishworleputra diye, [G7] [C]
-paapko kaa[F]lo daaglaai metaai, [C]hiunjastoseto paare. [G7] [C]
-
-2: afsosi din jab binenechhan, saamsaarik raajya naash hunechha,
-prathena nagarne, harek jan mrityu bhani bolaaunechha,
-ishworko prem rahne addaain, kati chha dudra ra mahaan,
-anugraha aadam banshlaai, bhani gaaunenechhan dutagan.
-
-3: samudra masile bhareko, aakaash panbhareko bhaye,
-har rukhko daanth kalam baneko, ra harek maanis lekhak bhaye,
-lekhan ishworko mahaan prem, samudra sukijaanthyo,
-na ta ataauthyo aakaashmaa, varnan tyo divya premko.
-
-chorus:
-ishworko[C]prem kati prashasta, cha bahumulya [F]apaar [G7] [C]`
- },
- {
-  id:"s3", number:21, title:"Aaja Feri Bhettayo", book:"Bhajan", scale:"C", beat:"4/4",
-  ne:null,
-  en:`     [C] [Am]                      [F]
-([C]Aaja  feri bheTTaayo )×2 tapaaiñ-ko
-              [C]
-anugraha-le
-[C] [Am]             [F]                    [C]
-([C]Ani  feri meTaayo )×2 mero adharma-laai
-[C]     [Am]                                [F]
-([C]GhamaNDa garne Thaauñ nai chaina )×2
-                  [C]
-tapaaiñ-ko krus aghi
-[C]                                       [Am]
-([C]Lathaa-lingagai hun-cha jivan tapaaiñ-ko
-anugraha binaa,
-[G]                    [Am]
-Astitwa kahaañ rahan-cha tapaaiñ-le
-         [F]
-na-thaame-samma)×2
-
-[C]   [Am]                   [F]   [C] [Am]
-Mero baare sadhaiñ bhari  asal kuraa socnu
-     [F]                    [C]
-hune, mero aafno tapaaiñ
-[C]    [Am]                   [F]             [F]
-Harek pala merai laagi pitaa aghi ubhi-dine,
-              [C]
-tapaaiñ mero Yeshu
-[C]   [Am]                  [F]      [C]  [Am]
-TuT-cha jaba mero riday  tapaaiñ mero najik
-      [F]
-basi ma-sangai runu-huncha
-[C]                             [Am]
-([C]Yesai-le najik-maa aauñ-chu tapaaiñ-ko
-parvati-lai cumpna)`
- },
- {
-  id:"s4", number:34, title:"Achammako Anugrahale", book:"Bhajan", scale:"C", beat:"4/4",
-  ne:`    [C]           [F]        [C]
-१: अचम्मको अनुग्रहले
-     [Am]   [D]            [G]
-बाँच्यो तुच्छ प्राण मेरो
-[C]                [F]               [C]
-हराएको थिएँ अब पाएको छु
-    [Am]   [G]     [C]
-अन्धो देख्ने भएँ।
-
-    [C]             [F]      [C]
-२: अनुग्रहले ईश्वरको भय
-   [Am]    [D]      [G]
-अनुग्रहले शान्ति
-[C]                [F]                  [C]
-कस्तो अमूल्य स्वाद अनुग्रहको
-   [Am]    [G]       [C]
-जब विश्वास गरेँ।
-
-    [C]                 [F]   [C]
-३: अनेकौँ जोखिम परीक्षा
-    [Am]   [D]     [G]
-भएर आइपुगेँ,
-[C]                      [F]                [C]
-यहाँसम्म ल्याउने त्यो अनुग्रहले
-    [Am]      [G]       [C]
-पुग्नेछ स्वर्ग मै।
-
-    [C]                [F]       [C]
-४: प्रभुको वाचा भलाईको
-    [Am]     [D]    [G]
-यो मेरो भरोसा
-[C]                 [F]            [C]
-उहाँ नै मेरो सूर्य र ढाल`,
-  en:`     [C]              [F]        [C]
-1:  Acamma-ko anugraha-le
-       [Am]     [D]                  [G]
-Baañcyo tuc-cha praaN mero
-[C]                      [F]                 [C]
-Haraaye-ko thiyañ aba paaiye-ko chu
-    [Am]        [G]           [C]
-Andho dekhne bhayeñ.
-
-     [C]              [F]         [C]
-2:  Anugraha-le ishwor-ko bhaya
-    [Am]         [D]       [G]
-Anugraha-le shaanti
-[C]                   [F]                   [C]
-Kasto amulya swaada anugraha-ko
-    [Am]      [G]           [C]
-Jaba bishwaas gareñ.
-
-     [C]                  [F]    [C]
-3:  Anekauñ jokhim parikchyaa
-     [Am]     [D]       [G]
-Bhayera aaipugeñ,
-[C]                        [F]                 [C]
-Yahaañ-samma lyaaune tyo anugraha-le
-     [Am]         [G]         [C]
-Pugne-chu sworga mai.
-
-     [C]               [F]         [C]
-4:  Prabhu-ko baacaa bhalaai-ko
-     [Am]       [D]     [G]
-Yo mero bharosaa
-[C]                  [F]             [C]
-Uhaañ nai mero surya ra Dhaal`
- },
- {
-  id:"s5", number:47, title:"Aaja Feri Ma", book:"Bhajan", scale:"F", beat:"4/4",
-  ne:`  [F]          [A#]                [C]         [F]
-( आज फेरी म, परमेश्वरलाई भेटुन आएको छु
-[F]           [A#]                  [C]        [F]
-आनन्दित छु म, परमेश्वरलाई जान्न पाएको छु ) २
-      [Cm]                    [A#]
-र उहाँले उहाँले पठाउनु भएको
-[C]
-ख्रीष्टलाई चिन्न पाएको छु
-[F]         [A#]
-आज फेरी म.......
-
-          [F]                          [A#]
-अनन्त जीवन भनेको के हो भन्नी सोध्नु भने कसैले
-          [C]
-येशूलाई चिन्नु ने, पितालाई चिन्नु ने
-[A#]             [F]
-अनन्त जीवन हो पापको धमा हुनछ (कसरी)२
-       [A#]
-भन्नी खोज्छुन भने कसैले
-          [C]
-येशूको रगत जो क्रुशमा बगेको
-[A#]                 [F]                       [C]
-पापलाई घुनलाई हो विश्वास गरी खुब येशु माथि
-        [A#]         [C7]         [C]
-पाउँ अनन्त जीवन पाप धमा र मुक्ति
-[F]
-आज फेरि......
-
-( आज फेरी म, खुब येशूलाई भेटुन आएँको छु
-आनन्दित छु म, खुब प्रभूलाई जान पाएँको छु )×२
-र उहाँले उहाँले पठाउनु भएको`,
-  en:null
- }
+/* ══════════ SONGS — full songbook (1,987 songs) ══════════
+   The whole library ships as static JSON beside this page:
+     songs/index.json           slim index of every song
+                                {id,t,n,b,a[],k,c[],bt,v?,au?,ne?,ro?}
+     songs/lyrics-<book>.json   render-ready rows per book:
+                                { [id]: { ne: [[text, [[utf16Offset, chord],...]], ...],
+                                          ro: [...] } }
+   A chord sits above the character at its offset — the flutter_chord
+   positioning model. Relative paths keep any mount point working (local
+   server, Render, preview). */
+const BOOKS_META = [
+  { id:"bhajan", label:"Bhajan" },
+  { id:"chorus", label:"Chorus" },
+  { id:"kids",   label:"Baal Chorus" },
+  { id:"songs",  label:"Others" }
 ];
+const SONG_DB = { index: [], byBook: {}, promise: null, count: 0, failed: false };
+function loadSongLibrary(){
+  if(SONG_DB.promise) return SONG_DB.promise;
+  SONG_DB.promise = Promise.all([
+    fetchJSON("songs/index.json"),
+    ...BOOKS_META.map(b=> fetchJSON("songs/lyrics-"+b.id+".json").then(rows=>[b.id,rows]).catch(()=>[b.id,{}]))
+  ]).then(([index, ...bookRows])=>{
+    SONG_DB.index = Array.isArray(index) ? index : [];
+    bookRows.forEach(([b,rows])=> SONG_DB.byBook[b]=rows||{});
+    SONG_DB.count = SONG_DB.index.length;
+    return SONG_DB;
+  }).catch(err=>{
+    SONG_DB.failed = true;
+    SONG_DB.promise = null;   // allow retry on the next tab visit
+    throw err;
+  });
+  return SONG_DB.promise;
+}
+function songRowsFor(entry){ const br = SONG_DB.byBook[entry.b]; return (br && br[entry.id]) || null; }
+function songScale(e){ return e.k || (e.c && e.c[0]) || ""; }
+function songTitle(e){ return e.t || (e.n ? "Song "+e.n : "Untitled"); }
 /* ══════════ CHORD DATA + ENGINES ══════════ */
 const NOTE_NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
 const ALL_ROOTS = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
@@ -991,182 +831,222 @@ function stopScroll(){
   if(lyricState.timer){ clearInterval(lyricState.timer); lyricState.timer=null; }
   lyricState.scrollOn = false;
 }
+const songsUI = { tab:"books", book:"bhajan", artist:null, q:"" };
+
+function songHomeRow(e){
+  const langs = [e.ne && "Nepali", e.ro && "English"].filter(Boolean).join(" + ") || "Lyrics";
+  const row = el("button","songrow");
+  row.innerHTML = `<div class="badge">${e.n||"♪"}</div>
+    <div style="flex:1;min-width:0">
+      <div class="ti">${songTitle(e)}</div>
+      <div class="meta">${(e.a&&e.a.length? e.a.join(", ") : e.b)}${e.bt? " · "+e.bt : ""} · ${langs}</div>
+    </div><div style="color:var(--grn2);font-weight:800;flex:0 0 auto">${songScale(e)||"—"}</div><div style="color:#5f6862">›</div>`;
+  row.onclick = ()=>{ lyricState.song = e; lyricState.lang = e.ne ? "ne" : "en"; lyricState.transpose = 0; renderLyricsScreen(); };
+  return row;
+}
+
+function appendSongRows(wrap, list){
+  list.forEach(e=> wrap.appendChild(songHomeRow(e)));
+}
+
+function songBookList(book){
+  const list = SONG_DB.index.filter(e=> e.b===book);
+  if(book==="songs") list.sort((x,y)=> (x.t||"").localeCompare(y.t||""));
+  else list.sort((x,y)=> (x.n||0)-(y.n||0));
+  return list;
+}
+
 function renderSongs(){
   stopScroll();
   view.innerHTML = "";
-  view.appendChild(el("div","sechead","Bhajan book — sample songs (incl. reference app songs)"));
-  SONGS.forEach(sg=>{
-    const row = el("button","songrow");
-    row.innerHTML = `<div class="badge">${sg.number}</div>
-      <div style="flex:1;min-width:0">
-        <div class="ti">${sg.title}</div>
-        <div class="meta">${sg.book} · Scale ${sg.scale} · ${sg.beat} · ${sg.ne&&sg.en?"Nepali + English":sg.ne?"Nepali":"English"}</div>
-      </div><div style="color:#5f6862">›</div>`;
-    row.onclick = ()=>{ lyricState.song = sg; lyricState.lang = sg.ne ? "ne" : "en"; renderLyricsScreen(); };
-    view.appendChild(row);
+  scrollWrap().scrollTop = 0;
+  view.appendChild(el("div","sechead","Songbook — Nepali Christian Lyrics & Chords"));
+
+  const inp = el("input");
+  inp.type = "text"; inp.id = "songq"; inp.value = songsUI.q;
+  inp.placeholder = "Search songs, numbers, artists, chords…";
+  inp.style.cssText = "width:100%;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:11px 14px;color:var(--ink);font-size:14px;outline:none;margin-bottom:10px;font-family:inherit";
+  view.appendChild(inp);
+
+  // Book pills + Artist-wise entry
+  const pills = el("div","chiprow");
+  BOOKS_META.forEach(b=>{
+    const p = el("button","chip"+(songsUI.tab==="books"&&songsUI.book===b.id&&!songsUI.artist?" on":""));
+    p.textContent = b.label;
+    p.onclick = ()=>{ songsUI.tab="books"; songsUI.book=b.id; songsUI.artist=null; renderSongs(); };
+    pills.appendChild(p);
   });
-  view.appendChild(el("p","note","Chords render above every word — pure CSS flow layout, so they can never overlap the lyrics, in Devanagari or romanized."));
+  const ap = el("button","chip"+(songsUI.tab==="artists"?" on":""));
+  ap.textContent = "Artist-wise";
+  ap.onclick = ()=>{ songsUI.tab="artists"; songsUI.artist=null; renderSongs(); };
+  pills.appendChild(ap);
+  view.appendChild(pills);
+
+  const listWrap = el("div");
+  view.appendChild(listWrap);
+
+  let debounce = null;
+  inp.oninput = ()=>{
+    songsUI.q = inp.value;
+    clearTimeout(debounce);
+    debounce = setTimeout(()=> renderSongList(listWrap), 130);
+  };
+
+  listWrap.innerHTML = `<div class="note">Loading songbook…</div>`;
+  loadSongLibrary()
+    .then(()=>{ if(curTab==="songs") renderSongList(listWrap); })
+    .catch(()=>{ listWrap.innerHTML = `<div class="note">Could not load the songbook (songs/*.json). Serve this page over HTTP and reload.</div>`; });
 }
 
-/* ── Anchored grid chord-line renderer ─────────────────────────────────────
-   Chords spread above their words like a classic chord sheet: whitespace runs
-   in the source become fixed-width spacer columns (nbsp), each chord group
-   starts its own column, and the lyric text piece follows in the same column.
-   One chord row per line — no stray wrapped chords, no measuring. */
-function splitChordNodes(text){
-  const nodes=[]; let buf="", i=0;
-  while(i < text.length){
-    if(text[i]==="["){
-      const end = text.indexOf("]", i);
-      if(end !== -1){
-        if(buf){ nodes.push({t:"t", v:buf}); buf=""; }
-        nodes.push({t:"c", v:text.substring(i+1, end)});
-        i = end+1; continue;
-      }
-    }
-    buf += text[i]; i++;
-  }
-  if(buf) nodes.push({t:"t", v:buf});
-  return nodes;
-}
-function buildChordLine(container, line, opts){
-  if(!line || !line.trim()){ container.appendChild(el("div","cline brk")); return; }
-  const nodes = splitChordNodes(line);
-  const pre = opts.preChords || [];
-  const hasChords = nodes.some(n=>n.t==="c" && n.v) || pre.length > 0;
-  const show = opts.showChords && hasChords;
-  const lineEl = el("div","cline"+(show?"":" plain"));
-  if(!show){ lineEl.textContent = line; container.appendChild(lineEl); return; }
-  /* strip inline markers to plain text, keeping each chord's char offset */
-  let stripped = "";
-  const marks = [];
-  nodes.forEach(n=>{
-    if(n.t==="c"){ if(n.v) marks.push({off:stripped.length, ch:n.v}); }
-    else stripped += n.v;
-  });
-  /* chord-only lines above this line merge in at their column offsets */
-  pre.forEach(pc=> marks.push({off:pc.off, ch:pc.ch}));
-  marks.sort((a,b)=>a.off-b.off);
-  /* snap every chord to the word at/after its offset (word-level mapping,
-     exactly how the reference app anchors chords above words) */
-  const words = [];
-  const re = /\S+/g; let m;
-  while((m = re.exec(stripped)) !== null)
-    words.push({start:m.index, end:m.index + m[0].length, text:m[0], chords:[]});
-  if(!words.length){
-    const co = el("div","cline co");
-    marks.forEach(ic=>{
-      const s = el("span","chd");
-      s.textContent = transposeChord(ic.ch, opts.transpose);
-      co.appendChild(s);
-    });
-    container.appendChild(co);
+function renderSongList(wrap){
+  wrap.innerHTML = "";
+  if(!SONG_DB.count){
+    wrap.innerHTML = `<div class="note">${SONG_DB.failed ? "Songbook could not be loaded — serve this page over HTTP." : "Loading songbook…"}</div>`;
     return;
   }
-  let lastCh = null;
-  const trail = [];
-  marks.forEach(ic=>{
-    /* chords past the end of the text (the "trailing" cluster of a sheet
-       line) have no word to anchor to — one still rides the last word, but a
-       cluster spreads evenly across the line like the reference app */
-    if(ic.off > words[words.length-1].end){ trail.push(ic.ch); return; }
-    let w = words.find(x=> ic.off >= x.start && ic.off < x.end)
-         || words.find(x=> x.start >= ic.off)
-         || words[words.length-1];
-    if(w.chords.includes(ic.ch)) return;
-    if(ic.ch === lastCh) return;             // avoid the same chord twice in a row
-    w.chords.push(ic.ch);
-    lastCh = ic.ch;
-  });
-  /* render words in order; chord words become inline anchors with the chord
-     riding absolutely above — text wraps naturally like plain text */
-  let pos = 0, lead = true;
-  words.forEach(w=>{
-    const gap = stripped.slice(pos, w.start);
-    if(gap) lineEl.appendChild(document.createTextNode(gap));
-    pos = w.end;
-    if(w.chords.length){
-      const a = el("span","ach"+(lead?" lead":""));
-      const c = el("span","c");
-      w.chords.forEach(ch=>{
-        const s = el("span","chd");
-        s.textContent = transposeChord(ch, opts.transpose);
-        c.appendChild(s);
-      });
-      a.appendChild(c);
-      a.appendChild(document.createTextNode(w.text));
-      lineEl.appendChild(a);
-      lead = false;
-    } else {
-      lineEl.appendChild(document.createTextNode(w.text));
+  const q = songsUI.q.trim().toLowerCase();
+
+  // Global search across all books (title, number, artist, chord)
+  if(q){
+    const results = SONG_DB.index.filter(e=>
+      (e.t||"").toLowerCase().includes(q) ||
+      String(e.n||"").includes(q) ||
+      (e.a||[]).some(a=>a.toLowerCase().includes(q)) ||
+      (e.c||[]).some(c=>c.toLowerCase()===q));
+    wrap.appendChild(el("div","sechead",`Search — ${results.length} song${results.length===1?"":"s"}`));
+    if(!results.length) wrap.appendChild(el("p","note","No songs match."));
+    else{
+      appendSongRows(wrap, results.slice(0,200));
+      if(results.length>200) wrap.appendChild(el("p","note","Showing the first 200 — refine the search to narrow it down."));
     }
-  });
-  const tailTxt = stripped.slice(pos);
-  if(tailTxt) lineEl.appendChild(document.createTextNode(tailTxt));
-  if(trail.length > 1){
-    const row = el("span","tailspread");
-    trail.forEach(ch=>{
-      const s = el("span","chd");
-      s.textContent = transposeChord(ch, opts.transpose);
-      row.appendChild(s);
-    });
-    lineEl.appendChild(row);
-  } else if(trail.length === 1){
-    /* single trailing chord rides above the last word */
-    const w = words[words.length-1];
-    if(!w.chords.includes(trail[0])){
-      const a = el("span","ach");
-      const c = el("span","c");
-      const s = el("span","chd");
-      s.textContent = transposeChord(trail[0], opts.transpose);
-      c.appendChild(s);
-      a.appendChild(c);
-      a.appendChild(document.createTextNode(w.text));
-      /* replace the plain last-word text with the anchor */
-      const walk = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
-      let node; let replaced = false;
-      while((node = walk.nextNode())){
-        if(node.nodeValue.endsWith(w.text) && !replaced){
-          const idx = node.nodeValue.lastIndexOf(w.text);
-          const before = node.nodeValue.slice(0, idx);
-          if(before) node.nodeValue = before;
-          else node.remove();
-          lineEl.insertBefore(a, node.nextSibling);
-          replaced = true;
-        }
-      }
-      if(!replaced) lineEl.appendChild(a);
-    }
+    return;
   }
-  container.appendChild(lineEl);
-}
-/* fold chord-only lines (the "chords above lyrics" two-line sheet format)
-   into the text line that follows them, preserving their column offsets */
-function mergeChordSheetLines(lines){
-  const blocks = [];
-  let pend = [];
-  lines.forEach(raw=>{
-    const nodes = splitChordNodes(raw);
-    const txt = nodes.filter(n=>n.t==="t").map(n=>n.v).join("");
-    if(!txt.trim()){
-      let idx = 0;
-      nodes.forEach(n=>{
-        if(n.t==="c"){ if(n.v){ pend.push({off:idx, ch:n.v}); idx += n.v.length + 2; } }
-        else idx += n.v.length;
+
+  if(songsUI.tab==="artists"){
+    const others = SONG_DB.index.filter(e=> e.b==="songs");
+    if(!songsUI.artist){
+      const groups = new Map();
+      others.forEach(e=>{
+        const names = (e.a&&e.a.length)? e.a : ["No artist listed"];
+        names.forEach(n=>{ if(!groups.has(n)) groups.set(n,[]); groups.get(n).push(e); });
+      });
+      const names = [...groups.keys()].sort((a,b)=> a.localeCompare(b));
+      wrap.appendChild(el("div","sechead",`Artists — ${names.length}`));
+      names.forEach(name=>{
+        const count = groups.get(name).length;
+        const row = el("button","songrow");
+        row.innerHTML = `<div class="badge" style="background:rgba(34,197,94,.15);color:var(--grn2)">♪</div>
+          <div style="flex:1;min-width:0">
+            <div class="ti">${name}</div>
+            <div class="meta">${count} song${count===1?"":"s"}</div>
+          </div><div style="color:#5f6862">›</div>`;
+        row.onclick = ()=>{ songsUI.artist=name; renderSongs(); };
+        wrap.appendChild(row);
       });
       return;
     }
-    blocks.push({raw, pend: pend.slice()});
-    pend = [];
+    // Songs of one artist
+    const back = el("button","chip");
+    back.textContent = "← All artists";
+    back.onclick = ()=>{ songsUI.artist=null; renderSongs(); };
+    wrap.appendChild(back);
+    wrap.appendChild(el("div","sechead",songsUI.artist));
+    const list = others
+      .filter(e=> (e.a&&e.a.length)? e.a.includes(songsUI.artist) : songsUI.artist==="No artist listed")
+      .sort((a,b)=> (a.t||"").localeCompare(b.t||""));
+    appendSongRows(wrap, list);
+    if(!list.length) wrap.appendChild(el("p","note","No songs."));
+    return;
+  }
+
+  // Book browse
+  const meta = BOOKS_META.find(b=> b.id===songsUI.book) || BOOKS_META[0];
+  const list = songBookList(songsUI.book);
+  wrap.appendChild(el("div","sechead",`${meta.label} — ${list.length} songs`));
+  appendSongRows(wrap, list);
+  if(!list.length) wrap.appendChild(el("p","note","No songs in this book."));
+}
+
+/* ── Rows-format chord renderer (flutter_chord model) ───────────────────────
+   A chord sits above the EXACT character at its offset. Each chord's grapheme
+   cluster is wrapped in an inline anchor; the label rides absolutely above it
+   (existing .ach/.c CSS), so the lyric text flows and wraps exactly like
+   plain text and chords can never drift or pile up at line ends. Grapheme
+   segmentation keeps Devanagari matras/conjuncts from ever being split. */
+function clusterStart(text, off){
+  try{
+    if(typeof Intl!=="undefined" && Intl.Segmenter){
+      const seg = new Intl.Segmenter("ne",{granularity:"grapheme"});
+      let start = 0;
+      for(const s of seg.segment(text)){
+        const end = start + s.segment.length;
+        if(end > off) return start;
+        start = end;
+      }
+      return start;
+    }
+  }catch(e){}
+  return off;
+}
+
+function nextClusterEnd(text, off){
+  try{
+    if(typeof Intl!=="undefined" && Intl.Segmenter){
+      const seg = new Intl.Segmenter("ne",{granularity:"grapheme"});
+      let start = 0;
+      for(const s of seg.segment(text)){
+        const end = start + s.segment.length;
+        if(end > off) return end;
+        start = end;
+      }
+      return start;
+    }
+  }catch(e){}
+  return off + 1 > text.length ? text.length : off + 1;
+}
+
+function buildPositionedChordLine(container, text, chords, opts){
+  text = text || "";
+  chords = (chords||[]).filter(c=> c && (Array.isArray(c)? c[1] : c));
+  const hasChords = opts.showChords && chords.length>0;
+  if(!text.trim() && !hasChords){ container.appendChild(el("div","cline brk")); return; }
+  const lineEl = el("div","cline"+(hasChords?"":" plain"));
+  if(!hasChords){ lineEl.textContent = text; container.appendChild(lineEl); return; }
+  /* Chords sharing one offset render as one label row; consecutive offsets
+     become neighbouring segments — exactly flutter_chord's Wrap layout. */
+  const groups = [];
+  chords.forEach(pc=>{
+    const name = Array.isArray(pc)? pc[1] : pc;
+    const off = Math.min(Array.isArray(pc)? pc[0] : 0, text.length);
+    const last = groups[groups.length-1];
+    if(last && last.off===off) last.names.push(name);
+    else groups.push({off, names:[name]});
   });
-  if(pend.length) blocks.push({raw:"", pend});
-  return blocks;
+  let pos = 0;
+  groups.forEach(g=>{
+    const off = Math.max(pos, g.off >= text.length ? text.length : clusterStart(text, g.off));
+    if(off > pos){
+      lineEl.appendChild(document.createTextNode(text.slice(pos, off)));
+      pos = off;
+    }
+    const seg = el("span","cseg"+(off>=text.length?" tail":""));
+    const chd = el("span","chd");
+    chd.textContent = g.names.map(n=> transposeChord(n, opts.transpose) || n).filter(Boolean).join(" ");
+    seg.appendChild(chd);
+    if(off < text.length){
+      const clusterEnd = nextClusterEnd(text, off);
+      seg.appendChild(document.createTextNode(text.slice(off, clusterEnd)));
+      pos = clusterEnd;
+    }
+    lineEl.appendChild(seg);
+  });
+  if(pos < text.length) lineEl.appendChild(document.createTextNode(text.slice(pos)));
+  container.appendChild(lineEl);
 }
 function renderLyricsScreen(){
   stopScroll();
-  const sg = lyricState.song;
-  const isEn = lyricState.lang === "en";
-  const text = isEn ? (sg.en || sg.ne) : (sg.ne || sg.en);
+  const e = lyricState.song;
+  const rows = songRowsFor(e) || {};
   view.innerHTML = "";
   scrollWrap().scrollTop = 0;
 
@@ -1174,16 +1054,16 @@ function renderLyricsScreen(){
   head.innerHTML = `
     <div class="lh-top">
       <button class="iconb" id="lyrback">${ICONS.back}</button>
-      <div class="songtitle">${sg.title}</div>
-      <button class="iconb">${ICONS.dots}</button>
+      <div class="songtitle">${songTitle(e)}</div>
+      <button class="iconb" id="lyrmenu">${ICONS.dots}</button>
     </div>
     <div class="lh-mid">
-      <div class="keybox"><b>${transposeChord(sg.scale, lyricState.transpose)}</b><span>Scale</span></div>
-      ${(sg.ne && sg.en) ? `<div class="langt">
-        <button data-l="ne" class="${!isEn?"on":""}">नेपाली</button>
-        <button data-l="en" class="${isEn?"on":""}">English</button>
-      </div>` : `<div class="langt"><button class="on">${sg.ne?"नेपाली":"English"}</button></div>`}
-      <div class="keybox"><b>${sg.beat}</b><span>Beat</span></div>
+      <div class="keybox"><b>${transposeChord(songScale(e), lyricState.transpose)||"—"}</b><span>Scale</span></div>
+      ${(rows.ne && rows.ro) ? `<div class="langt">
+        <button data-l="ne" class="${lyricState.lang!=="en"?"on":""}">नेपाली</button>
+        <button data-l="en" class="${lyricState.lang==="en"?"on":""}">English</button>
+      </div>` : `<div class="langt"><button class="on">${rows.ne?"नेपाली":"English"}</button></div>`}
+      <div class="keybox"><b>${e.bt||""}</b><span>Beat</span></div>
     </div>`;
   view.appendChild(head);
 
@@ -1210,16 +1090,19 @@ function renderLyricsScreen(){
   tb.append(tDown, tVal, tUp, fDown, fUp, chTb, scTb, scSlower, scFaster);
   view.appendChild(tb);
 
-  const body = el("div","lyrbody"+(isEn?" en":""));
+  const body = el("div","lyrbody");
   body.style.setProperty("--lfs", lyricState.fontSize+"px");
   view.appendChild(body);
+
   function updateLyrics(){
+    const isEn = lyricState.lang==="en";
     document.getElementById("tval").textContent = lyricState.transpose>0 ? "+"+lyricState.transpose : String(lyricState.transpose);
-    head.querySelector(".keybox b").textContent = transposeChord(sg.scale, lyricState.transpose);
+    head.querySelector(".keybox b").textContent = transposeChord(songScale(e), lyricState.transpose)||"—";
     body.style.setProperty("--lfs", lyricState.fontSize+"px");
+    body.classList.toggle("en", isEn);
     body.innerHTML = "";
-    mergeChordSheetLines(text.split("\n")).forEach(b=>
-      buildChordLine(body, b.raw, {transpose:lyricState.transpose, showChords:lyricState.showChords, preChords:b.pend}));
+    const rs = (isEn ? (rows.ro||rows.ne) : (rows.ne||rows.ro)) || [];
+    rs.forEach(r=> buildPositionedChordLine(body, r[0], r[1]||[], {transpose:lyricState.transpose, showChords:lyricState.showChords}));
   }
   updateLyrics();
   document.getElementById("lyrback").onclick = ()=>{ stopScroll(); renderSongs(); };
@@ -2775,7 +2658,7 @@ function renderDaily(){
   /* stats + continue + quick actions */
   const stats=el("div", "statrow");
   stats.innerHTML=`<div class="stat"><b>${bms.length}</b><span>${L("Bookmarks","बुकमार्क")}</span></div>
-    <div class="stat"><b>${SONGS.length}</b><span>${L("Songs","गीतहरू")}</span></div>
+    <div class="stat"><b>${SONG_DB.count||"…"}</b><span>${L("Songs","गीतहरू")}</span></div>
     <div class="stat"><b>${TRANSLATIONS.length}</b><span>${L("Bibles","बाइबलहरू")}</span></div>`;
   view.appendChild(stats);
   if(lastBk && last.chapter){
@@ -2787,7 +2670,7 @@ function renderDaily(){
   }
   const grid=el("div", "quickgrid");
   const quick=[
-    {label:L("Songs","गीतहरू"), sub:`${SONGS.length} bhajans`, icon:"🎵", tab:"songs"},
+    {label:L("Songs","गीतहरू"), sub:`${SONG_DB.count? SONG_DB.count+" songs" : "1,987 songs"}`, icon:"🎵", tab:"songs"},
     {label:L("Tuner","ट्यूनर"), sub:L("11 instruments","११ वाद्ययन्त्र"), icon:"🎛️", tab:"guitar"},
     {label:L("Chords","कॉर्डहरू"), sub:L("Library + progressions","लाइब्रेरी"), icon:"🎼", tab:"guitar"},
     {label:L("Metronome","मेट्रोनोम"), sub:"30–240 BPM", icon:"⏱️", tab:"guitar"},

@@ -1,19 +1,56 @@
-const db = globalThis.__B44_DB__ || { auth:{ isAuthenticated: async()=>false, me: async()=>null }, entities:new Proxy({}, { get:()=>({ filter:async()=>[], get:async()=>null, create:async()=>({}), update:async()=>({}), delete:async()=>({}) }) }), integrations:{ Core:{ UploadFile:async()=>({ file_url:'' }) } } };
-
 import { useState, useEffect, useMemo } from "react";
 
-import { Search, Music, MoreVertical, User, ArrowLeft, Mic2, ChevronRight } from "lucide-react";
+import { Search, Music, MoreVertical, User, ArrowLeft, Mic2, ChevronRight, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import SongLyricsView from "./SongLyricsView";
-import { SEED_SONGS } from "./songsSeed";
 
-const CATEGORIES = [
-  { id: "bhajan", label: "Bhajan", labelNe: "भजन", book: "bhajan" },
-  { id: "chorus", label: "Chorus", labelNe: "कोरस", book: "chorus" },
-  { id: "kids", label: "Baal Chorus", labelNe: "बाल कोरस", book: "kids" },
+// ─── Full built-in songbook (1,987 songs) ─────────────────────────────────────
+// The whole library ships as static JSON in /public/songs (index + per-book
+// lyric rows), so no backend is required. The index is fetched once and kept
+// in a module-level cache; per-book lyric rows are lazy-loaded when a song is
+// opened (see SongLyricsView).
+
+const BOOKS = [
+  { id: "bhajan", label: "Bhajan", labelNe: "भजन" },
+  { id: "chorus", label: "Chorus", labelNe: "कोरस" },
+  { id: "kids", label: "Baal Chorus", labelNe: "बाल कोरस" },
+  { id: "songs", label: "Others", labelNe: "अन्य" },
 ];
+
+let INDEX_CACHE = null; // module-level: fetched once per session
+
+function fetchSongIndex() {
+  if (INDEX_CACHE) return Promise.resolve(INDEX_CACHE);
+  const base = (import.meta.env && import.meta.env.BASE_URL) || "/";
+  const url = `${base.replace(/\/$/, "")}/songs/index.json`;
+  return fetch(url)
+    .then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then((data) => {
+      INDEX_CACHE = data;
+      return data;
+    });
+}
+
+// Index entry -> song shape consumed by SongLyricsView
+function toSong(entry) {
+  return {
+    id: entry.id,
+    title: entry.t,
+    number: entry.n,
+    book: entry.b,
+    main_chords: entry.k,
+    chords_used: entry.c,
+    beat: entry.bt,
+    artist_names: entry.a || [],
+    video_url: entry.v,
+    audio_url: entry.au,
+  };
+}
 
 const FALLBACK_KEYS = ["C", "D", "E", "F", "G", "A", "B"];
 
@@ -28,50 +65,41 @@ export default function SongsTab({ language }) {
   const isNe = language === "ne";
   const [view, setView] = useState("category");
   const [activeCategory, setActiveCategory] = useState("bhajan");
-  const [songs, setSongs] = useState([]);
+  const [allSongs, setAllSongs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [search, setSearch] = useState("");
   const [selectedSong, setSelectedSong] = useState(null);
   const [selectedArtist, setSelectedArtist] = useState(null);
 
-  useEffect(() => {
+  const loadLibrary = () => {
     setLoading(true);
-    setSongs([]);
-    setSelectedArtist(null);
-
-    let filterPromise;
-    let seeds;
-    if (view === "category") {
-      const book = CATEGORIES.find((c) => c.id === activeCategory)?.book;
-      seeds = SEED_SONGS.filter((s) => s.book === book);
-      filterPromise = db.entities.Song.filter({ book }, { sort: "number", limit: 900 });
-    } else if (view === "artist") {
-      // Artist-wise spans every book — the whole built-in book shows here
-      seeds = SEED_SONGS;
-      filterPromise = db.entities.Song.filter({ book: "songs" }, { sort: "title", limit: 800 });
-    } else {
-      seeds = SEED_SONGS.filter((s) => s.book === "songs");
-      filterPromise = db.entities.Song.filter({ book: "songs" }, { sort: "title", limit: 800 });
-    }
-
-    filterPromise
-      .then((page) => {
-        const remote = Array.isArray(page) ? page : (page.items || []);
-        // Built-in songbook: seed songs always show, backend songs merge on top
-        const seen = new Set(remote.map((s) => (s.title || "").toLowerCase()));
-        setSongs([...seeds.filter((s) => !seen.has((s.title || "").toLowerCase())), ...remote]);
-      })
-      .catch(() => setSongs(seeds))
+    setLoadError(null);
+    fetchSongIndex()
+      .then((data) => setAllSongs(data.map(toSong)))
+      .catch((e) => setLoadError(e && e.message ? e.message : "Failed to load songs"))
       .finally(() => setLoading(false));
-  }, [view, activeCategory]);
+  };
 
-  // Songs without an artist (the whole built-in book) group together so the
-  // Artist-wise view is never empty
+  useEffect(loadLibrary, []);
+
+  // Songs of the book currently browsed
+  const bookSongs = useMemo(() => {
+    const book = view === "other" ? "songs" : BOOKS.find((b) => b.id === activeCategory)?.id || "bhajan";
+    const list = allSongs.filter((s) => s.book === book);
+    if (book === "songs") {
+      return [...list].sort((a, b) => (a.title || "").localeCompare(b.title || ""));
+    }
+    return [...list].sort((a, b) => (a.number || 0) - (b.number || 0));
+  }, [allSongs, activeCategory, view]);
+
+  // Artist-wise view groups the Others book by artist (166 artists)
   const NO_ARTIST = isNe ? "कलाकार विहीन" : "No artist listed";
   const artistGroups = useMemo(() => {
-    if (view !== "artist" || !songs.length) return [];
+    if (view !== "artist") return [];
+    const others = allSongs.filter((s) => s.book === "songs");
     const map = new Map();
-    songs.forEach((s) => {
+    others.forEach((s) => {
       const names = s.artist_names || [];
       if (names.length === 0) {
         if (!map.has(NO_ARTIST)) map.set(NO_ARTIST, []);
@@ -88,9 +116,22 @@ export default function SongsTab({ language }) {
       if (b[0] === NO_ARTIST) return -1;
       return a[0].localeCompare(b[0]);
     });
-  }, [songs, view, isNe]);
+  }, [allSongs, view, isNe]);
 
-  const filtered = songs.filter((s) => {
+  // Global search runs across the entire 1,987-song library
+  const searchResults = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return [];
+    return allSongs.filter(
+      (s) =>
+        (s.title || "").toLowerCase().includes(q) ||
+        String(s.number || "").includes(q) ||
+        (s.artist_names || []).some((a) => a.toLowerCase().includes(q)) ||
+        (s.chords_used || []).some((c) => c.toLowerCase() === q)
+    );
+  }, [allSongs, search]);
+
+  const filtered = bookSongs.filter((s) => {
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return (
@@ -100,7 +141,9 @@ export default function SongsTab({ language }) {
     );
   });
 
-  const displaySongs = selectedArtist
+  const displaySongs = search.trim() && view !== "artist"
+    ? searchResults
+    : selectedArtist
     ? filtered.filter((s) =>
         selectedArtist === NO_ARTIST
           ? !(s.artist_names || []).length
@@ -118,6 +161,8 @@ export default function SongsTab({ language }) {
     view === "artist" ? (isNe ? "कलाकार अनुसार" : "Artist-wise")
     : view === "other" ? (isNe ? "अन्य गीतहरू" : "Other Songs")
     : (isNe ? "गीतहरू" : "Songs");
+
+  const showArtistList = view === "artist" && !selectedArtist;
 
   return (
     <div className="bg-background overflow-x-hidden overscroll-contain">
@@ -138,18 +183,22 @@ export default function SongsTab({ language }) {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-[200px]">
               <DropdownMenuItem
-                onClick={() => { setView("artist"); setSearch(""); }}
+                onClick={() => { setView("artist"); setSelectedArtist(null); setSearch(""); }}
                 className={cn("flex items-center", view === "artist" && "bg-muted")}
               >
                 <User className="w-4 h-4 mr-2.5" />
                 {isNe ? "कलाकार अनुसार" : "Artist-wise Songs"}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => { setView("other"); setSearch(""); }}
+                onClick={() => { setView("other"); setSelectedArtist(null); setSearch(""); }}
                 className={cn("flex items-center", view === "other" && "bg-muted")}
               >
                 <Mic2 className="w-4 h-4 mr-2.5" />
                 {isNe ? "अन्य गीतहरू" : "Other Songs"}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={loadLibrary} className="flex items-center">
+                <RefreshCw className="w-4 h-4 mr-2.5" />
+                {isNe ? "पुस्तकालय रिलोड" : "Reload library"}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -158,7 +207,7 @@ export default function SongsTab({ language }) {
         {/* Search bar */}
         <div className="relative mb-3">
           <Input
-            placeholder={isNe ? "गीत खोज्नुहोस्..." : "Search songs..."}
+            placeholder={isNe ? "१९८७ गीतहरू खोज्नुहोस्..." : "Search 1,987 songs..."}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="h-10 bg-muted/40 border-border/30 font-body text-[15px] pl-10 pr-4 rounded-xl focus-visible:ring-green-500/30"
@@ -167,15 +216,15 @@ export default function SongsTab({ language }) {
         </div>
 
         {/* Category pills */}
-        {view === "category" && (
+        {(view === "category" || view === "other") && (
           <div className="flex gap-1.5 mb-3 p-1 bg-muted/30 rounded-xl">
-            {CATEGORIES.map((cat) => (
+            {BOOKS.map((cat) => (
               <button
                 key={cat.id}
-                onClick={() => setActiveCategory(cat.id)}
+                onClick={() => { setActiveCategory(cat.id); setView("category"); }}
                 className={cn(
                   "flex-1 py-2 rounded-lg text-[13px] font-body font-semibold transition-all text-center whitespace-nowrap",
-                  activeCategory === cat.id
+                  (view === "other" ? "songs" : activeCategory) === cat.id
                     ? "bg-green-500 text-white shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
                 )}
@@ -199,106 +248,108 @@ export default function SongsTab({ language }) {
 
         {/* Results count */}
         <p className="text-[11px] font-body text-muted-foreground/70 mb-2 text-right">
-          {view === "artist" && !selectedArtist
+          {showArtistList
             ? isNe ? `कलाकार ${artistGroups.length}` : `${artistGroups.length} artists`
             : isNe ? `गीत ${displaySongs.length}` : `${displaySongs.length} songs`}
         </p>
 
-        {/* Artist list */}
-        {view === "artist" && !selectedArtist && !loading && (
-          <div>
-            {artistGroups
-              .filter(([name]) => !search.trim() || name.toLowerCase().includes(search.toLowerCase()))
-              .map(([name, artistSongs]) => (
-                <button
-                  key={name}
-                  onClick={() => setSelectedArtist(name)}
-                  className="w-full flex items-center gap-3 px-2 py-3 rounded-2xl hover:bg-muted/30 active:bg-muted/50 transition-colors text-left group"
-                >
-                  <div className="w-11 h-11 rounded-full bg-gradient-to-br from-green-400/20 to-green-600/20 border border-green-500/20 flex items-center justify-center shrink-0">
-                    <User className="w-5 h-5 text-green-600" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[15px] font-body font-semibold text-foreground truncate">{name}</p>
-                    <p className="text-[12px] text-muted-foreground font-body">{artistSongs.length} {isNe ? "गीत" : "songs"}</p>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground/40 group-hover:text-muted-foreground transition-colors shrink-0" />
-                </button>
-              ))}
-            {artistGroups.filter(([name]) => !search.trim() || name.toLowerCase().includes(search.toLowerCase())).length === 0 && (
-              <EmptyState icon={User} text={isNe ? "कुनै कलाकार भेटिएन" : "No artists found"} />
-            )}
-          </div>
-        )}
-
-        {/* Song list */}
-        {(view !== "artist" || selectedArtist) && (
-          loading ? (
-            <div className="space-y-1.5">
-              {[1, 2, 3, 4, 5, 6, 7].map((i) => (
-                <div key={i} className="flex items-center gap-3 px-2 py-3">
-                  <div className="w-10 h-10 rounded-full bg-muted animate-pulse shrink-0" />
-                  <div className="flex-1 space-y-1.5">
-                    <div className="h-3.5 bg-muted rounded animate-pulse w-3/4" />
-                    <div className="h-3 bg-muted/60 rounded animate-pulse w-1/2" />
-                  </div>
-                  <div className="w-6 h-3.5 bg-muted/40 rounded animate-pulse shrink-0" />
+        {loading ? (
+          <div className="space-y-1.5">
+            {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+              <div key={i} className="flex items-center gap-3 px-2 py-3">
+                <div className="w-10 h-10 rounded-full bg-muted animate-pulse shrink-0" />
+                <div className="flex-1 space-y-1.5">
+                  <div className="h-3.5 bg-muted rounded animate-pulse w-3/4" />
+                  <div className="h-3 bg-muted/60 rounded animate-pulse w-1/2" />
                 </div>
-              ))}
-            </div>
-          ) : displaySongs.length === 0 ? (
-            search ? (
-              <EmptyState icon={Music} text={isNe ? "कुनै गीत भेटिएन" : "No songs found"} />
-            ) : (
-              <EmptyState
-                icon={Music}
-                text={isNe ? "यो पुस्तकमा अहिले कुनै गीत छैन" : "No songs in this book yet"}
-                hint={isNe
-                  ? "तपाईंको Base44 अडमिनमा गीत थपिए यहाँ स्वतः देखिन्छन्।"
-                  : "Songs added in your Base44 admin appear here automatically."}
-              />
-            )
-          ) : (
-            <div>
-              {displaySongs.map((song) => (
-                <button
-                  key={song.id}
-                  onClick={() => setSelectedSong(song)}
-                  className="w-full flex items-center gap-3 px-2 py-2.5 rounded-2xl hover:bg-muted/30 active:bg-muted/50 transition-colors text-left group"
-                >
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-green-500 to-green-600 flex items-center justify-center shrink-0 text-white font-display font-bold text-[13px] shadow-sm">
-                    {song.number || "♪"}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[15px] font-body font-medium text-foreground truncate leading-tight">
-                      {song.title || `Song ${song.number || ""}`}
-                    </p>
-                    <div className="flex items-center gap-1.5 mt-0.5">
-                      {song.artist_names && song.artist_names.length > 0 && (
-                        <p className="text-[12px] text-muted-foreground font-body truncate">
-                          {song.artist_names.join(", ")}
+                <div className="w-6 h-3.5 bg-muted/40 rounded animate-pulse shrink-0" />
+              </div>
+            ))}
+          </div>
+        ) : loadError ? (
+          <EmptyState
+            icon={Music}
+            text={isNe ? "गीतहरू लोड गर्न सकिएन" : "Could not load the song library"}
+            hint={loadError}
+            retry={loadLibrary}
+            retryLabel={isNe ? "फेरि प्रयास" : "Retry"}
+          />
+        ) : (
+          <>
+            {/* Artist list */}
+            {showArtistList && (
+              <div>
+                {artistGroups
+                  .filter(([name]) => !search.trim() || name.toLowerCase().includes(search.toLowerCase()))
+                  .map(([name, artistSongs]) => (
+                    <button
+                      key={name}
+                      onClick={() => setSelectedArtist(name)}
+                      className="w-full flex items-center gap-3 px-2 py-3 rounded-2xl hover:bg-muted/30 active:bg-muted/50 transition-colors text-left group"
+                    >
+                      <div className="w-11 h-11 rounded-full bg-gradient-to-br from-green-400/20 to-green-600/20 border border-green-500/20 flex items-center justify-center shrink-0">
+                        <User className="w-5 h-5 text-green-600" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-[15px] font-body font-semibold text-foreground truncate">{name}</p>
+                        <p className="text-[12px] text-muted-foreground font-body">{artistSongs.length} {isNe ? "गीत" : "songs"}</p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-muted-foreground/40 group-hover:text-muted-foreground transition-colors shrink-0" />
+                    </button>
+                  ))}
+                {artistGroups.filter(([name]) => !search.trim() || name.toLowerCase().includes(search.toLowerCase())).length === 0 && (
+                  <EmptyState icon={User} text={isNe ? "कुनै कलाकार भेटिएन" : "No artists found"} />
+                )}
+              </div>
+            )}
+
+            {/* Song list */}
+            {!showArtistList && (
+              displaySongs.length === 0 ? (
+                <EmptyState icon={Music} text={isNe ? "कुनै गीत भेटिएन" : "No songs found"} />
+              ) : (
+                <div>
+                  {displaySongs.map((song) => (
+                    <button
+                      key={song.id}
+                      onClick={() => setSelectedSong(song)}
+                      className="w-full flex items-center gap-3 px-2 py-2.5 rounded-2xl hover:bg-muted/30 active:bg-muted/50 transition-colors text-left group"
+                    >
+                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-green-500 to-green-600 flex items-center justify-center shrink-0 text-white font-display font-bold text-[13px] shadow-sm">
+                        {song.number || "♪"}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-[15px] font-body font-medium text-foreground truncate leading-tight">
+                          {song.title || `Song ${song.number || ""}`}
                         </p>
-                      )}
-                      {song.beat && (
-                        <span className="text-[10px] text-muted-foreground/60 font-body shrink-0">· {song.beat}</span>
-                      )}
-                    </div>
-                  </div>
-                  <span className="text-[13px] font-body font-semibold text-green-600/80 shrink-0 min-w-6 text-center">
-                    {getScale(song)}
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground/30 group-hover:text-muted-foreground/60 transition-colors shrink-0" />
-                </button>
-              ))}
-            </div>
-          )
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          {song.artist_names && song.artist_names.length > 0 && (
+                            <p className="text-[12px] text-muted-foreground font-body truncate">
+                              {song.artist_names.join(", ")}
+                            </p>
+                          )}
+                          {song.beat && (
+                            <span className="text-[10px] text-muted-foreground/60 font-body shrink-0">· {song.beat}</span>
+                          )}
+                        </div>
+                      </div>
+                      <span className="text-[13px] font-body font-semibold text-green-600/80 shrink-0 min-w-6 text-center">
+                        {getScale(song)}
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-muted-foreground/30 group-hover:text-muted-foreground/60 transition-colors shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )
+            )}
+          </>
         )}
       </div>
     </div>
   );
 }
 
-function EmptyState({ icon: Icon, text, hint }) {
+function EmptyState({ icon: Icon, text, hint, retry, retryLabel }) {
   return (
     <div className="flex flex-col items-center justify-center py-20 text-muted-foreground px-4">
       <div className="w-16 h-16 rounded-full bg-muted/50 flex items-center justify-center mb-3">
@@ -309,6 +360,15 @@ function EmptyState({ icon: Icon, text, hint }) {
         <p className="text-[11px] font-body text-muted-foreground/50 text-center mt-1.5 max-w-[280px] leading-relaxed">
           {hint}
         </p>
+      )}
+      {retry && (
+        <button
+          onClick={retry}
+          className="mt-4 flex items-center gap-2 px-4 py-2 rounded-xl bg-green-500 text-white text-[13px] font-body font-semibold hover:bg-green-600 active:scale-95 transition-all"
+        >
+          <RefreshCw className="w-4 h-4" />
+          {retryLabel || "Retry"}
+        </button>
       )}
     </div>
   );
