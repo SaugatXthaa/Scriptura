@@ -40,41 +40,55 @@ export default function SongsTab({ language }) {
     setSelectedArtist(null);
 
     let filterPromise;
-    let seedBook;
+    let seeds;
     if (view === "category") {
       const book = CATEGORIES.find((c) => c.id === activeCategory)?.book;
-      seedBook = book;
+      seeds = SEED_SONGS.filter((s) => s.book === book);
       filterPromise = db.entities.Song.filter({ book }, { sort: "number", limit: 900 });
+    } else if (view === "artist") {
+      // Artist-wise spans every book — the whole built-in book shows here
+      seeds = SEED_SONGS;
+      filterPromise = db.entities.Song.filter({ book: "songs" }, { sort: "title", limit: 800 });
     } else {
-      seedBook = "songs";
+      seeds = SEED_SONGS.filter((s) => s.book === "songs");
       filterPromise = db.entities.Song.filter({ book: "songs" }, { sort: "title", limit: 800 });
     }
 
     filterPromise
       .then((page) => {
         const remote = Array.isArray(page) ? page : (page.items || []);
-        // Built-in songbook: seed bhajans always show, backend songs merge on top
-        const seeds = SEED_SONGS.filter((s) => s.book === seedBook);
+        // Built-in songbook: seed songs always show, backend songs merge on top
         const seen = new Set(remote.map((s) => (s.title || "").toLowerCase()));
         setSongs([...seeds.filter((s) => !seen.has((s.title || "").toLowerCase())), ...remote]);
       })
-      .catch(() => setSongs(SEED_SONGS.filter((s) => s.book === seedBook)))
+      .catch(() => setSongs(seeds))
       .finally(() => setLoading(false));
   }, [view, activeCategory]);
 
+  // Songs without an artist (the whole built-in book) group together so the
+  // Artist-wise view is never empty
+  const NO_ARTIST = isNe ? "कलाकार विहीन" : "No artist listed";
   const artistGroups = useMemo(() => {
     if (view !== "artist" || !songs.length) return [];
     const map = new Map();
     songs.forEach((s) => {
       const names = s.artist_names || [];
-      if (names.length === 0) return;
+      if (names.length === 0) {
+        if (!map.has(NO_ARTIST)) map.set(NO_ARTIST, []);
+        map.get(NO_ARTIST).push(s);
+        return;
+      }
       names.forEach((name) => {
         if (!map.has(name)) map.set(name, []);
         map.get(name).push(s);
       });
     });
-    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [songs, view]);
+    return [...map.entries()].sort((a, b) => {
+      if (a[0] === NO_ARTIST) return 1;
+      if (b[0] === NO_ARTIST) return -1;
+      return a[0].localeCompare(b[0]);
+    });
+  }, [songs, view, isNe]);
 
   const filtered = songs.filter((s) => {
     if (!search.trim()) return true;
@@ -87,7 +101,11 @@ export default function SongsTab({ language }) {
   });
 
   const displaySongs = selectedArtist
-    ? filtered.filter((s) => (s.artist_names || []).includes(selectedArtist))
+    ? filtered.filter((s) =>
+        selectedArtist === NO_ARTIST
+          ? !(s.artist_names || []).length
+          : (s.artist_names || []).includes(selectedArtist)
+      )
     : view === "artist" && !selectedArtist
     ? []
     : filtered;
@@ -229,7 +247,17 @@ export default function SongsTab({ language }) {
               ))}
             </div>
           ) : displaySongs.length === 0 ? (
-            <EmptyState icon={Music} text={search ? (isNe ? "कुनै गीत भेटिएन" : "No songs found") : (isNe ? "कुनै गीत छैन" : "No songs yet")} />
+            search ? (
+              <EmptyState icon={Music} text={isNe ? "कुनै गीत भेटिएन" : "No songs found"} />
+            ) : (
+              <EmptyState
+                icon={Music}
+                text={isNe ? "यो पुस्तकमा अहिले कुनै गीत छैन" : "No songs in this book yet"}
+                hint={isNe
+                  ? "तपाईंको Base44 अडमिनमा गीत थपिए यहाँ स्वतः देखिन्छन्।"
+                  : "Songs added in your Base44 admin appear here automatically."}
+              />
+            )
           ) : (
             <div>
               {displaySongs.map((song) => (
@@ -270,13 +298,18 @@ export default function SongsTab({ language }) {
   );
 }
 
-function EmptyState({ icon: Icon, text }) {
+function EmptyState({ icon: Icon, text, hint }) {
   return (
-    <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
+    <div className="flex flex-col items-center justify-center py-20 text-muted-foreground px-4">
       <div className="w-16 h-16 rounded-full bg-muted/50 flex items-center justify-center mb-3">
         <Icon className="w-7 h-7 opacity-30" />
       </div>
-      <p className="text-sm font-body text-muted-foreground/80">{text}</p>
+      <p className="text-sm font-body text-muted-foreground/80 text-center">{text}</p>
+      {hint && (
+        <p className="text-[11px] font-body text-muted-foreground/50 text-center mt-1.5 max-w-[280px] leading-relaxed">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }
