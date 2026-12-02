@@ -1,391 +1,289 @@
-const db = globalThis.__B44_DB__ || { auth:{ isAuthenticated: async()=>false, me: async()=>null }, entities:new Proxy({}, { get:()=>({ filter:async()=>[], get:async()=>null, create:async()=>({}), update:async()=>({}), delete:async()=>({}) }) }), integrations:{ Core:{ UploadFile:async()=>({ file_url:'' }) } } };
-
-import { useState, useEffect, useCallback } from "react";
-
-import { UserPlus, Users, Check, X, Clock, Search, MessageCircle, Video, Phone } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { toast } from "sonner";
+import { useState, useEffect } from "react";
+import {
+  UserPlus, Search, Check, X, Phone, Video as VideoIcon,
+  Pencil, Trash2, Loader2, Copy, Users, Circle,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
-import { loadFriendRequests, getIncomingRequests, getFriends, hasExistingRelationship, resolveFriendNames } from "@/lib/friends";
+import { toast } from "sonner";
+import { Input } from "@/components/ui/input";
+import {
+  onChat, getProfile, saveProfile, getFriends, getRequests, isOnline,
+  sendFriendRequest, acceptRequest, declineRequest, removeFriend,
+  initChat, AVATAR_EMOJIS, AVATAR_COLORS,
+} from "@/lib/p2pChat";
 
+// Friends tab for the P2P messenger: my profile card (username, avatar,
+// status), add-friend by @username, incoming requests, and the friends list
+// with presence dots plus one-tap chat / audio-call / video-call buttons.
 export default function FriendsTab({ currentUser, language, onStartChat, onStartCall }) {
   const isNe = language === "ne";
-  const [tab, setTab] = useState("friends"); // friends | requests | add
-  const [searchEmail, setSearchEmail] = useState("");
-  const [sending, setSending] = useState(false);
-  const [requests, setRequests] = useState([]);
-  const [friends, setFriends] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState([]);
-  const [searching, setSearching] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [tab, setTab] = useState("friends"); // friends | requests
+  const [addU, setAddU] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [query, setQuery] = useState("");
+  const [editing, setEditing] = useState(false);
+  const profile = getProfile();
+  const friends = getFriends();
+  const reqs = getRequests();
+
+  useEffect(() => { initChat(currentUser); }, [currentUser?.id]);
 
   useEffect(() => {
-    if (!currentUser) return;
-    loadAll();
-  }, [currentUser]);
+    const offs = [
+      onChat("friends", () => setTick((t) => t + 1)),
+      onChat("presence", () => setTick((t) => t + 1)),
+      onChat("req", () => setTick((t) => t + 1)),
+      onChat("profile", () => setTick((t) => t + 1)),
+    ];
+    return () => offs.forEach((off) => off());
+  }, []);
 
-  const loadAll = async () => {
-    setLoading(true);
-    try {
-      const rows = await loadFriendRequests();
-      setRequests(getIncomingRequests(rows, currentUser));
-      const baseFriends = getFriends(rows, currentUser);
-      setFriends(await resolveFriendNames(baseFriends));
-    } catch (err) {
-      toast.error(isNe ? "साथीहरू लोड गर्न सकिएन" : "Could not load friends");
-    }
-    setLoading(false);
-  };
-
-  // Create a friend request, resolving the recipient by user id when they are
-  // already registered so the request is visible to them immediately.
-  const createRequest = async (toEmail, toUser) => {
-    const email = (toEmail || toUser?.email || "").trim();
-    if (!email || !currentUser) return false;
-    if (email.toLowerCase() === (currentUser.email || "").toLowerCase()) {
-      toast.error(isNe ? "आफैलाई अनुरोध पठाउन सकिँदैन" : "Cannot send request to yourself");
-      return false;
-    }
-    const rows = await loadFriendRequests();
-    if (hasExistingRelationship(rows, currentUser, email, toUser?.id)) {
-      const alreadyFriends = rows.some(r => r.status === "accepted" && (
-        (r.from_user_id === currentUser.id && (r.to_email || "").toLowerCase() === email.toLowerCase()) ||
-        ((r.from_email || "").toLowerCase() === email.toLowerCase() &&
-          (r.to_user_id === currentUser.id || (r.to_email || "").toLowerCase() === (currentUser.email || "").toLowerCase()))
-      ));
-      toast.error(
-        alreadyFriends
-          ? (isNe ? "तपाईं पहिले नै साथी हुनुहुन्छ" : "You are already friends")
-          : (isNe ? "अनुरोध पहिले नै पठाइएको छ" : "Request already sent")
-      );
-      return false;
-    }
-    await db.entities.FriendRequest.create({
-      from_user_id: currentUser.id,
-      from_name: currentUser.full_name || currentUser.email,
-      from_email: currentUser.email,
-      to_user_id: toUser?.id || undefined,
-      to_email: email,
-      status: "pending",
-    });
-    toast.success(isNe ? "साथी अनुरोध पठाइयो!" : "Friend request sent!");
-    return true;
-  };
-
-  const sendRequest = async () => {
-    if (!searchEmail.trim() || !currentUser) return;
-    setSending(true);
-    try {
-      // If the email belongs to a registered user, link by id as well.
-      let toUser = null;
-      try {
-        const matches = await db.entities.User.filter({ email: searchEmail.trim() });
-        toUser = matches.find(u => u.id !== currentUser.id) || null;
-      } catch { /* email lookup is best-effort */ }
-      const ok = await createRequest(searchEmail.trim(), toUser);
-      if (ok) setSearchEmail("");
-    } catch (err) {
-      toast.error(isNe ? "अनुरोध पठाउन सकिएन" : "Could not send request");
-    }
-    setSending(false);
-  };
-
-  const handleSearch = async (query) => {
-    setSearchQuery(query);
-    if (!query.trim() || query.trim().length < 2) {
-      setSearchResults([]);
-      return;
-    }
-    setSearching(true);
-    try {
-      const users = await db.entities.User.filter({
-        $or: [
-          { full_name: { $regex: query.trim(), $options: "i" } },
-          { email: { $regex: query.trim(), $options: "i" } },
-        ],
-      });
-      setSearchResults(users.filter((u) => u.id !== currentUser?.id));
-    } catch {
-      toast.error(isNe ? "खोजी असफल भयो" : "Search failed");
-      setSearchResults([]);
-    }
-    setSearching(false);
-  };
-
-  const sendRequestToUser = async (user) => {
-    if (!currentUser) return;
-    setSending(true);
-    try {
-      const ok = await createRequest(user.email, user);
-      if (ok) {
-        setSearchResults((prev) => prev.filter((u) => u.id !== user.id));
-        loadAll();
-      }
-    } catch (err) {
-      toast.error(isNe ? "अनुरोध पठाउन सकिएन" : "Could not send request");
-    }
-    setSending(false);
-  };
-
-  const acceptRequest = async (req) => {
-    try {
-      await db.entities.FriendRequest.update(req.id, {
-        status: "accepted",
-        to_user_id: currentUser.id,
-      });
-      toast.success(isNe ? "साथी स्वीकार गरियो!" : "Friend request accepted!");
-      loadAll();
-    } catch {
-      toast.error(isNe ? "स्वीकार गर्न सकिएन" : "Could not accept request");
+  const sendReq = async () => {
+    const u = addU.replace(/^@/, "").trim();
+    if (!u) return;
+    setAdding(true);
+    const res = await sendFriendRequest(u);
+    setAdding(false);
+    if (res.ok) {
+      toast.success(isNe ? `अनुरोध @${u} पठाइयो` : `Request sent to @${u}`);
+      setAddU("");
+    } else {
+      const msgs = {
+        "offline": ["That friend is not online right now — they must open the app to receive requests", "साथी अहिले अनलाइन छैन — अनुरोध पाउन एप खोल्नुपर्छ"],
+        "already": ["Already friends", "पहिले नै साथी हुनुहुन्छ"],
+        "self": ["That is your own username", "यो तपाईंकै username हो"],
+        "bad-name": ["Username needs 3+ letters (a-z, 0-9)", "Username मा कम्तीमा ३ अक्षर (a-z, 0-9)"],
+        "not-ready": ["Chat service still connecting — try again in a moment", "च्याट सेवा जडान हुँदैछ — अलिकति पछि प्रयास गर्नुहोस्"],
+        "timeout": ["Could not reach that friend", "साथीसँग जडान हुन सकेन"],
+      };
+      const m = msgs[res.err] || ["Could not send the request", "अनुरोध पठाउन सकिएन"];
+      toast.error(isNe ? m[1] : m[0]);
     }
   };
 
-  const declineRequest = async (req) => {
-    try {
-      await db.entities.FriendRequest.update(req.id, { status: "declined" });
-      toast.success(isNe ? "अनुरोध अस्वीकार गरियो" : "Request declined");
-      loadAll();
-    } catch {
-      toast.error(isNe ? "अस्वीकार गर्न सकिएन" : "Could not decline request");
-    }
-  };
-
-  if (!currentUser) {
+  if (!profile?.u || profile.needsUsername) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 px-6 text-center">
-        <Users className="w-12 h-12 text-muted-foreground mb-3 opacity-40" />
-        <h3 className="font-display text-lg font-semibold mb-2">
-          {isNe ? "साइन इन गर्नुहोस्" : "Sign in Required"}
-        </h3>
-        <p className="text-sm font-body text-muted-foreground">
-          {isNe ? "साथीहरू थप्न साइन इन गर्नुहोस्।" : "Please sign in to add friends and connect."}
+      <div className="max-w-2xl mx-auto px-4 py-16 text-center">
+        <Users className="w-10 h-10 mx-auto mb-3 text-muted-foreground opacity-30" />
+        <p className="text-sm font-body text-muted-foreground mb-4">
+          {isNe ? "पहिले च्याट प्रोफाइल बनाउनुहोस्।" : "Create your chat profile first."}
         </p>
+        <button
+          onClick={() => window.dispatchEvent(new CustomEvent("sc-goto-chats"))}
+          className="px-4 py-2.5 rounded-full bg-blue-500 text-white text-sm font-body font-semibold"
+        >
+          {isNe ? "च्याट ट्याबमा जानुहोस्" : "Go to Chats tab"}
+        </button>
       </div>
     );
   }
 
+  const filtered = friends.filter((f) => {
+    if (!query.trim()) return true;
+    const q = query.toLowerCase();
+    return (f.n || "").toLowerCase().includes(q) || (f.u || "").toLowerCase().includes(q);
+  });
+
   return (
-    <div className="max-w-2xl mx-auto px-4 py-4 pb-24">
-      {/* Tab switcher */}
-      <div className="flex gap-1 bg-muted/50 rounded-xl p-1 mb-5">
+    <div className="max-w-2xl mx-auto px-3 py-3 pb-24">
+      {/* My profile card */}
+      <div className="flex items-center gap-3 p-4 rounded-2xl border border-border/50 bg-card mb-4">
+        <div className="w-14 h-14 rounded-full flex items-center justify-center text-2xl shrink-0" style={{ background: `${AVATAR_COLORS[profile.c % AVATAR_COLORS.length]}22` }}>
+          {AVATAR_EMOJIS[profile.e % AVATAR_EMOJIS.length]}
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-[15px] font-body font-semibold truncate">{profile.n}</p>
+          <p className="text-[12px] font-body text-muted-foreground truncate">@{profile.u}{profile.s ? ` · ${profile.s}` : ""}</p>
+        </div>
+        <button
+          onClick={() => { try { navigator.clipboard.writeText(`@${profile.u}`); toast.success(isNe ? "कपी भयो" : "Copied"); } catch { /* noop */ } }}
+          className="p-2 rounded-lg text-muted-foreground hover:bg-muted"
+          title={isNe ? "कपी" : "Copy username"}
+        >
+          <Copy className="w-4 h-4" />
+        </button>
+        <button onClick={() => setEditing(true)} className="p-2 rounded-lg text-blue-600 hover:bg-blue-500/10" title={isNe ? "सम्पादन" : "Edit profile"}>
+          <Pencil className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Add friend by username */}
+      <div className="flex gap-2 mb-4">
+        <div className="relative flex-1">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-body">@</span>
+          <Input
+            value={addU}
+            onChange={(e) => setAddU(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") sendReq(); }}
+            placeholder={isNe ? "username" : "username"}
+            className="pl-8 font-body rounded-xl bg-muted/30"
+          />
+        </div>
+        <button
+          onClick={sendReq}
+          disabled={adding}
+          className="px-4 rounded-xl bg-blue-500 text-white flex items-center gap-1.5 font-body font-semibold text-sm"
+        >
+          {adding ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
+          {isNe ? "थप्नुहोस्" : "Add"}
+        </button>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-2 mb-3">
         {[
-          { id: "friends", label: isNe ? `साथीहरू (${friends.length})` : `Friends (${friends.length})` },
-          { id: "requests", label: isNe ? `अनुरोध (${requests.length})` : `Requests (${requests.length})` },
-          { id: "add", label: isNe ? "साथी थप्नुहोस्" : "Add Friend" },
-        ].map(t => (
+          ["friends", isNe ? `साथीहरू ${friends.length}` : `Friends ${friends.length}`],
+          ["requests", isNe ? `अनुरोध ${reqs.length}` : `Requests ${reqs.length}`],
+        ].map(([id, label]) => (
           <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
+            key={id}
+            onClick={() => setTab(id)}
             className={cn(
-              "flex-1 py-2 rounded-lg text-xs font-body font-medium transition-all",
-              tab === t.id ? "bg-card shadow text-foreground" : "text-muted-foreground hover:text-foreground"
+              "px-4 py-2 rounded-xl text-sm font-body font-semibold transition-all",
+              tab === id ? "bg-primary text-primary-foreground" : "bg-muted/40 text-muted-foreground"
             )}
           >
-            {t.label}
+            {label}
           </button>
         ))}
       </div>
 
-      {/* Add Friend */}
-      {tab === "add" && (
-        <div>
-          <div className="flex items-center gap-2 mb-4">
-            <UserPlus className="w-5 h-5 text-accent" />
-            <h2 className="font-display text-lg font-semibold">
-              {isNe ? "साथी थप्नुहोस्" : "Add a Friend"}
-            </h2>
-          </div>
-          <p className="text-sm font-body text-muted-foreground mb-4">
-            {isNe ? "नाम वा ईमेल खोज्नुहोस्।" : "Search by name or email to find and add friends."}
-          </p>
-
-          <div className="relative mb-4">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
-              placeholder={isNe ? "नाम वा ईमेल खोज्नुहोस्..." : "Search by name or email..."}
-              value={searchQuery}
-              onChange={e => handleSearch(e.target.value)}
-              className="pl-9 font-body text-sm"
-            />
-          </div>
-
-          {searching && (
-            <div className="text-center py-6">
-              <div className="w-6 h-6 border-2 border-muted border-t-primary rounded-full animate-spin mx-auto mb-2" />
-              <p className="text-xs text-muted-foreground font-body">{isNe ? "खोज्दै..." : "Searching..."}</p>
-            </div>
-          )}
-
-          {!searching && searchResults.length > 0 && (
-            <div className="space-y-2">
-              {searchResults.map(user => (
-                <div key={user.id} className="flex items-center gap-3 px-4 py-3 rounded-xl border border-border/50 bg-card">
-                  <div className="w-10 h-10 rounded-full bg-accent/20 flex items-center justify-center shrink-0 text-accent font-display font-bold text-lg overflow-hidden">
-                    {user.profile_picture ? (
-                      <img src={user.profile_picture} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      (user.full_name || user.email || "?")[0].toUpperCase()
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-body font-semibold truncate">{user.full_name || (isNe ? "अज्ञात" : "Unknown")}</p>
-                    <p className="text-xs text-muted-foreground font-body truncate">{user.email}</p>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => sendRequestToUser(user)}
-                    disabled={sending}
-                    className="shrink-0 gap-1.5 text-xs h-8"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    {isNe ? "थप्नुहोस्" : "Add"}
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {!searching && searchQuery.trim().length >= 2 && searchResults.length === 0 && (
-            <div className="text-center py-8 text-muted-foreground">
-              <Search className="w-8 h-8 mx-auto mb-2 opacity-20" />
-              <p className="text-sm font-body mb-3">{isNe ? "कुनै प्रयोगकर्ता भेटिएन।" : "No users found."}</p>
-              <p className="text-xs font-body mb-2">{isNe ? "ईमेल मार्फत पठाउनुहोस्:" : "Send by email instead:"}</p>
-              <div className="flex gap-2 max-w-xs mx-auto">
-                <Input
-                  type="email"
-                  placeholder={isNe ? "ईमेल ठेगाना" : "Email address"}
-                  value={searchEmail}
-                  onChange={e => setSearchEmail(e.target.value)}
-                  onKeyDown={e => e.key === "Enter" && sendRequest()}
-                  className="flex-1 font-body text-sm"
-                />
-                <Button size="sm" onClick={sendRequest} disabled={sending || !searchEmail.trim()} className="shrink-0">
-                  {isNe ? "पठाउनुहोस्" : "Send"}
-                </Button>
+      {tab === "requests" ? (
+        <div className="space-y-2">
+          {reqs.length === 0 ? (
+            <p className="text-center py-10 text-sm font-body text-muted-foreground">
+              {isNe ? "कुनै अनुरोध छैन।" : "No pending requests."}
+            </p>
+          ) : reqs.map((r) => (
+            <div key={r.u} className="flex items-center gap-3 px-3 py-3 rounded-2xl border border-border/50 bg-card">
+              <div className="w-11 h-11 rounded-full flex items-center justify-center text-xl" style={{ background: `${AVATAR_COLORS[r.c % AVATAR_COLORS.length]}22` }}>
+                {AVATAR_EMOJIS[r.e % AVATAR_EMOJIS.length]}
               </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-body font-semibold truncate">{r.n}</p>
+                <p className="text-[12px] font-body text-muted-foreground truncate">@{r.u}</p>
+              </div>
+              <button
+                onClick={() => { acceptRequest(r.u); toast.success(isNe ? "साथी थपियो" : "Friend added"); }}
+                className="p-2.5 rounded-xl bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-950 dark:text-green-400"
+                title={isNe ? "स्वीकार" : "Accept"}
+              >
+                <Check className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => declineRequest(r.u)}
+                className="p-2.5 rounded-xl bg-red-100 text-red-600 hover:bg-red-200 dark:bg-red-950 dark:text-red-400"
+                title={isNe ? "अस्वीकार" : "Decline"}
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-          )}
-
-          {!searching && searchQuery.trim().length < 2 && (
-            <div className="text-center py-8 text-muted-foreground">
-              <Search className="w-8 h-8 mx-auto mb-2 opacity-20" />
-              <p className="text-sm font-body">{isNe ? "खोज्न सुरु गर्नुहोस्..." : "Start typing to search..."}</p>
-            </div>
-          )}
+          ))}
         </div>
-      )}
-
-      {/* Incoming Requests */}
-      {tab === "requests" && (
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-4">
-            {isNe ? "साथी अनुरोधहरू" : "Friend Requests"}
-          </h2>
-          {loading ? (
-            <div className="space-y-2">
-              {[1, 2].map(i => <div key={i} className="h-16 bg-muted rounded-xl animate-pulse" />)}
+      ) : (
+        <>
+          {friends.length > 6 && (
+            <div className="relative mb-2">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={isNe ? "खोज्नुहोस्..." : "Search..."} className="pl-9 font-body text-sm rounded-full bg-muted/30" />
             </div>
-          ) : requests.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground">
-              <Clock className="w-10 h-10 mx-auto mb-2 opacity-30" />
-              <p className="text-sm font-body">{isNe ? "कुनै अनुरोध छैन" : "No pending requests"}</p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {requests.map(req => (
-                <div key={req.id} className="flex items-center gap-3 px-4 py-3 rounded-xl border border-border/50 bg-card">
-                  <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0 text-primary font-display font-bold text-lg">
-                    {(req.from_name || req.from_email || "?")[0].toUpperCase()}
+          )}
+          <div className="space-y-1">
+            {filtered.length === 0 ? (
+              <p className="text-center py-10 text-sm font-body text-muted-foreground">
+                {isNe ? "साथी छैन — माथि @username ले थप्नुहोस्।" : "No friends yet — add one by @username above."}
+              </p>
+            ) : filtered.map((f) => (
+              <div key={f.u} className="flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-muted/40 transition-colors">
+                <div className="relative shrink-0">
+                  <div className="w-12 h-12 rounded-full flex items-center justify-center text-xl" style={{ background: `${AVATAR_COLORS[f.c % AVATAR_COLORS.length]}22` }}>
+                    {AVATAR_EMOJIS[f.e % AVATAR_EMOJIS.length]}
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-body font-semibold truncate">
-                      {req.from_name || req.from_email}
-                    </p>
-                    <p className="text-xs text-muted-foreground font-body truncate">{req.from_email}</p>
-                  </div>
-                  <div className="flex gap-1 shrink-0">
-                    <button
-                      onClick={() => acceptRequest(req)}
-                      className="p-2 rounded-lg bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-400 hover:bg-green-200 transition-colors"
-                    >
-                      <Check className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => declineRequest(req)}
-                      className="p-2 rounded-lg bg-red-100 text-red-600 dark:bg-red-950 dark:text-red-400 hover:bg-red-200 transition-colors"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
+                  <Circle
+                    className={cn("absolute bottom-0 right-0 w-3.5 h-3.5 border-2 border-background rounded-full",
+                      isOnline(f.u) ? "text-green-500 fill-green-500" : "text-gray-300 fill-gray-300")}
+                  />
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+                <button onClick={() => onStartChat?.({ userId: f.u, name: f.n, email: `@${f.u}` })} className="flex-1 min-w-0 text-left">
+                  <p className="text-[15px] font-body font-semibold truncate">{f.n}</p>
+                  <p className={cn("text-[12px] font-body truncate", isOnline(f.u) ? "text-green-600" : "text-muted-foreground")}>
+                    @{f.u}{f.s ? ` · ${f.s}` : ""}{isOnline(f.u) ? (isNe ? " · अनलाइन" : " · Online") : ""}
+                  </p>
+                </button>
+                <button
+                  onClick={() => onStartCall?.({ userId: f.u, name: f.n, u: f.u }, { video: false })}
+                  className="p-2.5 rounded-full text-blue-500 hover:bg-blue-500/10"
+                  title={isNe ? "अडियो कल" : "Audio call"}
+                >
+                  <Phone className="w-4.5 h-4.5" />
+                </button>
+                <button
+                  onClick={() => onStartCall?.({ userId: f.u, name: f.n, u: f.u }, { video: true })}
+                  className="p-2.5 rounded-full text-blue-500 hover:bg-blue-500/10"
+                  title={isNe ? "भिडियो कल" : "Video call"}
+                >
+                  <VideoIcon className="w-4.5 h-4.5" />
+                </button>
+                <button
+                  onClick={() => { if (confirm(isNe ? `${f.n} लाई हटाउने?` : `Remove ${f.n}?`)) removeFriend(f.u); }}
+                  className="p-2 text-muted-foreground hover:text-red-500"
+                  title={isNe ? "हटाउनुहोस्" : "Remove"}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </>
       )}
 
-      {/* Friends List */}
-      {tab === "friends" && (
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-4">
-            {isNe ? `साथीहरू (${friends.length})` : `Friends (${friends.length})`}
-          </h2>
-          {loading ? (
-            <div className="space-y-2">
-              {[1, 2, 3].map(i => <div key={i} className="h-16 bg-muted rounded-xl animate-pulse" />)}
-            </div>
-          ) : friends.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground">
-              <Users className="w-10 h-10 mx-auto mb-2 opacity-30" />
-              <p className="text-sm font-body mb-2">{isNe ? "अझै कुनै साथी छैन" : "No friends yet"}</p>
-              <Button size="sm" variant="outline" onClick={() => setTab("add")} className="text-xs font-body gap-1.5">
-                <UserPlus className="w-3.5 h-3.5" />
-                {isNe ? "साथी थप्नुहोस्" : "Add Friends"}
-              </Button>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {friends.map(friend => (
-                <div key={friend.userId || friend.email} className="flex items-center gap-3 px-4 py-3 rounded-xl border border-border/50 bg-card">
-                  <div className="w-10 h-10 rounded-full bg-accent/20 flex items-center justify-center shrink-0 text-accent font-display font-bold text-lg">
-                    {(friend.name || friend.email || "?")[0].toUpperCase()}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-body font-semibold truncate">{friend.name || friend.email}</p>
-                    <p className="text-xs text-muted-foreground font-body truncate">{friend.email}</p>
-                  </div>
-                  <div className="flex gap-1 shrink-0">
-                    <button
-                      onClick={() => onStartChat && onStartChat(friend)}
-                      className="p-2 rounded-lg bg-muted hover:bg-primary/10 hover:text-primary text-muted-foreground transition-colors"
-                      title={isNe ? "च्याट" : "Chat"}
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => onStartCall && onStartCall(friend, { video: false })}
-                      className="p-2 rounded-lg bg-muted hover:bg-green-100 hover:text-green-700 text-muted-foreground transition-colors"
-                      title={isNe ? "अडियो कल" : "Audio Call"}
-                    >
-                      <Phone className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => onStartCall && onStartCall(friend, { video: true })}
-                      className="p-2 rounded-lg bg-muted hover:bg-blue-100 hover:text-blue-600 text-muted-foreground transition-colors"
-                      title={isNe ? "भिडियो कल" : "Video Call"}
-                    >
-                      <Video className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+      {editing && <ProfileEditorModal isNe={isNe} onClose={() => setEditing(false)} />}
+    </div>
+  );
+}
+
+function ProfileEditorModal({ isNe, onClose }) {
+  const p = getProfile() || {};
+  const [n, setN] = useState(p.n || "");
+  const [s, setS] = useState(p.s || "");
+  const [e, setE] = useState(p.e || 0);
+  const [c, setC] = useState(p.c || 0);
+  return (
+    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/40" onClick={onClose}>
+      <div className="bg-background w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl p-5" onClick={(ev) => ev.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="font-display font-semibold">{isNe ? "मेरो प्रोफाइल" : "My Profile"}</h3>
+          <button onClick={onClose} className="p-1 text-muted-foreground"><X className="w-5 h-5" /></button>
         </div>
-      )}
+        <div className="w-14 h-14 rounded-full flex items-center justify-center text-2xl mb-3" style={{ background: `${AVATAR_COLORS[c]}22` }}>
+          {AVATAR_EMOJIS[e]}
+        </div>
+        <p className="text-[11px] font-body font-semibold text-muted-foreground uppercase tracking-wide mb-1">Avatar</p>
+        <div className="grid grid-cols-8 gap-1 mb-3">
+          {AVATAR_EMOJIS.map((em, i) => (
+            <button key={i} onClick={() => setE(i)} className={cn("text-xl p-1.5 rounded-lg", e === i ? "bg-blue-500/15 ring-1 ring-blue-500" : "hover:bg-muted")}>
+              {em}
+            </button>
+          ))}
+        </div>
+        <p className="text-[11px] font-body font-semibold text-muted-foreground uppercase tracking-wide mb-1">Color</p>
+        <div className="flex gap-2 mb-3">
+          {AVATAR_COLORS.map((col, i) => (
+            <button key={col} onClick={() => setC(i)} className={cn("w-7 h-7 rounded-full", c === i && "ring-2 ring-offset-2 ring-blue-500")} style={{ background: col }} />
+          ))}
+        </div>
+        <p className="text-[11px] font-body font-semibold text-muted-foreground uppercase tracking-wide">{isNe ? "नाम" : "Name"}</p>
+        <Input value={n} onChange={(ev) => setN(ev.target.value)} className="mt-1 mb-3 font-body" />
+        <p className="text-[11px] font-body font-semibold text-muted-foreground uppercase tracking-wide">{isNe ? "स्ट्याटस" : "Status"}</p>
+        <Input value={s} onChange={(ev) => setS(ev.target.value)} placeholder={isNe ? "उपलब्ध छु" : "Available"} className="mt-1 mb-4 font-body" />
+        <button
+          onClick={() => { saveProfile({ n: n.trim() || p.u, s: s.trim(), e, c }); onClose(); }}
+          className="w-full py-3 rounded-xl bg-blue-500 text-white font-body font-semibold"
+        >
+          {isNe ? "सुरक्षित गर्नुहोस्" : "Save profile"}
+        </button>
+      </div>
     </div>
   );
 }

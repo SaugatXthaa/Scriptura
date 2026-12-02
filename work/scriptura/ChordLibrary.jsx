@@ -1,206 +1,209 @@
-import { useState, useMemo } from "react";
-import { Search, Play, X, ChevronDown } from "lucide-react";
-import { ALL_ROOTS, CHORD_TYPES, PIANO_CHORDS, getChordsForRoot, chordStringMidis, chordToneNames } from "@/lib/chordData";
-import { playPlucked, playPianoChord } from "@/lib/chordAudio";
+import { useState, useMemo, useRef, useEffect, useCallback } from "react";
+import {
+  ChevronLeft, Volume2, Hand, Play, Music as MusicIcon, Guitar as GuitarIcon, Piano as PianoIcon, AudioLines,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import ChordDiagram from "./ChordDiagram.jsx";
-import PianoChordDiagram from "./PianoChordDiagram.jsx";
+import { NOTE_NAMES } from "@/lib/chordData";
+import { playPlucked, playPianoChord } from "@/lib/chordAudio";
+import { CHORD_TYPE_LIST, CHORD_INSTRUMENTS, allVoicings, voicingMidis, gtChordSVG, pianoSVG, FINGER_COLORS } from "@/lib/chordVoicings";
 
-const TYPE_LABELS = {
-  Major: "Major", Minor: "Minor", "7": "7th", Maj7: "Maj 7", m7: "m 7",
-  sus4: "sus 4", sus2: "sus 2", dim: "dim", aug: "aug", "6": "6",
-  m6: "m 6", add9: "add 9", m7b5: "m7b5",
-};
+const ROOT_SHARPS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const ROOT_FLATS = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+const INST_ICON = { guitar: GuitarIcon, ukulele: AudioLines, bass: MusicIcon, piano: PianoIcon };
 
-export default function ChordLibrary({ instrument = "guitar" }) {
-  const [root, setRoot] = useState("C");
-  const [typeFilter, setTypeFilter] = useState("All");
-  const [query, setQuery] = useState("");
-  const [detail, setDetail] = useState(null); // chord open in the detail sheet
+// GuitarTuna-style chord library: huge root letters, type row, one big diagram
+// per position sliding vertically (only this list scrolls), exact per-voicing
+// audio, speaker + position dots + finger-number toggle.
+export default function ChordLibrary({ instrument = "guitar", onBack, isNe }) {
+  const [instId, setInstId] = useState(instrument);
+  const [rootIdx, setRootIdx] = useState(0); // index into ROOT_SHARPS
+  const [typeIdx, setTypeIdx] = useState(0);
+  const [flat, setFlat] = useState(false);
+  const [pos, setPos] = useState(0);
+  const [showFingers, setShowFingers] = useState(true);
+  const pagerRef = useRef(null);
 
-  const chordsForRoot = useMemo(() => {
-    if (instrument === "piano") return PIANO_CHORDS[root] || [];
-    return getChordsForRoot(root, instrument);
-  }, [root, instrument]);
+  const root = flat ? ROOT_FLATS[rootIdx] : ROOT_SHARPS[rootIdx];
+  const type = CHORD_TYPE_LIST[typeIdx];
+  const voicings = useMemo(
+    () => allVoicings(instId, ROOT_SHARPS[rootIdx], type.id),
+    [instId, rootIdx, type.id]
+  );
+  const v = voicings[Math.min(pos, voicings.length - 1)] || voicings[0];
 
-  // Search spans every root (voicings are cached per root, so this is cheap
-  // after the first sweep)
-  const searchResults = useMemo(() => {
-    const q = query.trim().toLowerCase().replace(/\s+/g, "");
-    if (!q) return [];
-    const out = [];
-    for (const r of ALL_ROOTS) {
-      const list = instrument === "piano" ? PIANO_CHORDS[r] : getChordsForRoot(r, instrument);
-      for (const c of list) {
-        if (c.name.toLowerCase().includes(q)) out.push(c);
-      }
-    }
-    return out.slice(0, 60);
-  }, [query, instrument]);
+  const play = useCallback((voicing, arpeggio = false) => {
+    if (!voicing) return;
+    if (voicing.piano) playPianoChord(voicing.piano.midis, { arpeggio });
+    else playPlucked(voicingMidis(voicing, instId), { arpeggio, strumDelay: 0.028 });
+  }, [instId]);
 
-  const shown = query.trim()
-    ? searchResults.filter((c) => typeFilter === "All" || c.type === typeFilter)
-    : chordsForRoot.filter((c) => typeFilter === "All" || c.type === typeFilter);
+  // Reset the page slider whenever the chord changes; give a reference strum.
+  useEffect(() => {
+    setPos(0);
+    if (pagerRef.current) pagerRef.current.scrollTop = 0;
+    play(voicings[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [instId, rootIdx, typeIdx, flat]);
 
-  const playChord = (chord, arpeggio = false) => {
-    if (!chord) return;
-    if (instrument === "piano") {
-      playPianoChord(chord.midis || [], { arpeggio });
-    } else {
-      playPlucked(chordStringMidis(chord, instrument), { arpeggio });
-    }
+  const onPagerScroll = () => {
+    const el = pagerRef.current;
+    if (!el) return;
+    const i = Math.round(el.scrollTop / el.clientHeight);
+    if (i !== pos && i >= 0 && i < voicings.length) setPos(i);
+  };
+  const gotoPos = (i) => {
+    const el = pagerRef.current;
+    if (el) el.scrollTo({ top: i * el.clientHeight, behavior: "smooth" });
+    setPos(i);
+    play(voicings[i]);
   };
 
-  const openDetail = (chord) => {
-    setDetail(chord);
-    playChord(chord); // hear it immediately, like GuitarTuna
-  };
-
-  const detailRoot = detail ? ((detail.name.match(/^([A-G](?:#|b)?)/) || [])[1] || root) : root;
-  const instrumentLabel = instrument === "guitar" ? "Guitar" : instrument === "ukulele" ? "Ukulele" : "Piano";
+  const instLabel = CHORD_INSTRUMENTS[instId]?.label || "Guitar";
+  const chordName = `${root}${type.suffix}`;
 
   return (
-    <div className="py-3">
-      {/* Search */}
-      <div className="relative mb-3">
-        <Input
-          placeholder={`Search ${instrumentLabel.toLowerCase()} chords (e.g. Am, C#7, Gmaj7)...`}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          className="bg-muted/40 border-border/40 font-body text-sm pr-10 rounded-xl"
-        />
-        <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+    <div className="flex flex-col h-[calc(100dvh-121px)] overflow-hidden bg-background">
+      {/* Header — back · title · ♭/♯ (like the reference app) */}
+      <div className="flex items-center gap-2 px-3 py-2.5 border-b border-border/40 shrink-0">
+        <button onClick={onBack} className="p-2 -ml-1 rounded-lg hover:bg-muted text-muted-foreground">
+          <ChevronLeft className="w-6 h-6" />
+        </button>
+        <h2 className="flex-1 text-[16px] font-heading font-bold text-center truncate">
+          {isNe ? "कॉर्ड लाइब्रेरी" : "Chord library"}
+        </h2>
+        <button
+          onClick={() => setFlat((f) => !f)}
+          className="w-9 h-9 rounded-lg hover:bg-muted text-foreground font-serif text-lg"
+          title="Switch sharp / flat names"
+        >
+          {flat ? "♯" : "♭"}
+        </button>
       </div>
 
-      {/* Root note selector — all 12 chromatic roots */}
-      {!query.trim() && (
-        <div className="flex gap-1.5 mb-2.5 overflow-x-auto pb-1 scrollbar-hide">
-          {ALL_ROOTS.map((r) => (
+      {/* Instrument chips */}
+      <div className="flex gap-1.5 px-3 py-2 overflow-x-auto shrink-0 scrollbar-none">
+        {Object.entries(CHORD_INSTRUMENTS).map(([id, cfg]) => {
+          const Icon = INST_ICON[id] || MusicIcon;
+          return (
             <button
-              key={r}
-              onClick={() => setRoot(r)}
+              key={id}
+              onClick={() => setInstId(id)}
               className={cn(
-                "shrink-0 min-w-10 h-10 px-1 rounded-full text-sm font-body font-semibold transition-colors",
-                root === r
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "bg-muted/40 text-foreground hover:bg-muted"
+                "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-body font-semibold shrink-0 transition-all",
+                instId === id ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted/40 text-muted-foreground"
               )}
             >
-              {r}
+              <Icon className="w-3.5 h-3.5" />
+              {cfg.label}
             </button>
-          ))}
-        </div>
-      )}
+          );
+        })}
+      </div>
 
-      {/* Chord type filter */}
-      {!query.trim() && (
-        <div className="flex gap-1.5 mb-4 overflow-x-auto pb-1 scrollbar-hide">
-          {["All", ...CHORD_TYPES.map((t) => t.id)].map((t) => (
-            <button
-              key={t}
-              onClick={() => setTypeFilter(t)}
-              className={cn(
-                "shrink-0 px-3 py-1.5 rounded-full text-[12px] font-body font-semibold transition-colors",
-                typeFilter === t
-                  ? "bg-green-500/15 text-green-700 border border-green-500/40"
-                  : "bg-muted/30 text-muted-foreground border border-transparent hover:bg-muted/50"
-              )}
-            >
-              {t === "All" ? "All" : TYPE_LABELS[t] || t}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Chord grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        {shown.map((chord, idx) => (
+      {/* Root letters — GuitarTuna size */}
+      <div className="flex items-baseline gap-x-5 overflow-x-auto px-4 pt-2 pb-2 shrink-0 scrollbar-none border-b border-border/30">
+        {ROOT_SHARPS.map((r, i) => (
           <button
-            key={`${chord.name}-${idx}`}
-            onClick={() => openDetail(chord)}
-            className="relative flex flex-col items-center bg-card rounded-xl border border-border/40 p-3 pt-2.5 text-left hover:border-green-500/50 hover:shadow-sm active:scale-[0.98] transition-all"
-          >
-            <div className="text-center mb-0.5">
-              <span className="text-lg font-heading font-bold text-foreground">{chord.name}</span>
-              <span className="text-[10px] text-muted-foreground font-body block">{TYPE_LABELS[chord.type] || chord.type}</span>
-            </div>
-            {instrument === "piano" ? (
-              <PianoChordDiagram chord={chord} />
-            ) : (
-              <ChordDiagram chord={chord} numStrings={instrument === "guitar" ? 6 : 4} />
+            key={r}
+            onClick={() => setRootIdx(i)}
+            className={cn(
+              "shrink-0 font-serif leading-none font-semibold transition-colors",
+              i === rootIdx ? "text-foreground font-bold" : "text-muted-foreground/60"
             )}
-            {/* quick play badge */}
-            <span
-              role="button"
-              tabIndex={-1}
-              onClick={(e) => { e.stopPropagation(); playChord(chord); }}
-              className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-green-500 flex items-center justify-center shadow-sm hover:bg-green-600 active:scale-90 transition-all"
-            >
-              <Play className="w-3.5 h-3.5 text-white fill-white ml-0.5" />
-            </span>
+            style={{ fontSize: "clamp(34px, 11vw, 56px)" }}
+          >
+            {flat ? ROOT_FLATS[i] : r}
           </button>
         ))}
       </div>
 
-      {shown.length === 0 && (
-        <p className="text-center text-sm text-muted-foreground font-body py-8">
-          {query.trim() ? `No chords found for "${query.trim()}"` : "No chords yet"}
-        </p>
-      )}
+      {/* Type row */}
+      <div className="flex items-center gap-x-5 overflow-x-auto px-4 py-2 shrink-0 scrollbar-none border-b border-border/30">
+        {CHORD_TYPE_LIST.map((t, i) => (
+          <button
+            key={t.id}
+            onClick={() => setTypeIdx(i)}
+            className={cn(
+              "shrink-0 font-serif leading-none transition-colors",
+              i === typeIdx ? "text-foreground font-semibold" : "text-muted-foreground/60"
+            )}
+            style={{ fontSize: "clamp(20px, 6.5vw, 34px)" }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
 
-      {/* Detail sheet */}
-      <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
-        <DialogContent className="max-w-xs sm:max-w-sm rounded-2xl p-5 z-[80]">
-          {detail && (
-            <div className="flex flex-col items-center">
-              <button
-                onClick={() => setDetail(null)}
-                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-muted/60 flex items-center justify-center text-muted-foreground hover:bg-muted"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              <h3 className="text-2xl font-heading font-bold text-foreground">{detail.name}</h3>
-              <p className="text-xs text-muted-foreground font-body mb-2">
-                {instrumentLabel} · {TYPE_LABELS[detail.type] || detail.type}
+      {/* Diagram pager — the ONLY vertically scrolling area */}
+      <div
+        ref={pagerRef}
+        onScroll={onPagerScroll}
+        className="flex-1 min-h-0 overflow-y-auto snap-y snap-mandatory overscroll-contain"
+        style={{ WebkitOverflowScrolling: "touch", scrollbarWidth: "none" }}
+      >
+        {voicings.map((vo, i) => (
+          <div key={i} className="h-full snap-start flex flex-col items-center justify-center gap-2 px-6 py-3">
+            <div className="font-heading font-bold text-2xl">{chordName}</div>
+            {vo.posName && <div className="text-[11px] text-muted-foreground font-body -mt-1">{vo.posName}</div>}
+            {vo.piano ? (
+              <div dangerouslySetInnerHTML={{ __html: pianoSVG(vo.piano.midis, { width: 240 }) }} />
+            ) : (
+              <div
+                onClick={() => play(vo)}
+                className="cursor-pointer active:scale-[0.98] transition-transform"
+                dangerouslySetInnerHTML={{ __html: gtChordSVG(vo, instId, { width: 220 }) }}
+              />
+            )}
+            {showFingers && !vo.piano && vo.frets?.length > 0 && (
+              <p className="text-[12px] font-body text-muted-foreground">
+                {vo.frets.map((f) => (f < 0 ? "✕" : f === 0 ? "○" : f)).join(" ")}
+                {vo.barre ? ` · barre ${vo.barre}` : ""}
               </p>
-              {instrument === "piano" ? (
-                <PianoChordDiagram chord={detail} />
-              ) : (
-                <ChordDiagram chord={detail} numStrings={instrument === "guitar" ? 6 : 4} size="lg" />
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Bottom controls — speaker · dots · fingers (reference layout) */}
+      <div className="shrink-0 flex items-center justify-between px-5 py-3 border-t border-border/40">
+        <button
+          onClick={() => play(voicings[pos])}
+          className="w-12 h-12 rounded-2xl bg-muted/60 border border-border/40 flex items-center justify-center active:scale-95 transition-all"
+          title={isNe ? "बजाउनुहोस्" : "Play chord"}
+        >
+          <Volume2 className="w-5 h-5 text-foreground" />
+        </button>
+        <div className="flex items-center gap-1.5">
+          {voicings.map((_, i) => (
+            <button
+              key={i}
+              onClick={() => gotoPos(i)}
+              className={cn(
+                "rounded-full transition-all",
+                i === pos ? "w-2.5 h-2.5 bg-foreground" : "w-2 h-2 bg-muted-foreground/35"
               )}
-              {/* Chord tones */}
-              <div className="flex items-center gap-1.5 mt-1 mb-3 flex-wrap justify-center">
-                {(instrument === "piano"
-                  ? detail.notes || []
-                  : chordToneNames(detailRoot, detail.type)
-                ).map((n, i) => (
-                  <span key={i} className="px-2 py-0.5 rounded-full bg-muted/50 text-[11px] font-body font-semibold text-foreground">
-                    {n}
-                  </span>
-                ))}
-              </div>
-              <div className="flex gap-2 w-full">
-                <button
-                  onClick={() => playChord(detail)}
-                  className="flex-1 h-10 rounded-xl bg-green-500 text-white text-sm font-body font-semibold flex items-center justify-center gap-2 hover:bg-green-600 active:scale-[0.98] transition-all"
-                >
-                  <Play className="w-4 h-4 fill-white" />
-                  Strum
-                </button>
-                <button
-                  onClick={() => playChord(detail, true)}
-                  className="flex-1 h-10 rounded-xl bg-muted/60 text-foreground text-sm font-body font-semibold flex items-center justify-center gap-2 hover:bg-muted active:scale-[0.98] transition-all"
-                >
-                  <ChevronDown className="w-4 h-4" />
-                  Arpeggio
-                </button>
-              </div>
-            </div>
+              title={`Position ${i + 1}`}
+            />
+          ))}
+          <button
+            onClick={() => play(voicings[pos], true)}
+            className="ml-2 w-8 h-8 rounded-full bg-muted/60 border border-border/40 flex items-center justify-center"
+            title={isNe ? "आर्पेजियो" : "Arpeggio"}
+          >
+            <Play className="w-3.5 h-3.5 text-foreground" />
+          </button>
+        </div>
+        <button
+          onClick={() => setShowFingers((f) => !f)}
+          className={cn(
+            "w-12 h-12 rounded-2xl border flex items-center justify-center active:scale-95 transition-all",
+            showFingers ? "bg-primary/10 border-primary/40 text-primary" : "bg-muted/60 border-border/40 text-muted-foreground"
           )}
-        </DialogContent>
-      </Dialog>
+          title={isNe ? "औंला नम्बर" : "Finger numbers"}
+        >
+          <Hand className="w-5 h-5" />
+        </button>
+      </div>
     </div>
   );
 }

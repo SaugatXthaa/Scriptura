@@ -26,7 +26,7 @@ const A4_OPTIONS = [430, 432, 434, 436, 438, 440, 442, 444, 446, 448, 450];
 
 const isChromatic = (k) => TUNER_INSTR[k]?.head === "none";
 
-export default function TunerView({ instrument = "guitar" }) {
+export default function TunerView({ instrument = "guitar", compact = false }) {
   const [listening, setListening] = useState(false);
   const [targetNote, setTargetNote] = useState(null); // { note, octave } of current target
   const [cents, setCents] = useState(null);           // smoothed deviation from target
@@ -334,7 +334,10 @@ export default function TunerView({ instrument = "guitar" }) {
       <div className="flex items-start justify-center gap-2 px-3 pb-3">
         <div className="flex flex-col gap-2 pt-6">{cfg.pills.left.map(pill)}</div>
         <div
-          className="flex-1 min-w-0 flex justify-center [&_svg]:max-w-full"
+          className={cn(
+            "flex-1 min-w-0 flex justify-center [&_svg]:max-w-full [&_svg]:h-auto [&_svg]:max-h-[300px]",
+            compact && "[&_svg]:max-h-[32vh]"
+          )}
           onClick={onHeadClick}
           dangerouslySetInnerHTML={{ __html: html }}
         />
@@ -482,7 +485,7 @@ export default function TunerView({ instrument = "guitar" }) {
 
         {/* Gauge */}
         <div className="relative flex flex-col items-center px-4 pt-2">
-          <svg viewBox="0 0 300 175" className="w-full max-w-[320px]">
+          <svg viewBox="0 0 300 175" className={cn("w-full", compact ? "max-w-[270px]" : "max-w-[320px]")}>
             {/* outer arc */}
             <path d={arcPath(-50, 50, R)} fill="none" stroke="#22303d" strokeWidth="12" strokeLinecap="round" />
             {/* green in-tune zone (±10 cents) */}
@@ -561,7 +564,7 @@ export default function TunerView({ instrument = "guitar" }) {
         )}
 
         {/* Bottom controls: reference tone + mic */}
-        <div className="relative flex items-center justify-center gap-6 pb-5 pt-1">
+        <div className={cn("relative flex items-center justify-center gap-4 pt-1", compact ? "pb-3" : "pb-5")}>
           <button
             onClick={() => {
               const idx = targetNote
@@ -582,13 +585,14 @@ export default function TunerView({ instrument = "guitar" }) {
           <button
             onClick={listening ? stop : start}
             className={cn(
-              "w-16 h-16 rounded-full flex items-center justify-center shadow-lg active:scale-95 transition-all",
+              "rounded-full flex items-center justify-center shadow-lg active:scale-95 transition-all",
+              compact ? "w-14 h-14" : "w-16 h-16",
               listening
                 ? "bg-green-500 shadow-green-500/30 hover:bg-green-400"
                 : "bg-[#1f3040] border border-white/15 hover:bg-[#25394c]"
             )}
           >
-            {listening ? <Mic className="w-7 h-7 text-white" /> : <MicOff className="w-7 h-7 text-white/70" />}
+            {listening ? <Mic className={compact ? "w-6 h-6 text-white" : "w-7 h-7 text-white"} /> : <MicOff className={compact ? "w-6 h-6 text-white/70" : "w-7 h-7 text-white/70"} />}
           </button>
           <div className="w-11 h-11" />
         </div>
@@ -596,14 +600,16 @@ export default function TunerView({ instrument = "guitar" }) {
         {error && <p className="relative text-center text-xs text-red-400 font-body pb-4 px-4">{error}</p>}
       </div>
 
-      {/* Help text */}
-      <p className="text-center text-[11px] text-muted-foreground font-body mt-3 px-2">
-        {isChromatic(instKey)
-          ? "Chromatic tuner: play any key — the dial shows the nearest note and how far off it is."
-          : auto
-            ? "AUTO finds the string you play. Tap a string circle or tuning peg to hear its reference pitch."
-            : "Manual mode: tap a string to target it, then tune until the needle locks green."}
-      </p>
+      {/* Help text (hidden on the compact full-screen page) */}
+      {!compact && (
+        <p className="text-center text-[11px] text-muted-foreground font-body mt-3 px-2">
+          {isChromatic(instKey)
+            ? "Chromatic tuner: play any key — the dial shows the nearest note and how far off it is."
+            : auto
+              ? "AUTO finds the string you play. Tap a string circle or tuning peg to hear its reference pitch."
+              : "Manual mode: tap a string to target it, then tune until the needle locks green."}
+        </p>
+      )}
     </div>
   );
 

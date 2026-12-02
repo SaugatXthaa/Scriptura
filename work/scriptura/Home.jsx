@@ -59,6 +59,7 @@ export default function Home() {
   const [selectedVerse, setSelectedVerse] = useState(null);
   const [chatTarget, setChatTarget] = useState(null); // friend to open in Messenger
   const [callRequest, setCallRequest] = useState(null); // { friend, video, ts }
+  const [guitarView, setGuitarView] = useState("tuner"); // tuner | chords | metronome
   const [friendsForInvite, setFriendsForInvite] = useState([]); // for group-call invites
 
   // Clear a pending chat hand-off when the user leaves the Chats tab so the
@@ -188,6 +189,22 @@ export default function Home() {
   const handleStartCall = (friend, { video = false } = {}) => {
     setCallRequest({ friend, video, ts: Date.now() });
   };
+
+  // Messenger / friends fire app-wide events: calls from a chat thread and
+  // "create your profile" hand-offs from the Friends tab.
+  useEffect(() => {
+    const onCall = (e) => {
+      const d = e.detail || {};
+      if (d.friend) handleStartCall(d.friend, { video: !!d.video });
+    };
+    const onChats = () => setActiveTab("chats");
+    window.addEventListener("sc-call", onCall);
+    window.addEventListener("sc-goto-chats", onChats);
+    return () => {
+      window.removeEventListener("sc-call", onCall);
+      window.removeEventListener("sc-goto-chats", onChats);
+    };
+  }, []);
 
   // Bookmark helpers
   const isBookmarked = (bookId, chapter, verse) =>
@@ -416,7 +433,7 @@ export default function Home() {
                 language={language}
                 onNavigateTo={handleNavigateTo}
                 onNavigateTab={setActiveTab}
-                onSideBySide={() => { setSideBySide(true); setActiveTab("read"); }}
+                onGuitarTool={(v) => { setGuitarView(v); setActiveTab("guitar"); }}
                 bookmarksCount={bookmarks.length}
               />
             ) : activeTab === "friends" ? (
@@ -441,7 +458,7 @@ export default function Home() {
             ) : activeTab === "childrens" ? (
               <ChildrensBibleTab language={language} onNavigateTo={handleNavigateTo} />
             ) : activeTab === "guitar" ? (
-              <GuitarTunerTab />
+              <GuitarTunerTab view={guitarView} onBack={() => setActiveTab("home")} isNe={language === "ne"} />
             ) : activeTab === "favorites" ? (
               <FavoritesView
                 bookmarks={bookmarks}
@@ -494,7 +511,7 @@ export default function Home() {
             {BOTTOM_TABS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
-                onClick={() => setActiveTab(id)}
+                onClick={() => { if (id === "guitar") setGuitarView("tuner"); setActiveTab(id); }}
                 className={cn(
                   "flex-1 flex flex-col items-center justify-center py-2.5 gap-1 text-[10px] font-body font-medium transition-colors",
                   activeTab === id ? "text-primary" : "text-muted-foreground"

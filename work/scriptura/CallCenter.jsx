@@ -13,6 +13,7 @@ import {
   stopStream,
   createRingtone,
 } from "@/lib/peerCall";
+import { getSharedPeer, peerIdFor, getProfile } from "@/lib/p2pChat";
 
 const RING_TIMEOUT_MS = 45000;
 
@@ -100,104 +101,90 @@ export default function CallCenter({ currentUser, callRequest, onCallHandled, la
     return `${m}:${sec}`;
   };
 
-  // ── Register our peer id so friends can reach us (incoming calls) ──────────
+  // ── Reachability: the shared chat Peer (p2pChat) carries calls too, so the
+  // device answers on one id for chat + audio + video. Wait for it to open and
+  // register the incoming-call handler on it.
   useEffect(() => {
     if (!currentUser) return undefined;
     let cancelled = false;
+    let boundPeer = null;
 
     (async () => {
-      try {
-        const Peer = await loadPeerJS();
-        if (cancelled || peerRef.current) return;
-        const peer = new Peer(peerIdForUser(userIdOf(currentUser)), getPeerOptions());
-        peerRef.current = peer;
-
-        peer.on("open", () => setPeerError(null));
-
-        peer.on("call", (call) => {
-          // Only one call at a time: auto-decline when already in a call.
-          if (phaseRef.current !== "idle") {
-            try { call.close(); } catch { /* closed */ }
-            return;
-          }
-          const meta = call.metadata || {};
-          setRemoteInfo({ name: meta.name || meta.from_email || "Unknown", video: Boolean(meta.video) });
-          setPeerError(null);
-          setStatusText(isNe ? "आउँदै..." : "Incoming call...");
-          setPhase("incoming");
-          phaseRef.current = "incoming";
-          callRef.current = call;
-          ringtoneRef.current.start();
-          ringTimerRef.current = setTimeout(() => endCall(isNe ? "उत्तर नआएको कल" : "Missed call"), RING_TIMEOUT_MS);
-
-          // When the app is backgrounded, surface the incoming call through
-          // the service worker so the OS shows a notification (Android/PWA).
-          if (document.hidden && "serviceWorker" in navigator) {
-            navigator.serviceWorker.ready.then((reg) => {
-              reg.active?.postMessage({
-                type: "show-notification",
-                title: isNe ? "आउँदै कल" : "Incoming call",
-                body: meta.name || meta.from_email || "Scriptura user",
-                tag: "scriptura-call",
-                url: "/",
-              });
-            }).catch(() => { /* SW unavailable — visual ringer still shown */ });
-          }
-
-          call.on("stream", (remoteStream) => {
-            remoteStreamRef.current = remoteStream;
-            startDurationTimer();
-            setPhase("active");
-            phaseRef.current = "active";
-            ringtoneRef.current.stop();
-            if (ringTimerRef.current) { clearTimeout(ringTimerRef.current); ringTimerRef.current = null; }
-          });
-          call.on("close", () => {
-            if (phaseRef.current !== "idle") endCall(isNe ? "कल समाप्त भयो" : "Call ended");
-          });
-        });
-
-        peer.on("disconnected", () => {
-          // Signaling socket dropped — rejoin so we stay reachable.
-          if (!peer.destroyed && !cancelled) peer.reconnect();
-        });
-
-        peer.on("error", (err) => {
-          if (err?.type === "peer-unavailable") {
-            endCall(isNe ? "साथी अनलाइन छैन" : "Friend is not online right now");
-          } else if (err?.type === "browser-incompatible") {
-            setPeerError(isNe ? "यो ब्राउजरले कल समर्थन गर्दैन" : "This browser does not support calls");
-          } else if (err?.type === "network" || err?.type === "server-error") {
-            setPeerError(isNe ? "कल सेवासँग जडान गर्न सकिएन" : "Could not reach the call service");
-          } else if (err?.type === "unavailable-id") {
-            // Another tab/window is already registered with this id — calls still
-            // work from the other tab, so just note it.
-            setPeerError(isNe ? "कल अर्को ट्याबमा खुला छ" : "Calls are already active in another tab");
-          }
-        });
-      } catch (err) {
-        if (!cancelled) setPeerError(err.message || "Call service failed to load");
+      // The chat engine boots on mount; poll briefly until the shared Peer is up.
+      for (let i = 0; i < 120 && !cancelled; i++) {
+        const shared = getSharedPeer();
+        if (shared && !shared.destroyed && shared.open) { boundPeer = shared; break; }
+        await new Promise((r) => setTimeout(r, 250));
       }
+      if (cancelled) return;
+      if (!boundPeer) {
+        setPeerError(isNe ? "कल सेवा जडान हुन सकेन" : "Could not reach the call service");
+        return;
+      }
+
+      boundPeer.on("call", (call) => {
+        // Only one call at a time: auto-decline when already in a call.
+        if (phaseRef.current !== "idle") {
+          try { call.close(); } catch { /* closed */ }
+          return;
+        }
+        const meta = call.metadata || {};
+        setRemoteInfo({ name: meta.name || "Unknown", u: meta.u || null, video: Boolean(meta.video) });
+        setPeerError(null);
+        setStatusText(isNe ? "आउँदै..." : "Incoming call...");
+        setPhase("incoming");
+        phaseRef.current = "incoming";
+        callRef.current = call;
+        ringtoneRef.current.start();
+        ringTimerRef.current = setTimeout(() => endCall(isNe ? "उत्तर नआएको कल" : "Missed call"), RING_TIMEOUT_MS);
+
+        // When the app is backgrounded, surface the incoming call through
+        // the service worker so the OS shows a notification (Android/PWA).
+        if (document.hidden && "serviceWorker" in navigator) {
+          navigator.serviceWorker.ready.then((reg) => {
+            reg.active?.postMessage({
+              type: "show-notification",
+              title: isNe ? "आउँदै कल" : "Incoming call",
+              body: meta.name || "Scriptura user",
+              tag: "scriptura-call",
+              url: "/",
+            });
+          }).catch(() => { /* SW unavailable — visual ringer still shown */ });
+        }
+
+        call.on("stream", (remoteStream) => {
+          remoteStreamRef.current = remoteStream;
+          startDurationTimer();
+          setPhase("active");
+          phaseRef.current = "active";
+          ringtoneRef.current.stop();
+          if (ringTimerRef.current) { clearTimeout(ringTimerRef.current); ringTimerRef.current = null; }
+        });
+        call.on("close", () => {
+          if (phaseRef.current !== "idle") endCall(isNe ? "कल समाप्त भयो" : "Call ended");
+        });
+      });
     })();
 
     return () => {
       cancelled = true;
       cleanupMedia();
-      if (peerRef.current) {
-        peerRef.current.destroy();
-        peerRef.current = null;
-      }
+      boundPeer = null;
+      // The shared Peer stays alive — chat owns its lifecycle.
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser?.id]);
 
-  // ── Outgoing call trigger from Home ─────────────────────────────────────────
+  // ── Outgoing call trigger from Home / chat / friends ────────────────────────
   const startOutgoing = useCallback(async (friend, video) => {
-    if (!peerRef.current || peerRef.current.destroyed) {
+    const shared = getSharedPeer();
+    if (!shared || shared.destroyed || !shared.open) {
       toast.error(isNe ? "कल सेवा तयार छैन" : "Call service is not ready yet");
       return;
     }
-    if (!friend?.userId) {
+    peerRef.current = shared;
+    const handle = friend?.u || friend?.userId;
+    if (!handle) {
       toast.error(isNe ? "यो साथीको खाता प्रोफाइलसँग जोडिएको छैन — कल गर्न मिल्दैन" : "This friend's account is not linked yet — cannot call");
       return;
     }
@@ -211,12 +198,12 @@ export default function CallCenter({ currentUser, callRequest, onCallHandled, la
       localStreamRef.current = localStream;
       setMicOn(true);
       setCamOn(video);
-      setRemoteInfo({ name: friend.name || friend.email, video });
+      setRemoteInfo({ name: friend.name || friend.n || "Friend", u: handle, video });
       setPhase("outgoing");
       phaseRef.current = "outgoing";
 
-      const call = peerRef.current.call(peerIdForUser(friend.userId), localStream, {
-        metadata: { name: currentUser?.full_name || currentUser?.email || "Scriptura user", video },
+      const call = shared.call(peerIdFor(handle), localStream, {
+        metadata: { name: getProfile()?.n || "Scriptura user", u: getProfile()?.u || null, video },
       });
       callRef.current = call;
 

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Bell, BellOff, Clock, Plus, Trash2, BookOpen, Heart, Hand, Bookmark, StickyNote, Columns2, ChevronDown, ChevronUp } from "lucide-react";
+import { Bell, BellOff, Clock, Plus, Trash2, BookOpen, Heart, Hand, Bookmark, StickyNote, Guitar, Timer, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -10,7 +10,7 @@ import ReadingProgress from "./ReadingProgress";
 
 const PRAYER_TIMES = ["06:00", "09:00", "12:00", "15:00", "18:00", "21:00"];
 
-export default function DailyVerseTab({ language, onNavigateTo, onNavigateTab, onSideBySide, bookmarksCount = 0 }) {
+export default function DailyVerseTab({ language, onNavigateTo, onNavigateTab, onGuitarTool, bookmarksCount = 0 }) {
   const { getAllNotes, setVerseNote } = useAppContext();
   const [showNotes, setShowNotes] = useState(false);
 
@@ -136,7 +136,8 @@ export default function DailyVerseTab({ language, onNavigateTo, onNavigateTab, o
     { id: "prayer", icon: Hand, label: isNe ? "प्रार्थना" : "Prayer", color: "text-blue-500", bg: "bg-blue-500/10", onClick: () => onNavigateTab?.("prayer") },
     { id: "bookmarks", icon: Bookmark, label: isNe ? "बुकमार्क" : "Bookmarks", color: "text-red-500", bg: "bg-red-500/10", badge: bookmarksCount, onClick: () => onNavigateTab?.("favorites") },
     { id: "notes", icon: StickyNote, label: isNe ? "नोटहरू" : "Notes", color: "text-amber-500", bg: "bg-amber-500/10", badge: notes.length, onClick: () => setShowNotes(!showNotes) },
-    { id: "sidebyside", icon: Columns2, label: isNe ? "साइड बाइ साइड" : "Side by Side", color: "text-green-500", bg: "bg-green-500/10", onClick: () => onSideBySide?.() },
+    { id: "chords", icon: Guitar, label: isNe ? "कॉर्ड लाइब्रेरी" : "Chords Library", color: "text-purple-500", bg: "bg-purple-500/10", onClick: () => onGuitarTool?.("chords") },
+    { id: "metronome", icon: Timer, label: isNe ? "मेट्रोनोम" : "Metronome", color: "text-indigo-500", bg: "bg-indigo-500/10", onClick: () => onGuitarTool?.("metronome") },
   ];
 
   return (
