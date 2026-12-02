@@ -1,4 +1,0 @@
-[base44] No Base44 backend configured — VITE_BASE44_APP_BASE_URL is not set, so /api requests have nowhere to go.
-[base44] Run the app through the Base44 CLI instead:
-[base44]   base44 dev           app + local backend (throwaway local data)
-[base44]   base44 dev --remote  app + your app's real backend (production data)
