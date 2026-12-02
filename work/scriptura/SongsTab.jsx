@@ -245,10 +245,10 @@ export default function SongsTab({ language }) {
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         </div>
 
-        {/* Category pills */}
-        {(view === "category" || view === "other") && (
+        {/* Category pills — the 3 reference categories (Other Songs lives in the 3-dots menu) */}
+        {view === "category" && (
           <div className="flex gap-1.5 mb-3 p-1 bg-muted/30 rounded-xl">
-            {BOOKS.map((cat) => (
+            {BOOKS.filter((cat) => cat.id !== "songs").map((cat) => (
               <button
                 key={cat.id}
                 onClick={() => { setActiveCategory(cat.id); setView("category"); }}

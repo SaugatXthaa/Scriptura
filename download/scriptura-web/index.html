@@ -8,37 +8,41 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Crimson+Pro:wght@400;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#0d0f0e; --panel:#161917; --panel2:#1d211e; --line:rgba(255,255,255,.08);
-  --ink:#eef3ee; --mut:#9aa5a0; --dim:#6b7671;
-  --grn:#22c55e; --grn2:#4ade80; --grnsoft:rgba(34,197,94,.15);
-  --blu:#4aa8e8; --org:#f5993d; --pur:#c94ff0; --gd:#3ddc84; --red:#ef4444;
+  /* reference-app light cream palette (same tokens as the React app) */
+  --bg:hsl(40,30%,97%); --panel:hsl(40,25%,99%); --panel2:hsl(40,20%,94%);
+  --line:hsl(38,20%,88%);
+  --ink:hsl(222,47%,11%); --mut:hsl(220,10%,46%); --dim:hsl(220,10%,62%);
+  --primary:hsl(225,45%,22%); --acc:hsl(38,70%,50%);
+  --grn:#22c55e; --grn2:#16a34a; --grnsoft:rgba(34,197,94,.12);
+  --blu:#3b82f6; --org:#ea580c; --pur:#9333ea; --gd:#eab308; --red:#ef4444;
 }
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
-body{background:#000; color:var(--ink); height:100dvh; overflow:hidden;
+body{background:#e7e2d8; color:var(--ink); height:100dvh; overflow:hidden;
   font-family:Inter,"Noto Sans Devanagari",system-ui,-apple-system,sans-serif; font-size:15px; line-height:1.45}
 button{font-family:inherit;border:none;background:none;cursor:pointer;color:inherit;padding:0}
 input,select{font-family:inherit}
 
 /* mobile app shell — phone column on desktop, full screen on mobile */
 #app{height:100dvh;max-width:520px;margin:0 auto;display:flex;flex-direction:column;background:var(--bg);
-  position:relative;box-shadow:0 0 60px rgba(0,0,0,.6)}
+  position:relative;box-shadow:0 0 50px rgba(40,35,20,.14)}
 @media (min-width:560px){ #app{border-left:1px solid var(--line);border-right:1px solid var(--line)} }
 .wrap{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 16px 24px;scrollbar-width:none}
 .wrap::-webkit-scrollbar{display:none}
 
 /* bottom tab bar — clean minimal like the reference */
-.tabbar{flex:0 0 auto;display:flex;background:rgba(12,14,13,.97);border-top:1px solid var(--line);
-  padding:6px 6px calc(8px + env(safe-area-inset-bottom));z-index:60}
+.tabbar{flex:0 0 auto;display:flex;background:rgba(253,251,247,.97);border-top:1px solid var(--line);
+  padding:6px 4px calc(8px + env(safe-area-inset-bottom));z-index:60}
 .tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:5px 0 2px;
-  color:#7d8681;font-size:11px;font-weight:600}
-.tabbar button svg{width:22px;height:22px}
-.tabbar button.on{color:var(--grn2)}
+  color:var(--mut);font-size:10.5px;font-weight:500;min-width:0}
+.tabbar button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tabbar button svg{width:21px;height:21px}
+.tabbar button.on{color:var(--primary)}
 
 /* generic */
 .chiprow{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;scrollbar-width:none}
 .chiprow::-webkit-scrollbar{display:none}
-.chip{flex:0 0 auto;min-width:38px;height:36px;padding:0 12px;border-radius:99px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;background:rgba(255,255,255,.06);color:var(--ink)}
+.chip{flex:0 0 auto;min-width:38px;height:36px;padding:0 12px;border-radius:99px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;background:hsla(225,25%,50%,.08);color:var(--ink)}
 .chip.on{background:var(--grn);color:#fff}
 .chip.ghost.on{background:var(--grnsoft);color:var(--grn2);outline:1.5px solid rgba(34,197,94,.4)}
 .note{font-size:11px;color:var(--dim);text-align:center;margin:10px 0 0}
@@ -52,21 +56,21 @@ input,select{font-family:inherit}
 .songrow .meta{font-size:11.5px;color:var(--mut);margin-top:2px}
 
 /* ── lyrics screen ─────────────────────────────── */
-.lyrhead{position:sticky;top:0;z-index:40;background:rgba(13,15,14,.96);backdrop-filter:blur(6px);padding:12px 0 4px;border-bottom:1px solid var(--line)}
+.lyrhead{position:sticky;top:0;z-index:40;background:rgba(252,250,246,.96);backdrop-filter:blur(6px);padding:12px 0 4px;border-bottom:1px solid var(--line)}
 .lh-top{display:flex;align-items:center;gap:8px}
-.iconb{width:36px;height:36px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.07);flex:0 0 auto;color:var(--ink)}
+.iconb{width:36px;height:36px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:hsla(225,25%,50%,.08);flex:0 0 auto;color:var(--ink)}
 .songtitle{flex:1;text-align:center;font-weight:700;font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lh-mid{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 2px 6px}
 .keybox{text-align:center;min-width:50px}
 .keybox b{display:block;font-size:19px;font-weight:800}
 .keybox span{font-size:10px;color:var(--dim)}
-.langt{display:flex;background:rgba(255,255,255,.07);border-radius:99px;padding:3px}
+.langt{display:flex;background:hsla(225,25%,50%,.08);border-radius:99px;padding:3px}
 .langt button{padding:6px 14px;border-radius:99px;font-size:12.5px;font-weight:700;color:var(--mut)}
 .langt button.on{background:var(--grn);color:#fff}
 .toolbar{display:flex;gap:6px;align-items:center;overflow-x:auto;padding:4px 0 10px;scrollbar-width:none}
 .toolbar::-webkit-scrollbar{display:none}
-.tb{flex:0 0 auto;display:flex;align-items:center;gap:5px;padding:6px 10px;border-radius:11px;background:rgba(255,255,255,.07);font-size:12px;font-weight:700;color:var(--ink)}
-.tb button{padding:2px 8px;border-radius:7px;font-size:13px;font-weight:800;background:rgba(255,255,255,.1);color:var(--ink)}
+.tb{flex:0 0 auto;display:flex;align-items:center;gap:5px;padding:6px 10px;border-radius:11px;background:hsla(225,25%,50%,.08);font-size:12px;font-weight:700;color:var(--ink)}
+.tb button{padding:2px 8px;border-radius:7px;font-size:13px;font-weight:800;background:hsla(225,25%,50%,.12);color:var(--ink)}
 .tb .val{min-width:26px;text-align:center}
 .tb.on{background:var(--grn);color:#fff}
 .tb.on button{background:rgba(255,255,255,.25);color:#fff}
@@ -108,7 +112,7 @@ input,select{font-family:inherit}
 .cline.co .chd{font-family:Inter,sans-serif; font-weight:700; font-size:var(--cfs); color:var(--grn2); line-height:1}
 
 /* ── Select tuning pages ─────────────────────── */
-.pghead{display:flex;align-items:center;padding:12px 2px 10px;position:sticky;top:0;background:rgba(13,15,14,.96);backdrop-filter:blur(8px);z-index:40;border-bottom:1px solid var(--line)}
+.pghead{display:flex;align-items:center;padding:12px 2px 10px;position:sticky;top:0;background:rgba(252,250,246,.96);backdrop-filter:blur(8px);z-index:40;border-bottom:1px solid var(--line)}
 .pghead b{flex:1;text-align:center;font-size:17px;font-weight:700}
 .pghead .sp{width:40px}
 .pghead button{width:40px;height:40px;display:flex;align-items:center;justify-content:center;color:var(--ink)}
@@ -127,7 +131,7 @@ input,select{font-family:inherit}
 .npill{background:#26292c;color:#cfd4d8;font-size:11.5px;font-weight:700;padding:4px 7px;border-radius:7px;font-family:Inter,sans-serif;white-space:nowrap}
 
 /* ── GuitarTuna tuner ──────────────────────────── */
-.ttop{display:flex;align-items:center;justify-content:space-between;padding:14px 2px 2px}
+.ttop{display:flex;align-items:center;justify-content:space-between;padding:8px 2px 0}
 .wordmark{font-size:clamp(22px,6vw,28px);font-weight:800;letter-spacing:-.02em}
 .wordmark em{font-style:normal;color:var(--grn2)}
 .auto{display:flex;align-items:center;gap:9px;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--mut)}
@@ -141,13 +145,13 @@ input,select{font-family:inherit}
 .instname svg{vertical-align:-1px;margin-left:2px;color:var(--mut)}
 .instgo{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 6px;text-align:left}
 .instctl{display:flex;gap:6px}
-.msel{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:9px;height:32px;font-size:11.5px;font-weight:600;padding:0 6px;max-width:130px}
+.msel{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:9px;height:32px;font-size:11.5px;font-weight:600;padding:0 6px;max-width:130px}
 .tunerstage{position:relative;border-radius:20px;background:
   linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
   linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
   background-size:26px 26px; background-color:#101312;
   padding:8px 8px 14px; overflow:hidden}
-.needlezone{position:relative;height:120px}
+.needlezone{position:relative;height:clamp(92px,15dvh,120px)}
 .nline{position:absolute;left:50%;top:0;bottom:0;width:2px;background:rgba(255,255,255,.28);transform:translateX(-50%);transition:none}
 .ncirc{position:absolute;left:50%;top:30px;width:60px;height:60px;margin-left:-30px;border-radius:99px;border:3.5px solid rgba(255,255,255,.88);background:transparent;transition:transform .08s linear;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;color:var(--ink)}
 .ncirc.intune{border-color:var(--grn2);box-shadow:0 0 22px rgba(74,222,128,.35);color:var(--grn2)}
@@ -159,21 +163,29 @@ input,select{font-family:inherit}
 .nbig b{font-size:34px;font-weight:800}
 .nbig span{font-size:14px;color:var(--mut);font-weight:600}
 .stpill{display:block;margin:4px auto 0;max-width:92%;background:rgba(255,255,255,.08);color:var(--ink);
-  border-radius:22px;padding:12px 18px;font-size:14.5px;text-align:center;font-weight:500}
+  border-radius:22px;padding:9px 16px;font-size:13.5px;text-align:center;font-weight:500}
 .stpill.intune{background:var(--grnsoft);color:var(--grn2);font-weight:700}
 .stpill .hz{font-size:11px;color:var(--dim);margin-left:8px}
-.headwrap{display:flex;align-items:flex-start;justify-content:center;gap:2px;padding-top:16px}
-.scol{display:flex;flex-direction:column;gap:clamp(10px,2.5vw,16px);justify-content:flex-start;padding-top:14px}
+.headwrap{display:flex;align-items:flex-start;justify-content:center;gap:2px;padding-top:8px}
+.scol{display:flex;flex-direction:column;gap:clamp(8px,2vw,13px);justify-content:flex-start;padding-top:8px}
 .scirc{width:clamp(44px,12vw,54px);height:clamp(44px,12vw,54px);border-radius:99px;background:#1e2220;border:1px solid rgba(255,255,255,.07);color:var(--ink);font-size:16px;font-weight:700;flex:0 0 auto}
 .scirc.hit{background:#2b332e;border-color:rgba(74,222,128,.55);color:var(--grn2)}
 .scirc.lock{background:var(--grn);border-color:var(--grn2);color:#fff}
 .scirc svg{pointer-events:none}
-.microw{display:flex;justify-content:center;padding-top:12px}
-.micb{width:56px;height:56px;border-radius:99px;background:#1e2220;border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.7)}
+.microw{display:flex;justify-content:center;padding-top:6px}
+.micb{width:48px;height:48px;border-radius:99px;background:#1e2220;border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.7)}
 .micb.on{background:var(--grn);color:#fff;border-color:transparent}
 .voldot{width:100%;height:4px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:10px}
 .voldot i{display:block;height:100%;width:0;background:var(--blu);transition:width .1s}
-.micnote{background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.25);border-radius:12px;padding:10px 12px;font-size:11.5px;color:var(--grn2);margin:10px 0}
+.micnote{background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.25);border-radius:12px;padding:8px 10px;font-size:11px;color:var(--grn2);margin:8px 0}
+@media (max-height:900px){ .micnote{display:none} .nbig b{font-size:30px} }
+@media (max-height:760px){
+  .needlezone{height:76px}
+  .headwrap img{height:clamp(120px,20dvh,170px)!important}
+  .scirc{width:clamp(40px,11vw,48px);height:clamp(40px,11vw,48px)}
+  .ttop{padding-top:4px}
+  .stpill{padding:7px 14px;font-size:12.5px}
+}
 
 /* ── Chord library (GuitarTuna style) ──────────── */
 .clhead{display:flex;align-items:center;padding:12px 2px 0}
@@ -188,9 +200,10 @@ input,select{font-family:inherit}
 .typerow::-webkit-scrollbar{display:none}
 .typerow button{flex:0 0 auto;font-size:clamp(22px,6.5vw,32px);color:#828a85;font-family:Georgia,serif;line-height:1}
 .typerow button.on{color:#fff;font-weight:600}
-.pager{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin-top:6px}
+.pager{display:flex;flex-direction:column;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;
+  margin-top:6px;height:calc(100dvh - 348px);min-height:280px}
 .pager::-webkit-scrollbar{display:none}
-.page{flex:0 0 100%;scroll-snap-align:center;display:flex;align-items:center;justify-content:center;padding:10px 0}
+.page{flex:0 0 100%;scroll-snap-align:center;display:flex;align-items:center;justify-content:center;padding:8px 0}
 .dots{display:flex;gap:10px;justify-content:center;align-items:center}
 .dots i{width:12px;height:12px;border-radius:99px;background:#8a8d90}
 .dots i.on{background:#fff;width:13px;height:13px}
@@ -226,29 +239,37 @@ input,select{font-family:inherit}
 .tspill{display:inline-block;border:2px solid #4a504c;border-radius:99px;padding:10px 30px;font-size:17px;font-weight:700;color:var(--ink)}
 .tspillwrap span{display:block;font-size:14px;color:var(--mut);margin-top:6px}
 
-/* ── light theme (music stages keep their dark palette via .stagedark) ── */
-[data-theme="light"]{
-  --bg:#f2f5f2; --panel:#ffffff; --panel2:#eef1ee; --line:rgba(10,20,12,.1);
-  --ink:#151b16; --mut:#5c675f; --dim:#8a958c;
+/* ── dark theme (opt-in via Settings; music stages keep their dark palette
+   via .stagedark in both themes) ── */
+[data-theme="dark"]{
+  --bg:#0d0f0e; --panel:#161917; --panel2:#1d211e; --line:rgba(255,255,255,.08);
+  --ink:#eef3ee; --mut:#9aa5a0; --dim:#6b7671; --primary:#4ade80; --acc:#f5993d;
+  --grn2:#4ade80;
 }
-[data-theme="light"] body{background:#dfe4df}
-[data-theme="light"] .tabbar{background:rgba(255,255,255,.97)}
-[data-theme="light"] .lyrhead,[data-theme="light"] .pghead{background:rgba(242,245,242,.96)}
+[data-theme="dark"] body{background:#000}
+[data-theme="dark"] .tabbar{background:rgba(12,14,13,.97)}
+[data-theme="dark"] .lyrhead,[data-theme="dark"] .pghead{background:rgba(13,15,14,.96)}
+[data-theme="dark"] .appbar{background:rgba(13,15,14,.96)}
+[data-theme="dark"] .appbar .logob{background:rgba(255,255,255,.08)}
+[data-theme="dark"] .appbar .hsearch{background:rgba(255,255,255,.07)}
+[data-theme="dark"] .minib{background:rgba(255,255,255,.07)}
 .stagedark{--bg:#0d0f0e; --panel:#161917; --panel2:#1d211e; --line:rgba(255,255,255,.08);
   --ink:#eef3ee; --mut:#9aa5a0; --dim:#6b7671; background:var(--bg); color:var(--ink)}
-[data-theme="light"] .stagedark .chip{background:rgba(10,20,12,.08); color:#151b16}
-[data-theme="light"] .stagedark .chip.on{background:var(--grn); color:#fff}
+.stagedark .chip{background:rgba(255,255,255,.06); color:var(--ink)}
+.stagedark .chip.on{background:var(--grn); color:#fff}
 #app{max-width:760px}
 
 /* ── app top bar ── */
-.appbar{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);
-  background:rgba(13,15,14,.96);backdrop-filter:blur(8px);position:sticky;top:0;z-index:55}
-[data-theme="light"] .appbar{background:rgba(255,255,255,.96)}
-.appbar .logo{width:30px;height:30px;border-radius:9px;background:var(--grn);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:15px;flex:0 0 auto}
-.appbar b{font-size:16px;font-weight:800;letter-spacing:-.01em}
-.appbar b em{font-style:normal;color:var(--grn2)}
-.appbar .grow{flex:1}
-.appbar button{color:var(--mut);display:flex;align-items:center}
+.appbar{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);
+  background:rgba(253,251,247,.92);backdrop-filter:blur(12px);position:sticky;top:0;z-index:55}
+.appbar .logob{width:40px;height:40px;border-radius:11px;background:#fff;border:1px solid var(--line);
+  display:flex;align-items:center;justify-content:center;flex:0 0 auto;color:var(--primary)}
+.appbar .hsearch{flex:1;min-width:0;max-width:430px;display:flex;align-items:center;gap:8px;padding:9px 12px;
+  border:1px solid var(--line);border-radius:11px;background:hsla(40,20%,94%,.55);
+  color:var(--mut);font-size:14px;font-weight:500;text-align:left}
+.appbar .hsearch svg{flex:0 0 auto}
+.appbar .gearb{width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;
+  color:var(--mut);flex:0 0 auto}
 
 /* ── daily view ── */
 .dv-hero{padding:18px 2px 6px}
@@ -260,9 +281,8 @@ input,select{font-family:inherit}
 .dv-card blockquote{margin:10px 0 8px;font-family:"Crimson Pro",Georgia,serif;font-size:19px;line-height:1.5;color:var(--ink)}
 .dv-card .ref{font-size:13px;font-weight:700;color:var(--grn2)}
 .dv-card .acts{display:flex;gap:8px;margin-top:12px}
-.minib{display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:99px;background:rgba(255,255,255,.07);
+.minib{display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:99px;background:hsla(225,25%,50%,.08);
   font-size:12px;font-weight:600;color:var(--ink)}
-[data-theme="light"] .minib{background:rgba(10,20,12,.07)}
 .minib.on{background:var(--grn);color:#fff}
 .quickgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 .quick{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);
@@ -345,22 +365,101 @@ input,select{font-family:inherit}
 .stepb span{min-width:26px;text-align:center;font-weight:800;font-size:14px}
 select.ssel{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;font-family:inherit;font-weight:600;max-width:200px}
 
+/* ── reference-app chrome (light cream) ───────────────────────────────── */
+.secrow{display:flex;align-items:center;gap:8px;padding:14px 2px 10px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.secrow svg{width:18px;height:18px;color:var(--primary);flex:0 0 auto}
+.secrow span{font-size:15px;font-weight:600;color:var(--primary)}
+.dvh2{display:flex;align-items:center;gap:8px;margin:0 0 14px}
+.dvh2 svg{width:18px;height:18px;color:var(--acc);flex:0 0 auto}
+.dvh2 h2{margin:0;font-family:"Crimson Pro",Georgia,serif;font-size:18px;font-weight:600;color:var(--ink)}
+.dvh2 .pct{margin-left:auto;font-family:Inter,sans-serif;font-size:14px;font-weight:700;color:var(--acc)}
+.rpbar{height:8px;border-radius:99px;background:var(--panel2);overflow:hidden;margin-bottom:10px}
+.rpbar i{display:block;height:100%;background:var(--acc);border-radius:99px;transition:width .7s}
+.rpsub{font-size:12.5px;color:var(--mut);margin:0 0 12px}
+.nextch{width:100%;display:flex;align-items:center;gap:10px;padding:13px 16px;border-radius:14px;
+  border:1px solid hsla(225,45%,22%,.3);background:hsla(225,45%,22%,.05);text-align:left;color:var(--ink)}
+.nextch .nc-kicker{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);font-weight:500;margin-bottom:2px}
+.nextch .nc-title{display:block;font-size:14.5px;font-weight:600;color:var(--ink)}
+.nextch svg{color:var(--primary);flex:0 0 auto}
+.rphint{font-size:12.5px;color:var(--mut);text-align:center;padding:6px 0 2px}
+.votdcard{background:var(--panel);border:1px solid hsla(38,20%,70%,.45);border-radius:16px;padding:18px;
+  box-shadow:0 1px 2px rgba(30,40,60,.05);text-align:left;cursor:default}
+.votdcard blockquote{margin:0 0 8px;font-family:"Crimson Pro",Georgia,serif;font-size:17.5px;line-height:1.55;color:var(--ink);font-style:italic}
+.votdcard blockquote.vne{font-family:"Noto Sans Devanagari",Inter,sans-serif;font-style:normal;font-size:14px;line-height:1.75;color:hsl(222,25%,28%)}
+.votdcard .vref{font-size:12px;font-weight:600;color:var(--mut);margin:0 0 14px}
+.votdcard .vdiv{height:1px;background:hsl(38,20%,88%);position:relative;margin:0 0 14px}
+.votdcard .vdiv span{position:absolute;top:-9px;left:50%;transform:translateX(-50%);background:var(--panel);padding:0 10px;font-size:12px;color:var(--mut)}
+.votd-lab{font-size:11px;font-weight:700;letter-spacing:.18em;color:var(--acc);text-transform:uppercase;margin:0 0 12px}
+.qa-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.qa{display:flex;align-items:center;gap:12px;padding:13px;border-radius:16px;border:1px solid var(--line);background:var(--panel);text-align:left}
+.qa .qi{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.qa .qi svg{width:20px;height:20px}
+.qa b{font-size:14px;font-weight:600;color:var(--ink);display:block}
+.qa small{font-size:11px;color:var(--mut)}
+.prayadd{display:flex;gap:8px;margin-bottom:12px}
+.prayadd input{font-family:inherit;font-size:13.5px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:9px 12px;outline:none}
+.prayadd input.pt{width:110px;flex:0 0 auto}
+.prayadd input.pl{flex:1;min-width:0}
+.prayadd button{width:38px;height:38px;border-radius:11px;background:var(--primary);color:#fff;font-size:20px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.prayrow{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--panel);margin-bottom:8px}
+.prayrow time{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;width:52px;flex:0 0 auto;color:var(--ink)}
+.prayrow span{flex:1;font-size:13.5px;color:var(--ink)}
+.timechip{padding:6px 11px;border-radius:99px;border:1px solid var(--line);font-size:12px;font-weight:600;color:var(--mut)}
+.timechip.on{background:var(--primary);color:#fff;border-color:var(--primary)}
+.weekrow{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:14px;border:1px solid var(--line);margin-bottom:6px;background:var(--panel)}
+.weekrow.today{border-color:hsla(225,45%,22%,.4);background:hsla(225,45%,22%,.04)}
+.weekrow b{font-size:12px;width:36px;flex:0 0 auto;color:var(--mut)}
+.weekrow.today b{color:var(--primary);font-weight:700}
+.weekrow p{flex:1;font-size:12px;color:hsl(222,15%,35%);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.weekrow span{font-size:10.5px;color:var(--dim);flex:0 0 auto}
+.songcardhead{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:12px}
+.songcardhead .stile{width:40px;height:40px;border-radius:12px;background:var(--grnsoft);display:flex;align-items:center;justify-content:center;color:var(--grn2);flex:0 0 auto}
+.songcardhead h1{flex:1;margin:0;font-family:"Crimson Pro",Georgia,serif;font-size:19px;font-weight:700;color:var(--ink);text-align:left}
+.songcardhead .iconb{background:none}
+.bookpills{display:flex;gap:6px;background:var(--panel2);border-radius:14px;padding:4px;margin-bottom:12px}
+.bookpills button{flex:1;padding:9px 4px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--mut);white-space:nowrap}
+.bookpills button.on{background:var(--grn);color:#fff;box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.cnt{text-align:right;font-size:11.5px;color:var(--dim);margin:0 0 8px}
+.ddwrap{position:relative}
+.ddmenu{position:absolute;right:0;top:6px;z-index:70;background:var(--panel);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 12px 34px rgba(20,30,50,.2);min-width:220px;overflow:hidden;padding:4px;text-align:left}
+.ddmenu button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:11px 14px;font-size:14px;font-weight:500;color:var(--ink)}
+.ddmenu button:hover,.ddmenu button.on{background:var(--panel2)}
+.ddmenu .ddhd{padding:8px 14px 4px;font-size:10.5px;font-weight:700;letter-spacing:.08em;color:var(--dim);text-transform:uppercase}
+.ddmenu.scroll{max-height:320px;overflow-y:auto}
+.bhead2{display:flex;align-items:center;gap:8px;padding:10px 2px 6px}
+.bpill{display:flex;align-items:center;gap:7px;padding:8px 13px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-size:13.5px;font-weight:600;color:var(--ink);max-width:60%}
+.bpill svg{color:var(--mut);flex:0 0 auto}
+.bpill .loc{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.bhead2 .sp{flex:1}
+.bread{font-size:12px;color:var(--mut);padding:0 2px 8px}
+.bkhero{text-align:center;padding:22px 0 8px}
+.bkhero h1{margin:0;font-family:"Crimson Pro",Georgia,serif;font-size:clamp(30px,8vw,38px);font-weight:700;color:var(--ink)}
+.bkhero p{margin:6px 0 0;color:var(--mut);font-size:14px}
+.fpillrow{display:flex;gap:4px;background:var(--panel2);border-radius:16px;padding:4px;margin:4px 0 16px}
+.fpillrow button{flex:1;padding:10px 4px;border-radius:12px;font-size:13px;font-weight:600;color:var(--mut);white-space:nowrap}
+.fpillrow button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(20,30,50,.1)}
+.fempty{text-align:center;padding:44px 0;color:var(--mut)}
+.fempty svg{width:56px;height:56px;opacity:.35;margin-bottom:10px}
+.fempty p{margin:0 0 14px;font-size:14.5px}
+.gtitle{font-family:"Crimson Pro",Georgia,serif;font-weight:700;font-size:19px;padding:10px 2px 0;color:var(--ink)}
+.noteglass{background:hsla(225,25%,50%,.06);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:12.5px;color:var(--mut);margin-bottom:12px}
+
 </style>
 </head>
 <body>
 <div id="app">
   <div class="appbar" id="appbar">
-    <div class="logo">S</div>
-    <b>Scriptura<em>Tuna</em></b>
-    <span class="grow"></span>
-    <button id="themebtn" title="Theme"></button>
+    <button class="logob" id="logob" title="Home"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v3"/><path d="M10.5 5.5h3"/><path d="M4 19.5V11a2 2 0 0 1 2-2h5v10.5H6a2 2 0 0 0-2 2z"/><path d="M20 19.5V11a2 2 0 0 0-2-2h-5v10.5h5a2 2 0 0 1 2 2z"/></svg></button>
+    <button class="hsearch" id="hsearch"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>Search Bible...</span></button>
+    <button class="gearb" id="gearb" title="Settings"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
   </div>
   <div id="subnav"></div>
   <div class="wrap" id="view"></div>
   <nav class="tabbar" id="tabbar">
     <button data-tab="daily" class="on">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
-      <span data-t="Daily|दैनिक">Daily</span>
+      <span data-t="Home|गृह">Home</span>
     </button>
     <button data-tab="bible">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
@@ -370,21 +469,25 @@ select.ssel{background:var(--panel2);color:var(--ink);border:1px solid var(--lin
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
       <span data-t="Songs|गीतहरू">Songs</span>
     </button>
+    <button data-tab="friends">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span data-t="Friends|साथीहरू">Friends</span>
+    </button>
+    <button data-tab="chats">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+      <span data-t="Chats|च्याट">Chats</span>
+    </button>
+    <button data-tab="video">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+      <span data-t="Group Call|ग्रुप कल">Group Call</span>
+    </button>
     <button data-tab="guitar">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 9.5 15 6l3-1 1-2 2 1-1 2-2 1-1 3-3.5 3.5"/><circle cx="9" cy="15" r="5.5"/><circle cx="9" cy="15" r="2"/></svg>
       <span data-t="Guitar|गिटार">Guitar</span>
     </button>
-    <button data-tab="community">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-      <span data-t="Community|समुदाय">Community</span>
-    </button>
-    <button data-tab="settings">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-      <span data-t="Settings|सेटिङ्स">Settings</span>
-    </button>
   </nav>
 </div>
-<div id="overlay" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:90;display:none;align-items:center;justify-content:center;padding:20px"><div id="sheet" style="position:relative;background:#161917;border:1px solid var(--line);border-radius:18px;padding:20px;max-width:340px;width:100%;max-height:92vh;overflow-y:auto;text-align:center"></div></div>
+<div id="overlay" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:90;display:none;align-items:center;justify-content:center;padding:20px"><div id="sheet" style="position:relative;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;max-width:340px;width:100%;max-height:92vh;overflow-y:auto;text-align:center"></div></div>
 
 <script>
 "use strict";
@@ -405,6 +508,9 @@ const BOOKS_META = [
   { id:"kids",   label:"Baal Chorus" },
   { id:"songs",  label:"Others" }
 ];
+/* Reference layout: only the 3 category pills are visible — "Others" and
+   Artist-wise live in the 3-dots menu of the Songs card header. */
+const BOOKS3 = BOOKS_META.filter(b=>b.id!=="songs");
 const SONG_DB = { index: [], byBook: {}, bookPromise: {}, promise: null, count: 0, failed: false };
 function loadSongLibrary(){
   if(SONG_DB.promise) return SONG_DB.promise;
@@ -833,7 +939,26 @@ const ICONS = {
   micOff:'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>',
   micOn:'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>',
   tap:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11.5V5a1.5 1.5 0 0 1 3 0v6"/><path d="M12 11V3.5a1.5 1.5 0 0 1 3 0V11"/><path d="M15 11V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M18 9.5a1.5 1.5 0 0 1 3 0v4.5a7.5 7.5 0 0 1-7.5 7.5h-1.2a7.5 7.5 0 0 1-5.3-2.2L3.6 15.9a1.6 1.6 0 0 1 2.26-2.26L9 16.7"/></svg>',
-  fork:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7dd3fc" stroke-width="1.8" stroke-linecap="round"><path d="M7 3v7a5 5 0 0 0 10 0V3"/><path d="M12 15v6"/><path d="M9 21h6"/></svg>'
+  fork:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 3v7a5 5 0 0 0 10 0V3"/><path d="M12 15v6"/><path d="M9 21h6"/></svg>',
+  musici:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+  users:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  msgcir:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>',
+  videoi:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>',
+  handi:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>',
+  bookmarki:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>',
+  sticky:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 9V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11l5-5V9Z"/><path d="M15 21v-4a2 2 0 0 1 2-2h4"/></svg>',
+  columns:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></svg>',
+  bell:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+  bellbig:'<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+  clocki:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+  bookopen:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>',
+  trending:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/></svg>',
+  searchi:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+  chevD:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  listi:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
+  transl:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>',
+  trash:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+  userplus:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>'
 };
 
 /* ══════════ SONGS TAB ══════════ */
@@ -893,27 +1018,52 @@ function renderSongs(){
   stopScroll();
   view.innerHTML = "";
   scrollWrap().scrollTop = 0;
-  view.appendChild(el("div","sechead","Songbook — Nepali Christian Lyrics & Chords"));
+  view.appendChild(secRow("musici", L("Songs","गीतहरू")));
+
+  /* Reference card header: green tile + title + 3-dots chooser */
+  const head = el("div","songcardhead");
+  head.innerHTML = `<div class="stile">${ICONS.musici}</div><h1>${L("Songs","गीतहरू")}</h1>
+    <button class="iconb" id="songdots" aria-label="More">${ICONS.dots}</button>
+    <div class="ddwrap"><div class="ddmenu" id="songdd" style="display:none">
+      <button data-a="artists">${L("Artist-wise Songs","कलाकार अनुसार गीतहरू")}</button>
+      <button data-a="other">${L("Other Songs","अन्य गीतहरू")}</button>
+      <button data-a="books">${L("Categories","वर्गहरू")}</button>
+      <button data-a="reload">${L("Reload library","लाइब्रेरी रिलोड")}</button>
+    </div></div>`;
+  view.appendChild(head);
+  const dd = head.querySelector("#songdd");
+  head.querySelector("#songdots").onclick = (e)=>{
+    e.stopPropagation();
+    dd.style.display = dd.style.display==="none" ? "block" : "none";
+  };
+  dd.onclick = (e)=>{
+    e.stopPropagation();
+    const a = e.target.closest("button")?.dataset.a; if(!a) return;
+    dd.style.display = "none";
+    if(a==="artists"){ songsUI.tab="artists"; songsUI.artist=null; renderSongs(); }
+    else if(a==="other"){ songsUI.tab="other"; renderSongs(); }
+    else if(a==="books"){ songsUI.tab="books"; renderSongs(); }
+    else { SONG_DB.promise=null; SONG_DB.failed=false; SONG_DB.index=[]; SONG_DB.count=0; renderSongs(); }
+  };
+  document.addEventListener("click", (e)=>{ if(!head.contains(e.target)) dd.style.display="none"; });
 
   const inp = el("input");
   inp.type = "text"; inp.id = "songq"; inp.value = songsUI.q;
-  inp.placeholder = "Search songs, numbers, artists, chords…";
-  inp.style.cssText = "width:100%;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:11px 14px;color:var(--ink);font-size:14px;outline:none;margin-bottom:10px;font-family:inherit";
+  inp.placeholder = L("Search songs...","गीत खोज्नुहोस्…");
+  inp.style.cssText = "width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 14px;color:var(--ink);font-size:14px;outline:none;margin-bottom:12px;font-family:inherit";
   view.appendChild(inp);
 
-  // Book pills + Artist-wise entry
-  const pills = el("div","chiprow");
-  BOOKS_META.forEach(b=>{
-    const p = el("button","chip"+(songsUI.tab==="books"&&songsUI.book===b.id&&!songsUI.artist?" on":""));
-    p.textContent = b.label;
-    p.onclick = ()=>{ songsUI.tab="books"; songsUI.book=b.id; songsUI.artist=null; renderSongs(); };
-    pills.appendChild(p);
-  });
-  const ap = el("button","chip"+(songsUI.tab==="artists"?" on":""));
-  ap.textContent = "Artist-wise";
-  ap.onclick = ()=>{ songsUI.tab="artists"; songsUI.artist=null; renderSongs(); };
-  pills.appendChild(ap);
-  view.appendChild(pills);
+  /* Category pills — the 3 reference categories (Others lives in the menu) */
+  if(songsUI.tab==="books" && !songsUI.artist){
+    const pills = el("div","bookpills");
+    BOOKS3.forEach(b=>{
+      const p = el("button", songsUI.book===b.id?"on":"");
+      p.textContent = b.label;
+      p.onclick = ()=>{ songsUI.tab="books"; songsUI.book=b.id; songsUI.artist=null; renderSongs(); };
+      pills.appendChild(p);
+    });
+    view.appendChild(pills);
+  }
 
   const listWrap = el("div");
   view.appendChild(listWrap);
@@ -987,15 +1137,25 @@ function renderSongList(wrap){
     const list = others
       .filter(e=> (e.a&&e.a.length)? e.a.includes(songsUI.artist) : songsUI.artist==="No artist listed")
       .sort((a,b)=> (a.t||"").localeCompare(b.t||""));
+    wrap.appendChild(el("p","cnt",`${list.length} ${L("songs","गीतहरू")}`));
     appendSongRows(wrap, list);
     if(!list.length) wrap.appendChild(el("p","note","No songs."));
     return;
   }
 
-  // Book browse
-  const meta = BOOKS_META.find(b=> b.id===songsUI.book) || BOOKS_META[0];
+  // Other Songs (from the 3-dots menu)
+  if(songsUI.tab==="other"){
+    const list = songBookList("songs");
+    wrap.appendChild(el("p","cnt",`${list.length} ${L("songs","गीतहरू")}`));
+    appendSongRows(wrap, list);
+    if(!list.length) wrap.appendChild(el("p","note","No songs."));
+    return;
+  }
+
+  // Book browse (3 reference categories)
+  const meta = BOOKS_META.find(b=>b.id===songsUI.book) || BOOKS_META[0];
   const list = songBookList(songsUI.book);
-  wrap.appendChild(el("div","sechead",`${meta.label} — ${list.length} songs`));
+  wrap.appendChild(el("p","cnt",`${list.length} ${L("songs","गीतहरू")}`));
   appendSongRows(wrap, list);
   if(!list.length) wrap.appendChild(el("p","note","No songs in this book."));
 }
@@ -1228,7 +1388,7 @@ function headstockSVG(){
     electric7:"guitar7", black12:"guitar12", modern5:"bass5"}[head];
   if(imgKey && HEADSTOCK_IMAGES[imgKey]){
     return `<img src="${HEADSTOCK_IMAGES[imgKey]}" alt="${TUNER_INSTR[T.inst].name} headstock"
-      style="width:min(70vw,300px);display:block;margin:0 auto;mix-blend-mode:screen">`;
+      style="height:clamp(150px,24dvh,240px);width:auto;max-width:min(70vw,300px);display:block;margin:0 auto;mix-blend-mode:screen">`;
   }
   return (builders[head] || hsAcoustic)();
 }
@@ -2043,14 +2203,14 @@ function renderChords(){
     pager.appendChild(page);
   });
   pager.onscroll = ()=>{
-    const i = Math.round(pager.scrollLeft / pager.clientWidth);
+    const i = Math.round(pager.scrollTop / pager.clientHeight);
     if(i !== CL.page){ CL.page = i; dots.querySelectorAll("i").forEach((d,j)=>d.classList.toggle("on", j===i)); }
   };
   const dots = el("div","dots");
   vs.forEach((_,i)=>{ const d = el("i", i===CL.page?"on":""); dots.appendChild(d); });
   dots.onclick = (e)=>{
     const idx = [...dots.children].indexOf(e.target);
-    if(idx>=0){ pager.scrollTo({left: idx*pager.clientWidth, behavior:"smooth"}); }
+    if(idx>=0){ pager.scrollTo({top: idx*pager.clientHeight, behavior:"smooth"}); }
   };
   const bot = el("div","gtbot");
   const snd = el("button","", ICONS.speaker);
@@ -2059,7 +2219,7 @@ function renderChords(){
   fng.onclick = ()=>{ CL.fingers = !CL.fingers; fng.classList.toggle("on", CL.fingers); renderChords(); };
   bot.append(snd, dots, fng);
   view.append(pager, bot);
-  view.appendChild(el("p","note",`${vs.length} position${vs.length>1?"s":""} — swipe the diagram. Every note × 14 chord types × guitar / ukulele / bass / piano.`));
+  view.appendChild(el("p","note",`${vs.length} position${vs.length>1?"s":""} — slide the diagram vertically. Every note × 14 chord types × guitar / ukulele / bass / piano.`));
 }
 function renderProgressions(){
   const keyrow = el("div","chiprow");
@@ -2654,10 +2814,13 @@ async function getAudioUrl(bookId, chapter, translationId){
 }
 /* ══════════ SETTINGS (persisted) ══════════ */
 const S_KEY="scriptura_settings";
+const __sraw = JSON.parse(localStorage.getItem(S_KEY)||"{}");
 const S = Object.assign(
-  { theme:"dark", appLang:"en", trans:"BSB", para:"NNRV", paraOn:false, font:17, lyrFont:19, keepAwake:false },
-  JSON.parse(localStorage.getItem(S_KEY)||"{}")
+  { theme:"light", appLang:"en", trans:"BSB", para:"NNRV", paraOn:false, font:17, lyrFont:19, keepAwake:false, v2:true },
+  __sraw
 );
+/* Design update: one-time migration to the reference light cream theme */
+if(!__sraw.v2){ S.theme="light"; localStorage.setItem(S_KEY, JSON.stringify(S)); }
 let wakeLock=null;
 async function applySettings(){
   document.documentElement.dataset.theme = S.theme==="system"
@@ -2672,6 +2835,30 @@ async function applySettings(){
   }catch{ /* wakeLock unsupported */ }
 }
 const L = (en, ne)=> S.appLang==="ne" ? ne : en;
+/* ── reference-chrome helpers ── */
+function secRow(iconKey, label){
+  const r=el("div","secrow");
+  r.innerHTML=`${ICONS[iconKey]||""}<span>${label}</span>`;
+  return r;
+}
+const RD_KEY="scriptura_chapters_read";
+function getReadSet(){ try{ return new Set(JSON.parse(localStorage.getItem(RD_KEY)||"[]")); }catch{ return new Set(); } }
+function markChapterRead(bookId, ch){
+  const s=getReadSet(); const k=bookId+":"+ch;
+  if(!s.has(k)){ s.add(k); try{ localStorage.setItem(RD_KEY, JSON.stringify([...s])); }catch{} }
+}
+function npDigits(n){ return String(n).replace(/\d/g, d=>"०१२३४५६७८९"[d]); }
+function totalChapters(){ return BIBLE_BOOKS.old_testament.concat(BIBLE_BOOKS.new_testament).reduce((s,b)=>s+(b.chapters||0),0); }
+function nextUnread(){
+  const s=getReadSet();
+  for(const b of [...BIBLE_BOOKS.old_testament, ...BIBLE_BOOKS.new_testament]){
+    for(let c=1;c<=b.chapters;c++){ if(!s.has(b.id+":"+c)) return {b,c}; }
+  }
+  return null;
+}
+const PRAYER_TIMES=["06:00","09:00","12:00","15:00","18:00","21:00"];
+function getReminders(){ try{ return JSON.parse(localStorage.getItem("prayer_reminders")||"[]"); }catch{ return []; } }
+function setReminders(list){ localStorage.setItem("prayer_reminders", JSON.stringify(list)); }
 const DAILY_REFS = [
   {book:"jhn",ch:3,v:16},{book:"psa",ch:23,v:1},{book:"php",ch:4,v:13},{book:"isa",ch:40,v:31},
   {book:"rom",ch:8,v:28},{book:"jer",ch:29,v:11},{book:"mat",ch:11,v:28},{book:"pro",ch:3,v:5},
@@ -2701,67 +2888,198 @@ function renderDaily(){
   document.getElementById("subnav").innerHTML="";
   view.innerHTML="";
   scrollWrap().scrollTop=0;
+  const isNe=S.appLang==="ne";
+  view.appendChild(secRow("sun", L("Home","गृह")));
+
+  /* Reading Progress — same-to-same with the reference home */
+  const totalCh=totalChapters();
+  const readCount=getReadSet().size;
+  const pct=totalCh?Math.round(readCount/totalCh*100):0;
+  const nu=nextUnread();
+  const rp=el("section"); rp.style.margin="8px 0 28px";
+  rp.innerHTML=`<div class="dvh2">${ICONS.trending}<h2>${L("Reading Progress","पठन प्रगति")}</h2><span class="pct">${pct}%</span></div>
+    <div class="rpbar"><i style="width:${pct}%"></i></div>
+    <p class="rpsub">${isNe?`${readCount} / ${totalCh} अध्याय पढिएको`:`${readCount} of ${totalCh} chapters read`}</p>`;
+  if(nu){
+    const nb=el("button","nextch");
+    nb.innerHTML=`<span style="flex:1;min-width:0"><span class="nc-kicker">${L("Next Chapter","अर्को अध्याय")}</span><span class="nc-title">${isNe?nu.b.nepali:nu.b.name} ${isNe?`अध्याय ${npDigits(nu.c)}`:`Chapter ${nu.c}`}</span></span>${ICONS.chevR}`;
+    nb.onclick=()=>{ B.page="read"; B.book=nu.b; B.chapter=nu.c; goTab("bible", true); };
+    rp.appendChild(nb);
+  }
+  if(readCount===0){
+    rp.appendChild(el("p","rphint",L("Start reading the Bible — your progress will appear here.","बाइबल पढ्न सुरु गर्नुहोस् — प्रगति यहाँ देखिनेछ।")));
+  }
+  view.appendChild(rp);
+
+  /* Verse of the Day — reference card (English + divider + Nepali) */
+  const votd=el("section"); votd.style.margin="0 0 28px";
+  votd.innerHTML=`<div class="dvh2">${ICONS.bookopen}<h2>${L("Verse of the Day","आजको वचन")}</h2></div>`;
+  votd.appendChild(buildVotdCard({clickOpen:true}));
+  view.appendChild(votd);
+
+  /* Quick Access */
+  const qa=el("section"); qa.style.margin="0 0 28px";
+  qa.innerHTML=`<div class="dvh2">${ICONS.clocki}<h2>${L("Quick Access","छिटो पहुँच")}</h2></div>`;
+  const grid=el("div","qa-grid");
+  const bms=getBookmarks();
+  const tiles=[
+    {ic:"handi", col:"#3b82f6", bg:"rgba(59,130,246,.1)", label:L("Prayer","प्रार्थना"), go:()=>goTab("prayer", true)},
+    {ic:"bookmarki", col:"#ef4444", bg:"rgba(239,68,68,.1)", label:L("Bookmarks","बुकमार्क"), badge:bms.length, go:()=>goTab("fav", true)},
+    {ic:"sticky", col:"#eab308", bg:"rgba(234,179,8,.14)", label:L("Notes","नोटहरू"), go:()=>toast(L("Tap a Bible verse to add notes","बाइबलको वचन थिचेर नोट थप्नुहोस्"))},
+    {ic:"columns", col:"#22c55e", bg:"var(--grnsoft)", label:L("Side by Side","साइड बाइ साइड"), go:()=>{ S.paraOn=true; applySettings(); B.page=B.book?"read":"books"; goTab("bible", true); }},
+  ];
+  tiles.forEach(t=>{
+    const b=el("button","qa");
+    b.innerHTML=`<span class="qi" style="background:${t.bg};color:${t.col}">${ICONS[t.ic]}</span><span style="flex:1;min-width:0"><b>${t.label}</b>${t.badge?`<small>${t.badge} ${L("items","वटा")}</small>`:""}</span>`;
+    b.onclick=t.go;
+    grid.appendChild(b);
+  });
+  qa.appendChild(grid);
+  view.appendChild(qa);
+
+  /* Prayer Reminders */
+  view.appendChild(buildReminders());
+
+  /* Weekly Reading Plan */
+  const wp=el("section"); wp.style.margin="28px 0 8px";
+  wp.innerHTML=`<div class="dvh2">${ICONS.handi}<h2>${L("Weekly Reading Plan","साप्ताहिक पठन योजना")}</h2></div>`;
+  const days=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+  const today=new Date().getDay();
+  days.forEach((d,i)=>{
+    const ref=DAILY_REFS[i%DAILY_REFS.length];
+    const bk=getBookById(ref.book);
+    const row=el("div","weekrow"+(i===today?" today":""));
+    row.innerHTML=`<b>${d}</b><p>…</p><span>${bk.name} ${ref.ch}:${ref.v}</span>`;
+    getSingleVerse(ref.book, ref.ch, ref.v, S.trans).then(v=>{
+      if(v && v.text) row.querySelector("p").textContent=`"${v.text.slice(0,60)}…"`;
+    }).catch(()=>{});
+    wp.appendChild(row);
+  });
+  view.appendChild(wp);
+}
+
+/* ── Verse of the Day card (home + bible books page) ── */
+function buildVotdCard(opts){
+  const o=opts||{};
   const days=Math.floor(Date.now()/864e5);
   const ref=DAILY_REFS[days % DAILY_REFS.length];
   const bk=getBookById(ref.book);
-  const last=loadLastRead();
-  const lastBk=last?getBookById(last.book):null;
-  const bms=getBookmarks();
-  const hero=el("div", "dv-hero");
-  hero.innerHTML=`<h2>${L("Namaste 🙏","नमस्ते 🙏")}</h2>
-    <p>${new Date().toLocaleDateString(S.appLang==="ne"?"ne-NP":"en-US",{weekday:"long", year:"numeric", month:"long", day:"numeric"})}</p>`;
-  view.appendChild(hero);
-  const card=el("div", "card dv-card");
-  card.innerHTML=`<span class="badge">${L("Verse of the day","आजको वचन")}</span>
+  const card=el("div","votdcard");
+  card.innerHTML=`${o.label?`<p class="votd-lab">${L("Verse of the Day","आजको वचन")}</p>`:""}
     <blockquote id="dvtext">…</blockquote>
-    <div class="ref" id="dvref"></div>
-    <div class="acts">
-      <button class="minib" id="dvopen">${L("Open chapter","अध्याय खोल्नुहोस्")}</button>
-      <button class="minib" id="dvcopy">${L("Copy","कॉपी")}</button>
-      <button class="minib" id="dvagain">${L("Another","अर्को")}</button>
-    </div>`;
-  view.appendChild(card);
-  card.querySelector("#dvopen").onclick=()=>{ B.page="read"; B.book=bk; B.chapter=ref.ch; goTab("bible", true); };
-  card.querySelector("#dvcopy").onclick=()=>{ const t=card.__txt||""; navigator.clipboard?.writeText(`${t} — ${bk?.name} ${ref.ch}:${ref.v}`); toast(L("Verse copied","वचन कॉपी भयो")); };
-  let vi=(days*7+3)%DAILY_REFS.length;
+    <p class="vref" id="dvref"></p>
+    <div class="vdiv"><span>${L("नेपाली","Nepali")}</span></div>
+    <blockquote class="vne" id="dvne">…</blockquote>
+    <p class="vref" id="dvnef" style="margin:0"></p>
+    ${o.button?`<button class="minib" id="dvopen" style="background:var(--primary);color:#fff">${L("Read Chapter","अध्याय पढ्नुहोस्")}</button>`:""}`;
   const loadRef=(r)=>{
-    getSingleVerse(r.book, r.ch, r.v, S.trans).then(v=>{
+    Promise.all([
+      getSingleVerse(r.book, r.ch, r.v, S.trans),
+      getSingleVerse(r.book, r.ch, r.v, "NNRV").catch(()=>null),
+    ]).then(([en,ne])=>{
       const b2=getBookById(r.book);
-      card.__txt=v?v.text:"";
-      card.querySelector("#dvtext").textContent=card.__txt||L("Could not load — check connection","लोड गर्न सकिएन — इन्टरनेट जाँच गर्नुहोस्");
-      card.querySelector("#dvref").textContent=v?`${b2.name} ${r.ch}:${r.v} · ${S.trans}`:"";
+      card.querySelector("#dvtext").textContent=en?`"${en.text}"`:L("Could not load — check connection","लोड गर्न सकिएन — इन्टरनेट जाँच गर्नुहोस्");
+      card.querySelector("#dvref").textContent=en?`— ${b2.name} ${r.ch}:${r.v}`:"";
+      card.querySelector("#dvne").textContent=ne?`"${ne.text}"`:"";
+      card.querySelector("#dvnef").textContent=ne?`— ${b2.nepali} ${npDigits(r.ch)}:${npDigits(r.v)}`:"";
     });
   };
   loadRef(ref);
-  card.querySelector("#dvagain").onclick=()=>{ vi=(vi+1)%DAILY_REFS.length; loadRef(DAILY_REFS[vi]); };
-  /* stats + continue + quick actions */
-  const stats=el("div", "statrow");
-  stats.innerHTML=`<div class="stat"><b>${bms.length}</b><span>${L("Bookmarks","बुकमार्क")}</span></div>
-    <div class="stat"><b>${SONG_DB.count||"…"}</b><span>${L("Songs","गीतहरू")}</span></div>
-    <div class="stat"><b>${TRANSLATIONS.length}</b><span>${L("Bibles","बाइबलहरू")}</span></div>`;
-  view.appendChild(stats);
-  if(lastBk && last.chapter){
-    const cont=el("button", "quick");
-    cont.style.width="100%";
-    cont.innerHTML=`<span class="qi">📖</span><span style="flex:1;text-align:left">${L("Continue reading","पढ्न जारी राख्नुहोस्")}<br><small style="color:var(--mut)">${S.appLang==="ne"?lastBk.nepali:lastBk.name} ${last.chapter} · ${last.trans}</small></span><span style="color:var(--grn2)">›</span>`;
-    cont.onclick=()=>{ B.page="read"; B.book=lastBk; B.chapter=last.chapter; if(last.trans) S.trans=last.trans, applySettings(); goTab("bible", true); };
-    view.appendChild(cont);
+  const open=()=>{ B.page="read"; B.book=bk; B.chapter=ref.ch; goTab("bible", true); };
+  if(o.clickOpen){ card.style.cursor="pointer"; card.onclick=open; }
+  const ob=card.querySelector("#dvopen"); if(ob) ob.onclick=(e)=>{ e.stopPropagation(); open(); };
+  return card;
+}
+
+/* ── Prayer reminders (home section + Prayer view) ── */
+function buildReminders(){
+  const sec=el("section"); sec.style.margin="0 0 8px";
+  const notifGranted = typeof Notification!=="undefined" && Notification.permission==="granted";
+  const head=el("div","dvh2");
+  head.innerHTML=`${ICONS.bell}<h2>${L("Prayer Reminders","प्रार्थना सम्झनी")}</h2>`;
+  sec.appendChild(head);
+  if(!notifGranted){
+    const nb=el("button","minib",L("Enable Notifications","नोटिफिकेसन खोल्नुहोस्"));
+    nb.style.marginLeft="auto";
+    nb.onclick=async()=>{ if(typeof Notification!=="undefined"){ try{ await Notification.requestPermission(); }catch{} } };
+    head.appendChild(nb);
   }
-  const grid=el("div", "quickgrid");
-  const quick=[
-    {label:L("Songs","गीतहरू"), sub:`${SONG_DB.count? SONG_DB.count+" songs" : "1,987 songs"}`, icon:"🎵", tab:"songs"},
-    {label:L("Tuner","ट्यूनर"), sub:L("11 instruments","११ वाद्ययन्त्र"), icon:"🎛️", tab:"guitar"},
-    {label:L("Chords","कॉर्डहरू"), sub:L("Library + progressions","लाइब्रेरी"), icon:"🎼", tab:"guitar"},
-    {label:L("Metronome","मेट्रोनोम"), sub:"30–240 BPM", icon:"⏱️", tab:"guitar"},
-  ];
-  quick.forEach(q=>{
-    const b=el("button", "quick");
-    b.innerHTML=`<span class="qi">${q.icon}</span><span style="flex:1;text-align:left">${q.label}<br><small style="color:var(--mut)">${q.sub}</small></span>`;
-    b.onclick=()=>{ if(q.tab==="guitar"){ GT.tab=q.label==="Metronome"?"metro":q.label==="Chords"?"chords":"tune"; } goTab(q.tab); };
-    grid.appendChild(b);
+  const add=el("div","prayadd");
+  add.innerHTML=`<input class="pt" type="time" value="07:00" id="prT"><input class="pl" placeholder="${L("Label (e.g. Morning Prayer)","लेबल (जस्तै बिहान प्रार्थना)")}" id="prL"><button id="prAdd">+</button>`;
+  sec.appendChild(add);
+  const chips=el("div"); chips.style.cssText="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px";
+  PRAYER_TIMES.forEach(t=>{
+    const c=el("button","timechip",t);
+    c.onclick=()=>{ add.querySelector("#prT").value=t; [...chips.children].forEach(x=>x.classList.toggle("on", x===c)); };
+    chips.appendChild(c);
   });
-  view.appendChild(grid);
-  view.appendChild(el("p","note",L("Your 5 bhajans, 11-instrument tuner, chord library and metronome live here — plus 16 Bible translations online.","")));
+  sec.appendChild(chips);
+  const list=el("div");
+  const renderList=()=>{
+    list.innerHTML="";
+    const rs=getReminders();
+    if(!rs.length){
+      list.innerHTML=`<div class="fempty" style="padding:26px 0">${ICONS.bellbig}<p>${L("No reminders set yet","कुनै सम्झनी छैन")}</p></div>`;
+      return;
+    }
+    rs.forEach(r=>{
+      const row=el("div","prayrow");
+      row.innerHTML=`<time>${r.time}</time><span>${r.label}</span>`;
+      const tb=el("button","minib"+(r.enabled?" on":""), r.enabled?L("On","खुल्ला"):L("Off","बन्द"));
+      tb.onclick=()=>{ setReminders(getReminders().map(x=>x.id===r.id?{...x,enabled:!x.enabled}:x)); renderList(); };
+      const db=el("button","minib",ICONS.trash);
+      db.onclick=()=>{ setReminders(getReminders().filter(x=>x.id!==r.id)); renderList(); };
+      row.append(tb,db);
+      list.appendChild(row);
+    });
+  };
+  add.querySelector("#prAdd").onclick=()=>{
+    const t=add.querySelector("#prT").value, l=add.querySelector("#prL").value.trim()||L("Prayer Time","प्रार्थना समय");
+    const rs=[...getReminders(), {id:Date.now(), time:t||"07:00", label:l, enabled:true}].sort((a,b)=>a.time.localeCompare(b.time));
+    setReminders(rs); add.querySelector("#prL").value=""; renderList();
+  };
+  renderList();
+  sec.appendChild(list);
+  return sec;
+}
+
+function renderPrayer(){
+  curTab="prayer"; syncTabbar();
+  document.getElementById("subnav").innerHTML="";
+  view.innerHTML="";
+  scrollWrap().scrollTop=0;
+  const head=el("div","pghead");
+  head.innerHTML=`<button id="pgback">${ICONS.back}</button><b>${L("Prayer Requests","प्रार्थना सूची")}</b><span class="sp"></span>`;
+  head.querySelector("#pgback").onclick=()=>goTab("daily", true);
+  view.appendChild(head);
+  view.appendChild(buildReminders());
+}
+
+function renderFav(){
+  curTab="fav"; syncTabbar();
+  document.getElementById("subnav").innerHTML="";
+  view.innerHTML="";
+  scrollWrap().scrollTop=0;
+  const head=el("div","pghead");
+  head.innerHTML=`<button id="pgback">${ICONS.back}</button><b>${L("Saved Verses","सेभ भर्सहरू")}</b><span class="sp"></span>`;
+  head.querySelector("#pgback").onclick=()=>goTab("daily", true);
+  view.appendChild(head);
+  const list=getBookmarks();
+  if(!list.length){
+    view.appendChild(el("div","fempty",`${ICONS.bookmarki}<p>${L("No saved verses yet — tap a verse in the Bible to save it.","कुनै सेभ भर्स छैन — बाइबलमा वचन थिचेर सेभ गर्नुहोस्।")}</p>`));
+    return;
+  }
+  list.forEach(b=>{
+    const bk=getBookById(b.book||b.bookId);
+    const row=el("div","prayrow");
+    row.innerHTML=`<div style="flex:1;min-width:0"><b style="font-size:13px;color:var(--primary)">${(bk?bk.name:b.book||"")} ${b.chapter}:${b.verse}</b><p style="margin:4px 0 0;font-size:12.5px;color:var(--mut);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${b.text||""}</p></div>`;
+    const db=el("button","minib",ICONS.trash);
+    db.onclick=(e)=>{ e.stopPropagation(); toggleBookmark(b); renderFav(); };
+    row.appendChild(db);
+    row.style.cursor="pointer";
+    row.onclick=()=>{ if(bk){ B.page="read"; B.book=bk; B.chapter=b.chapter; goTab("bible", true); } };
+    view.appendChild(row);
+  });
 }
 
 /* ══════════ BIBLE VIEW ══════════ */
@@ -2772,32 +3090,47 @@ function renderBible(){
   document.getElementById("subnav").innerHTML="";
   scrollWrap().scrollTop=0;
   view.innerHTML="";
-  /* header row: location + parallel + search */
-  const head=el("div", "bhead");
-  const locTxt=B.book ? `${bookLabel(B.book)}${B.chapter?` ${B.chapter}`:""}`
-                      : L("Holy Bible","पवित्र बाइबल");
-  head.innerHTML=`<button class="iconb" id="bback">${B.page!=="books"?ICONS.back:""}</button>
-    <div class="loc">${locTxt}</div>
-    <button class="minib" id="paraT" ${B.book&&B.chapter?"":"style='opacity:.45'"}>${S.paraOn?L("Parallel ✓","समानांतर ✓"):L("Parallel","समानांतर")}</button>
-    <button class="minib" id="bsearch">${L("Search","खोज्नुहोस्")}</button>`;
+  /* reference pill row: Book ⌄ · ☰ · BSB ⌄ (translation dropdown + parallel) */
+  const head=el("div", "bhead2");
+  const locTxt=B.book ? `${bookLabel(B.book)}${B.chapter?` · ${B.chapter}`:""}` : L("Book","पुस्तक");
+  head.innerHTML=`<button class="bpill" id="bookpill">${ICONS.bookopen}<span class="loc">${locTxt}</span>${ICONS.chevD}</button>
+    <span class="sp"></span>
+    <button class="iconb" id="chlist" style="background:var(--panel)" aria-label="Chapters">${ICONS.listi}</button>
+    <div class="ddwrap" style="flex:0 0 auto">
+      <button class="bpill" id="transpill">${ICONS.transl}<span>${S.trans}</span>${ICONS.chevD}</button>
+      <div class="ddmenu scroll" id="transdd" style="display:none">
+        <button data-a="para" class="${S.paraOn?"on":""}">${S.paraOn?L("Parallel: ON ✓","समानांतर: खुल्ला ✓"):L("Parallel: OFF","समानांतर: बन्द")}</button>
+        <div class="ddhd">${L("Translations","अनुवादहरू")}</div>
+        ${TRANSLATIONS.map(t=>`<button data-t="${t.id}" class="${S.trans===t.id?"on":""}">${t.name} <small style="color:var(--dim);font-weight:500"> · ${t.language==="ne"?"Nepali":t.hasAudio?"audio":"text"}</small></button>`).join("")}
+      </div>
+    </div>`;
   view.appendChild(head);
-  head.querySelector("#bback").onclick=()=>{ B.page = B.page==="read" ? (B.book?"chapters":"books") : "books"; B.book=B.page==="books"?null:B.book; renderBible(); };
-  head.querySelector("#bsearch").onclick=openSearch;
-  head.querySelector("#paraT").onclick=()=>{ if(!B.book||!B.chapter) return; S.paraOn=!S.paraOn; applySettings(); loadChapter(); };
-  /* translation chips */
-  const trow=el("div", "transrow");
-  TRANSLATIONS.forEach(t=>{
-    const c=el("button","tchip"+(S.trans===t.id?" on":""));
-    c.innerHTML=`${t.name}<small>${t.language==="ne"?"Nepali":t.hasAudio?"audio":"text"}</small>`;
-    c.onclick=()=>{ S.trans=t.id; applySettings(); if(B.page==="read") loadChapter(); else renderBible(); };
-    trow.appendChild(c);
-  });
-  view.appendChild(trow);
+  head.querySelector("#bookpill").onclick=()=>{ B.page="books"; B.book=null; renderBible(); };
+  head.querySelector("#chlist").onclick=()=>{ if(B.book){ B.page="chapters"; renderBible(); } else { B.page="books"; renderBible(); } };
+  const tdd=head.querySelector("#transdd");
+  head.querySelector("#transpill").onclick=(e)=>{ e.stopPropagation(); tdd.style.display=tdd.style.display==="none"?"block":"none"; };
+  tdd.onclick=(e)=>{
+    e.stopPropagation();
+    const b=e.target.closest("button"); if(!b) return;
+    tdd.style.display="none";
+    if(b.dataset.a==="para"){ S.paraOn=!S.paraOn; applySettings(); if(B.page==="read") loadChapter(); else renderBible(); }
+    else if(b.dataset.t){ S.trans=b.dataset.t; applySettings(); if(B.page==="read") loadChapter(); else renderBible(); }
+  };
+  document.addEventListener("click", (e)=>{ if(!head.contains(e.target)) tdd.style.display="none"; });
+  if(B.page==="books") view.appendChild(el("div","bread",L("Select a book to begin","पुस्तक छानेर सुरु गर्नुहोस्")));
   if(B.page==="books") renderBooks();
   else if(B.page==="chapters") renderChapters();
-  else renderRead();
+  else { renderRead(); if(B.book && B.chapter && B.verses.length===0) loadChapter(); }
 }
 function renderBooks(){
+  if(!B.book){
+    const hero=el("div","bkhero");
+    hero.innerHTML=`<h1>${L("Holy Bible","पवित्र बाइबल")}</h1><p>${L("Read the Bible in Nepali & English translations","नेपाली र अंग्रेजी अनुवादमा बाइबल पढ्नुहोस्")}</p>`;
+    view.appendChild(hero);
+    const vw=el("div"); vw.style.margin="12px 0 20px";
+    vw.appendChild(buildVotdCard({label:true, button:true}));
+    view.appendChild(vw);
+  }
   const mk=(title, list)=>{
     view.appendChild(el("div","bksec",title));
     const grid=el("div", "bkgrid");
@@ -2824,15 +3157,19 @@ function renderChapters(){
   view.appendChild(grid);
 }
 async function loadChapter(){
-  if(!B.book||!B.chapter) return;
+  if(!B.book||!B.chapter || B.loading) return;
+  B.loading=true;
   saveLastRead();
   const readEl=document.getElementById("verselist");
   if(readEl){ readEl.innerHTML=`<div class="err">${L("Loading…","लोड हुँदै…")}</div>`; }
-  const [main, para] = await Promise.all([
-    getChapterVerses(B.book.id, B.chapter, S.trans),
-    S.paraOn ? getChapterVerses(B.book.id, B.chapter, S.para) : Promise.resolve([]),
-  ]);
-  B.verses=main; B.pverses=para; B.sel=null;
+  try{
+    const [main, para] = await Promise.all([
+      getChapterVerses(B.book.id, B.chapter, S.trans),
+      S.paraOn ? getChapterVerses(B.book.id, B.chapter, S.para) : Promise.resolve([]),
+    ]);
+    B.verses=main; B.pverses=para; B.sel=null;
+    if(main.length>0) markChapterRead(B.book.id, B.chapter);
+  } finally { B.loading=false; }
   renderRead();
 }
 function renderRead(){
@@ -2957,36 +3294,68 @@ const DEMO_FRIENDS=[
   {n:"Anita Rai", s:"yesterday", m:[["me","Lyrics ma chords fix bhayo."],["them","Dherai ramro dekhincha 🙌"]]},
   {n:"Prakash Shrestha", s:"3d ago", m:[["them","KJV audio chapter play bhayena."],["me","Ma herchu, BSB audio cha."]]},
 ];
-function renderCommunity(){
-  curTab="community"; syncTabbar();
+function friendPills(){
+  const pills=el("div","fpillrow");
+  [["friends",`${L("Friends","साथीहरू")} (${DEMO_FRIENDS.length})`],["requests",`${L("Requests","अनुरोधहरू")} (0)`],["add",L("Add Friend","साथी थप्नुहोस्")]].forEach(([id,label])=>{
+    const b=el("button","",label);
+    b.classList.toggle("on", COMM.tab===id);
+    b.onclick=()=>{ COMM.tab=id; renderFriends(); };
+    pills.appendChild(b);
+  });
+  return pills;
+}
+function renderFriends(){
+  curTab="friends"; syncTabbar();
   document.getElementById("subnav").innerHTML="";
   view.innerHTML="";
   scrollWrap().scrollTop=0;
-  const note=el("div","note",L("Friends, chats and group calls need the account backend (Base44). This demo shows the same screens with local sample data so you can test the navigation.","साथी, च्याट र ग्रुप कल खाता ब्याकएन्ड चाहिन्छ — यो डेमोमा नमूना डाटा छ।"));
-  view.appendChild(note);
-  const pills=el("div", "subpill");
-  [["friends",L("Friends","साथीहरू")],["chats",L("Chats","च्याटहरू")],["call",L("Group Call","ग्रुप कल")]].forEach(([id,label])=>{
-    const b=el("button", "", label);
-    b.classList.toggle("on", COMM.tab===id);
-    b.onclick=()=>{ COMM.tab=id; renderCommunity(); };
-    pills.appendChild(b);
-  });
-  view.appendChild(pills);
+  view.appendChild(secRow("users", L("Friends","साथीहरू")));
+  view.appendChild(friendPills());
+  const hd=el("div");
+  hd.style.cssText="font-family:'Crimson Pro',Georgia,serif;font-weight:700;font-size:20px;margin:0 0 10px";
+  hd.textContent = COMM.tab==="requests" ? L("Requests (0)","अनुरोधहरू (0)") : COMM.tab==="add" ? L("Add Friend","साथी थप्नुहोस्") : `${L("Friends","साथीहरू")} (${DEMO_FRIENDS.length})`;
+  view.appendChild(hd);
   if(COMM.tab==="friends"){
     DEMO_FRIENDS.forEach(f=>{
       const row=el("div","frrow");
       row.innerHTML=`<div class="avatar">${f.n.split(" ").map(x=>x[0]).join("")}</div>
         <div class="fi"><b>${f.n}</b><span>${f.s}</span></div>
         <button class="minib">${L("Message","सन्देश")}</button>`;
-      row.querySelector(".minib").onclick=()=>{ COMM.tab="chats"; COMM.friend=f.n; renderCommunity(); };
+      row.querySelector(".minib").onclick=(e)=>{ e.stopPropagation(); COMM.friend=f.n; COMM.open=true; goTab("chats", true); };
       view.appendChild(row);
     });
-  } else if(COMM.tab==="chats"){
+  } else if(COMM.tab==="requests"){
+    const emp=el("div","fempty");
+    emp.innerHTML=`${ICONS.userplus}<p>${L("No requests yet","कुनै अनुरोध छैन")}</p>`;
+    const ab=el("button","minib",L("Add Friends","साथीहरू थप्नुहोस्"));
+    ab.onclick=()=>{ COMM.tab="add"; renderFriends(); };
+    emp.appendChild(ab);
+    view.appendChild(emp);
+  } else {
+    const box=el("div","noteglass");
+    box.innerHTML=`<p style="margin:0 0 10px">${L("Friend requests need the account backend — this demo accepts a name locally.","साथी अनुरोध खाता ब्याकएन्डमा जान्छ — डेमोमा स्थानीय रूपमा थपिन्छ।")}</p>`;
+    const row=el("div","prayadd");
+    row.innerHTML=`<input class="pl" placeholder="${L("Friend's name / code","साथीको नाम / कोड")}" id="afN"><button id="afB">+</button>`;
+    row.querySelector("#afB").onclick=()=>toast(L("Friend requests need the account backend","साथी अनुरोध खाता ब्याकएन्ड चाहिन्छ"));
+    box.appendChild(row);
+    view.appendChild(box);
+  }
+}
+function renderChats(){
+  curTab="chats"; syncTabbar();
+  document.getElementById("subnav").innerHTML="";
+  view.innerHTML="";
+  scrollWrap().scrollTop=0;
+  view.appendChild(secRow("msgcir", L("Chats","च्याटहरू")));
+  if(COMM.open){
     const f=DEMO_FRIENDS.find(x=>x.n===COMM.friend)||DEMO_FRIENDS[0];
     COMM.friend=f.n;
-    const head=el("div","frrow");
-    head.innerHTML=`<div class="avatar">${f.n.split(" ").map(x=>x[0]).join("")}</div><div class="fi"><b>${f.n}</b><span>${f.s}</span></div>`;
-    view.appendChild(head);
+    const back=el("button","chip"); back.textContent="← "+L("All chats","सबै च्याट");
+    back.onclick=()=>{ COMM.open=false; renderChats(); };
+    view.appendChild(back);
+    const hd=el("div","frrow");
+    hd.innerHTML=`<div class="avatar">${f.n.split(" ").map(x=>x[0]).join("")}</div><div class="fi"><b>${f.n}</b><span>${f.s}</span></div>`;
+    view.appendChild(hd);
     const wrap=el("div","chatwrap");
     f.m.forEach(([who,text],i)=>{
       const b=el("div","bub "+who);
@@ -3002,19 +3371,35 @@ function renderCommunity(){
     row.querySelector("button").onclick=()=>toast(L("Messaging needs the account backend","सन्देश पठाउन खाता ब्याकएन्ड चाहिन्छ"));
     view.appendChild(row);
   } else {
-    const card=el("div","card callcard");
-    card.innerHTML=`<div class="ca">📹</div><b style="font-size:17px">${L("Group Call","ग्रुप कल")}</b>
-      <p style="color:var(--mut);font-size:13px;margin:8px 0 14px">${L("Start or join a call with your worship group.","पूजा समूहसँग कल सुरु वा जोडिनुहोस्।")}</p>
-      <div style="display:flex;gap:10px;justify-content:center">
-        <button class="minib" id="startcall" style="background:var(--grn);color:#fff">${L("Start call","कल सुरु")}</button>
-        <button class="minib" id="joincall">${L("Join with code","कोडले जोडिनुहोस्")}</button>
-      </div>`;
-    card.querySelector("#startcall").onclick=()=>toast(L("Calls need the account backend","कलका लागि खाता ब्याकएन्ड चाहिन्छ"));
-    card.querySelector("#joincall").onclick=()=>toast(L("Calls need the account backend","कलका लागि खाता ब्याकएन्ड चाहिन्छ"));
-    view.appendChild(card);
+    DEMO_FRIENDS.forEach(f=>{
+      const row=el("div","frrow");
+      row.style.cursor="pointer";
+      row.innerHTML=`<div class="avatar">${f.n.split(" ").map(x=>x[0]).join("")}</div>
+        <div class="fi"><b>${f.n}</b><span>${(f.m[f.m.length-1]||["",""])[1]}</span></div>
+        <span style="color:var(--dim)">›</span>`;
+      row.onclick=()=>{ COMM.friend=f.n; COMM.open=true; renderChats(); };
+      view.appendChild(row);
+    });
   }
 }
-const COMM={tab:"friends", friend:null};
+function renderVideo(){
+  curTab="video"; syncTabbar();
+  document.getElementById("subnav").innerHTML="";
+  view.innerHTML="";
+  scrollWrap().scrollTop=0;
+  view.appendChild(secRow("videoi", L("Group Call","ग्रुप कल")));
+  const card=el("div","card callcard");
+  card.innerHTML=`<div class="ca">📹</div><b style="font-size:17px">${L("Group Call","ग्रुप कल")}</b>
+    <p style="color:var(--mut);font-size:13px;margin:8px 0 14px">${L("Start or join a call with your worship group.","पूजा समूहसँग कल सुरु वा जोडिनुहोस्।")}</p>
+    <div style="display:flex;gap:10px;justify-content:center">
+      <button class="minib" id="startcall" style="background:var(--grn);color:#fff">${L("Start call","कल सुरु")}</button>
+      <button class="minib" id="joincall">${L("Join with code","कोडले जोडिनुहोस्")}</button>
+    </div>`;
+  card.querySelector("#startcall").onclick=()=>toast(L("Calls need the account backend","कलका लागि खाता ब्याकएन्ड चाहिन्छ"));
+  card.querySelector("#joincall").onclick=()=>toast(L("Calls need the account backend","कलका लागि खाता ब्याकएन्ड चाहिन्छ"));
+  view.appendChild(card);
+}
+const COMM={tab:"friends", friend:null, open:false};
 
 /* ══════════ GUITAR TAB (wraps the three music tools) ══════════ */
 function renderGuitar(){
@@ -3024,6 +3409,7 @@ function renderGuitar(){
   sub.className="stagedark";
   sub.style.padding="8px 16px 0";
   sub.innerHTML="";
+  sub.appendChild(el("div","gtitle",L("Music Tools","संगीत उपकरण")));
   const pills=el("div", "subpill");
   [["tune",L("Tuner","ट्यूनर")],["chords",L("Chords","कॉर्डहरू")],["metro",L("Metronome","मेट्रोनोम")]].forEach(([id,label])=>{
     const b=el("button", "", label);
@@ -3127,24 +3513,29 @@ function syncTabbar(){
 }
 function goTab(id, force){
   if(id===curTab && !force) return;
-  const wasMusic = curTab==="guitar";
   curTab = id;
   stopTuner(); stopMetro(); stopScroll();
   overlayEl.style.display = "none";
-  if(id!=="guitar"){ const sub=document.getElementById("subnav"); sub.innerHTML=""; sub.style.cssText=""; sub.className=""; }
+  const sub=document.getElementById("subnav");
+  if(id!=="guitar"){ sub.innerHTML=""; sub.style.cssText=""; sub.className=""; }
+  view.classList.toggle("stagedark", id==="guitar");
+  /* Reference layout: the search header shows on Home / Bible / Settings only */
+  document.getElementById("appbar").style.display =
+    (id==="daily"||id==="bible"||id==="settings") ? "flex" : "none";
   syncTabbar();
-  ({daily:renderDaily, bible:renderBible, songs:renderSongs, guitar:renderGuitar, community:renderCommunity, settings:renderSettings})[id]();
+  ({daily:renderDaily, bible:renderBible, songs:renderSongs, guitar:renderGuitar,
+    friends:renderFriends, chats:renderChats, video:renderVideo,
+    prayer:renderPrayer, fav:renderFav, settings:renderSettings})[id]();
 }
 document.querySelectorAll("#tabbar button").forEach(b=>{ b.onclick = ()=>goTab(b.dataset.tab); });
-const themebtn=document.getElementById("themebtn");
-function themeIcon(){ themebtn.textContent = document.documentElement.dataset.theme==="light" ? "🌙" : "☀️"; }
-themebtn.onclick = ()=>{ S.theme = document.documentElement.dataset.theme==="light" ? "dark" : "light"; applySettings(); themeIcon(); if(curTab==="settings") renderSettings(); };
+document.getElementById("hsearch").onclick = ()=> openSearch();
+document.getElementById("logob").onclick = ()=> goTab("daily", true);
+document.getElementById("gearb").onclick = ()=> goTab("settings");
 document.addEventListener("keydown", e=>{ if(e.key==="/" && curTab==="bible"){ openSearch(); } });
 overlayEl.addEventListener("click", e=>{ if(e.target===overlayEl) overlayEl.style.display="none"; });
 document.addEventListener("keydown", e=>{ if(e.key==="Escape"){ overlayEl.style.display="none"; const sr=document.querySelector(".srch"); if(sr) sr.remove(); } });
 applySettings();
 lyricState.fontSize = S.lyrFont;
-themeIcon();
 renderDaily();
 /* Warm the slim songbook index in the background so the Songs tab opens
    instantly (lyric rows still load per book on demand). */
