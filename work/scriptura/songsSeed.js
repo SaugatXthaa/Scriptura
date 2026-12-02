@@ -5,33 +5,33 @@
 export const SEED_SONGS = [
  {
   id:"s1", number:3, title:"Ishwor Maharajalai", book:"bhajan", main_chords:"G", beat:"3/4",
-  nepali_lyrics:`१: देई[G]श्वर महाराजलाईगर प्र णाम, [D] [G] [Am] [D7] [G]
-अै मान उनकागुण,[G]सामर्थ रप्रेम, [A7] [D]
-जो[Em]हाम्रा छन्दाल ररक्षक सधैं, [C] [G] [D]
-जो[C]बसछन् प्रतापमा पहिरनस्तुतकालाई। [D] [C] [D7] [G]
+  nepali_lyrics:`१: [G]ईश्वर [D]महाराजलाई [G]गर [Am][D7][G]प्रणाम,
+अै मान उनकागुण, [G]सामर्थ र [A7][D]प्रेम,
+जो [Em]हाम्रा छन्दाल र [C]रक्षक [G]सधैं, [D]
+जो [C]बसछन् [D]प्रतापमा [C]पहिरनस्तुतकालाई। [D7][G]
 
-२: प्र[G]ताप अनितेज तगरप्रकाश, [D] [G] [Am] [D7] [G]
-हो बस्त्रउज्यालो,डेरा आकाश, [D] [G] [A7] [D]
+२: [G]प्रताप [D]अनितेज [G]तगरप्रकाश, [Am][D7][G]
+हो [D]बस्त्रउज्यालो, [G]डेरा [A7][D]आकाश,
 
 कोरस :
-ईश्वरको[C]प्रेम कति प्रशस्त, छ बहुमूल्य [F]अपार [G7] [C]`,
-  romanized_lyrics:`1: i[G]shwor mahaaraajalaaigarapranaam, [D] [G] [Am] [D7] [G]
-añ maan unkaagun,[G]saamartha raprem, [A7] [D]
-jo[Em]haamraa chandhaal rarakchyek sadhaiñ, [C] [G] [D]
-jo[C]baschan prataapmaa pahiranastutakaalai. [D] [C] [D7] [G]
+ईश्वरको [C]प्रेम कति प्रशस्त, छ बहुमूल्य [F]अपार [G7][C]`,
+  romanized_lyrics:`1: [G]ishwor [D]maharaajalaai [G]gara pranaam, [Am][D7][G]
+añ maan unkaagun, [G]saamartha ra [A7][D]prem,
+jo [Em]haamraa chandhaal ra [C]rakchyek [G]sadhaiñ, [D]
+jo [C]baschan [D]prataapmaa [C]pahiranastutakaalai. [D7][G]
 
-2: pra[G]taap anitej tagaraprakaash, [D] [G] [Am] [D7] [G]
-ho bastraujyaalo,deraa aakaash, [D] [G] [A7] [D]
+2: [G]prataap [D]anitej [G]tagaraprakaash, [Am][D7][G]
+ho [D]bastraujyaalo, [G]deraa [A7][D]aakaash,
 
 chorus:
-ishworko[C]prem kati prashasta, cha bahumulya [F]apaar [G7] [C]`
+ishworko [C]prem kati prashasta, cha bahumulya [F]apaar [G7][C]`
  },
  {
   id:"s2", number:15, title:"Ishworko Prem Cha", book:"bhajan", main_chords:"C", beat:"3/4",
-  nepali_lyrics:`९: [C]ईश्वरको प्रेम छकतिमहान्, [F]वर्णन [C]गरी नसकिने, [G7] [C]
-तारागणदेखि[F]अड्डाउघ्य्, [C]पातालसम्म फैलिएको, [G7] [C]
-विशामर[F]हित आत्माकोलागि, [C]ईश्वरलेपुत्र दिए, [G7] [C]
-पापको का[F]लो दागलाई मेटाई, [C]हिउँजस्तोसेतो पार। [G7] [C]
+  nepali_lyrics:`१: [C]ईश्वरको प्रेम छ कतिमहान्, [F]वर्णन [C]गरी नसकिने, [G7][C]
+तारागणदेखि [F]अड्डाउघ्य्, [C]पातालसम्म फैलिएको, [G7][C]
+विशामरहित [F]आत्माकोलागि, [C]ईश्वरले पुत्र दिए, [G7][C]
+पापको [F]कालो दागलाई मेटाई, [C]हिउँ जस्तो सेतो पार। [G7][C]
 
 २: अफ्सोसी दिन जब बिनेछन्, सांसारिक राज्य नाश हुनेछ,
 प्रथेना नगर्ने, हरेक जन मृत्यु भनी बोलाउनेछ,
@@ -44,11 +44,11 @@ ishworko[C]prem kati prashasta, cha bahumulya [F]apaar [G7] [C]`
 न त अटाउँथ्यो आकाशमा, वर्णन त्यो दिव्य प्रेमको।
 
 कोरस :
-ईश्वरको[C]प्रेम कति प्रशस्त, छ बहुमूल्य [F]अपार [G7] [C]`,
-  romanized_lyrics:`1: [C]ishworko prem chakatimahaan, [F]barnan [C]gari nasakine, [G7] [C]
-taaraagnadekhi[F]ajhaucca, [C]paataalsamma failiyeko, [G7] [C]
-bishraamra[F]hit aatmaakolaagi, [C]ishworleputra diye, [G7] [C]
-paapko kaa[F]lo daaglaai metaai, [C]hiunjastoseto paare. [G7] [C]
+ईश्वरको [C]प्रेम कति प्रशस्त, छ बहुमूल्य [F]अपार [G7][C]`,
+  romanized_lyrics:`1: [C]ishworko prem cha kati mahaan, [F]barnan [C]gari nasakine, [G7][C]
+taaraaganadekhi [F]addaaujhy, [C]paataalsamma failiyeko, [G7][C]
+bishraam rahit [F]aatmaako laagi, [C]ishworle putra diye, [G7][C]
+paapko [F]kaalo daaglaai metaai, [C]hiun jasto seto paar. [G7][C]
 
 2: afsosi din jab binenechhan, saamsaarik raajya naash hunechha,
 prathena nagarne, harek jan mrityu bhani bolaaunechha,
@@ -61,7 +61,7 @@ lekhan ishworko mahaan prem, samudra sukijaanthyo,
 na ta ataauthyo aakaashmaa, varnan tyo divya premko.
 
 chorus:
-ishworko[C]prem kati prashasta, cha bahumulya [F]apaar [G7] [C]`
+ishworko [C]prem kati prashasta, cha bahumulya [F]apaar [G7][C]`
  },
  {
   id:"s3", number:21, title:"Aaja Feri Bhettayo", book:"bhajan", main_chords:"C", beat:"4/4",

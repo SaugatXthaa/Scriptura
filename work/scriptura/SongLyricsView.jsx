@@ -70,6 +70,10 @@ function LyricLine({ text, fontSize, isNepaliScript, transpose, showChords }) {
     [nodes]
   );
   const hasChords = chords.length > 0;
+  // A line that contains only chord markers (the real app's "chord row above
+  // the lyric" format) renders as a compact chord row hugging the lyric line
+  // below it, instead of a full-height empty text row.
+  const isChordOnly = hasChords && nodes.every((n) => n.type === "chord" || !n.text.trim());
 
   const measure = useCallback(() => {
     const el = containerRef.current;
@@ -104,16 +108,21 @@ function LyricLine({ text, fontSize, isNepaliScript, transpose, showChords }) {
   const textStyle = { fontSize: `${fontSize}px`, lineHeight: `${fontSize * 1.8}px` };
 
   if (!hasChords || !showChords) {
+    // Hide chords: strip the [chord] markers so raw brackets never leak into
+    // the visible lyrics.
+    const bare = text.replace(/\[[^\]]*\]/g, "");
     return (
       <p className={textClassName} style={textStyle}>
-        {text || "\u00A0"}
+        {bare || "\u00A0"}
       </p>
     );
   }
 
   const chordFont = Math.max(11, fontSize - 4);
   const chordH = chordFont * 1.3;
-  const padTop = chordH + 4;
+  // Extra clearance keeps chord labels clear of tall Devanagari conjuncts and
+  // Latin ascenders — the previous 1px gap made chords look glued to the words.
+  const padTop = isChordOnly ? 0 : chordH + 8;
 
   // Overlay label positions with simple collision resolution (labels can never
   // overlap horizontally within the same visual row) and a right-edge clamp so
@@ -130,10 +139,16 @@ function LyricLine({ text, fontSize, isNepaliScript, transpose, showChords }) {
     let left = Math.max(0, a.left);
     if (a.top === lastTop && left < lastRight + 6) left = lastRight + 6;
     if (left + labelWidth > containerWidth) left = Math.max(0, containerWidth - labelWidth);
-    labels.push({ label, left, top: Math.max(0, a.top - chordH - 1) });
+    labels.push({ label, left, top: Math.max(0, isChordOnly ? a.top : a.top - chordH - 6) });
     lastRight = left + labelWidth;
     lastTop = a.top;
   });
+
+  // Chord-only rows shrink to the chord height so the chord row sits directly
+  // above its lyric line, the way the reference app lays songs out.
+  const rowStyle = isChordOnly
+    ? { fontSize: `${chordFont}px`, lineHeight: `${chordH}px` }
+    : textStyle;
 
   return (
     <div ref={containerRef} className="relative" style={{ paddingTop: `${padTop}px` }}>
@@ -146,7 +161,7 @@ function LyricLine({ text, fontSize, isNepaliScript, transpose, showChords }) {
           {l.label}
         </span>
       ))}
-      <p className={textClassName} style={textStyle}>
+      <p className={textClassName} style={rowStyle}>
         {nodes.map((n, i) =>
           n.type === "text" ? (
             <span key={i}>{n.text}</span>
@@ -154,7 +169,11 @@ function LyricLine({ text, fontSize, isNepaliScript, transpose, showChords }) {
             <span
               key={i}
               data-anchor
-              className="inline-block w-0 h-0 overflow-visible"
+              // align-top pins the zero-height box to the TOP of the line box,
+              // so the measured anchor position marks the text row's top edge
+              // (default baseline alignment measured ~20px lower, which pushed
+              // chord labels down into the lyrics).
+              className="inline-block w-0 h-0 align-top overflow-visible"
             />
           )
         )}
@@ -186,7 +205,11 @@ export default function SongLyricsView({ song, onClose }) {
     return () => clearInterval(interval);
   }, [autoScroll]);
 
-  const lyrics = songLang === "nepali" ? song.nepali_lyrics || "" : song.romanized_lyrics || "";
+  // Songs may only carry one language (e.g. #21 romanized-only, #47 Nepali-only).
+  // Fall back to whichever lyrics exist so no toggle shows a blank page.
+  const lyrics = songLang === "nepali"
+    ? song.nepali_lyrics || song.romanized_lyrics || ""
+    : song.romanized_lyrics || song.nepali_lyrics || "";
   const title = song.title || "";
   const isNepaliScript = songLang === "nepali";
 
