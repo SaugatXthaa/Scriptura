@@ -1,0 +1,4 @@
+# KMP build outputs
+composeApp/build/
+.kotlin/
+local.properties
