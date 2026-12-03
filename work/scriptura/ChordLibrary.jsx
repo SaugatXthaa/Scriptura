@@ -56,6 +56,17 @@ export default function ChordLibrary({ instrument = "guitar", onBack, isNe }) {
   const swipeStart = useRef(null);
   const swipeRef = useRef(false);
   const touchStart = useRef(null);
+  // slide animation when moving between voicings (swipe or dots)
+  const lastPosRef = useRef(null);
+  const [slideCls, setSlideCls] = useState("");
+  useEffect(() => {
+    const prev = lastPosRef.current;
+    lastPosRef.current = pos;
+    if (prev == null || pos === prev) return undefined;
+    setSlideCls(pos > prev ? "cl-slide-l" : "cl-slide-r");
+    const t = setTimeout(() => setSlideCls(""), 260);
+    return () => clearTimeout(t);
+  }, [pos]);
 
   const root = flat ? ROOT_FLATS[rootIdx] : ROOT_SHARPS[rootIdx];
   const type = CHORD_TYPE_LIST[typeIdx];
@@ -202,7 +213,7 @@ export default function ChordLibrary({ instrument = "guitar", onBack, isNe }) {
             else if (dx > 0 && pos > 0) { swipeRef.current = true; setPos(pos - 1); }
             if (swipeRef.current) setTimeout(() => { swipeRef.current = false; }, 400);
           }}
-          className="cursor-pointer active:scale-[0.98] transition-transform [&_svg]:max-h-full touch-pan-y"
+          className={`cursor-pointer active:scale-[0.98] transition-transform [&_svg]:max-h-full touch-pan-y ${slideCls}`}
           style={{ maxHeight: "100%" }}
           dangerouslySetInnerHTML={{ __html: svgHtml }}
         />

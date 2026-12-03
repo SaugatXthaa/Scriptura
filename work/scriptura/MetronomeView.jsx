@@ -23,7 +23,7 @@ const MP_SOUNDS = [
 const DEFAULTS = {
   bpm: 100, tsIdx: 3, sound: "stick", volume: 0.85,
   eqOn: true, eq: { pitch: 0, low: 0, mid: 0, high: 0 },
-  stickF: 2300, theme: "dark",
+  stickF: 2300, theme: "dark", pal: "cold", accent: true,
 };
 
 /* knob angle: 30 BPM → -125°, 240 BPM → +125° (0° = up) */
@@ -50,6 +50,8 @@ function loadSaved() {
       }
       if (typeof saved.stickF === "number") out.stickF = Math.min(3600, Math.max(1200, saved.stickF));
       if (saved.theme === "light" || saved.theme === "dark") out.theme = saved.theme;
+      if (saved.pal === "cold" || saved.pal === "metal") out.pal = saved.pal;
+      if (typeof saved.accent === "boolean") out.accent = saved.accent;
       if (typeof saved.bpm === "number") out.bpm = Math.min(240, Math.max(30, Math.round(saved.bpm)));
     }
   } catch (e) { /* ignore */ }
@@ -69,6 +71,18 @@ const THEMES = {
     "--dim": "rgba(59,66,98,.62)", "--faint": "rgba(59,66,98,.3)",
     "--acc": "#7B6FEA", "--knobHi": "#FFFFFF", "--knobLo": "#E2E4EF",
     "--playbg": "#3B4262", "--playfg": "#FFFFFF", "--tick": "rgba(59,66,98,.3)",
+  },
+};
+
+/* METAL palette (reference set 2) — steel backgrounds layered over the base theme */
+const METAL = {
+  dark: {
+    "--bg": "#54606F", "--sheet": "#47525F", "--acc": "#8FE7F7",
+    "--knobHi": "#67737F", "--knobLo": "#4B5663", "--playfg": "#47525F",
+  },
+  light: {
+    "--bg": "#ECEEF1", "--ink": "#454F5E", "--dim": "rgba(69,79,94,.62)",
+    "--faint": "rgba(69,79,94,.3)", "--knobLo": "#DCE0E6", "--playbg": "#454F5E",
   },
 };
 
@@ -93,6 +107,8 @@ export default function MetronomeView({ onBack }) {
   const [eq, setEq] = useState(saved.eq);
   const [stickF, setStickF] = useState(saved.stickF);
   const [theme, setTheme] = useState(saved.theme);
+  const [pal, setPal] = useState(saved.pal || "cold");
+  const [accent, setAccent] = useState(saved.accent !== false);
   const [preview, setPreview] = useState(null);
   const [sheet, setSheet] = useState(null); // null | "click" | "sig" | "vol"
   const [modOpen, setModOpen] = useState(false);
@@ -115,6 +131,8 @@ export default function MetronomeView({ onBack }) {
   const eqRef = useRef(eq);
   const stickFRef = useRef(stickF);
   const themeRef = useRef(theme);
+  const palRef = useRef(pal);
+  const accentRef = useRef(accent);
   useEffect(() => { bpmRef.current = bpm; }, [bpm]);
   useEffect(() => { tsIdxRef.current = tsIdx; }, [tsIdx]);
   useEffect(() => { soundRef.current = sound; }, [sound]);
@@ -123,6 +141,8 @@ export default function MetronomeView({ onBack }) {
   useEffect(() => { eqRef.current = eq; }, [eq]);
   useEffect(() => { stickFRef.current = stickF; }, [stickF]);
   useEffect(() => { themeRef.current = theme; }, [theme]);
+  useEffect(() => { palRef.current = pal; }, [pal]);
+  useEffect(() => { accentRef.current = accent; }, [accent]);
 
   const persist = useCallback((patch) => {
     try {
@@ -130,6 +150,7 @@ export default function MetronomeView({ onBack }) {
         ts: TS_LIST[tsIdxRef.current], sound: soundRef.current, volume: volumeRef.current,
         eqOn: eqOnRef.current, eq: eqRef.current, stickF: stickFRef.current,
         theme: themeRef.current, bpm: bpmRef.current,
+        pal: palRef.current, accent: accentRef.current,
         ...(patch || {}),
       }));
     } catch (e) { /* ignore */ }
@@ -241,7 +262,7 @@ export default function MetronomeView({ onBack }) {
       const beats = TS_BEATS[TS_LIST[tsIdxRef.current]];
       const b = beatRef.current;
       const beatIdx = b % beats;
-      try { mpHit(soundRef.current, nextTimeRef.current, beatIdx === 0); } catch (e) { /* ignore */ }
+      try { mpHit(soundRef.current, nextTimeRef.current, beatIdx === 0 && accentRef.current !== false); } catch (e) { /* ignore */ }
       scheduledRef.current.push({ time: nextTimeRef.current, beat: beatIdx });
       beatRef.current = b + 1;
       nextTimeRef.current += 60 / bpmRef.current;
@@ -333,7 +354,7 @@ export default function MetronomeView({ onBack }) {
   };
 
   /* ── derived render values ── */
-  const t = THEMES[theme] || THEMES.dark;
+  const t = { ...(THEMES[theme] || THEMES.dark), ...(pal === "metal" ? (METAL[theme] || {}) : {}) };
   const beats = TS_BEATS[TS_LIST[tsIdx]];
   const shownBeat = playing && beat >= 0 ? ((beat % beats) + beats) % beats : -1;
   const knobAngle = mpAngle(bpm);
@@ -657,13 +678,36 @@ export default function MetronomeView({ onBack }) {
           <div style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: 3.5, color: "var(--dim)", textAlign: "center", padding: "2px 0 6px", flex: "0 0 auto" }}>
             THEME
           </div>
-          <div style={{ display: "flex", gap: 10, padding: "2px 0 12px" }}>
-            {["light", "dark"].map((th) => (
+          <div style={{ display: "flex", gap: 10, padding: "2px 0 8px" }}>
+            {[["cold", "COLD BLUES", "#7B6FEA"], ["metal", "METAL", "#8FE7F7"]].map(([id, label, dot]) => (
+              <button key={id} onClick={() => { setPal(id); persist({ pal: id }); }}
+                style={{
+                  ...confirmStyle, height: 44, flex: 1, fontSize: 10.5, letterSpacing: 1.6, marginTop: 0, gap: 8,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  borderColor: pal === id ? "var(--acc)" : "var(--faint)", color: pal === id ? "var(--acc)" : "var(--ink)",
+                }}>
+                <span style={{ width: 12, height: 12, borderRadius: 99, background: dot, flex: "0 0 auto" }} />
+                {label}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 10, padding: "0 0 8px" }}>
+            {["dark", "light"].map((th) => (
               <button key={th} onClick={() => { setTheme(th); persist({ theme: th }); }}
                 style={{ ...confirmStyle, height: 40, flex: 1, fontSize: 11, marginTop: 0 }}>
                 {th.toUpperCase()}
               </button>
             ))}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", padding: "4px 2px 10px" }}>
+            <span style={{ flex: 1, fontSize: 12.5, fontWeight: 600, letterSpacing: 2.5, color: "var(--dim)", whiteSpace: "nowrap" }}>
+              ACCENT FIRST BEAT
+            </span>
+            <button onClick={() => { const nv = !accent; setAccent(nv); persist({ accent: nv }); }}
+              aria-label="Accent first beat"
+              style={{ width: 52, height: 26, borderRadius: 99, border: "none", padding: 0, position: "relative", cursor: "pointer", background: accent ? "var(--acc)" : "var(--faint)", transition: "background .2s" }}>
+              <i style={{ position: "absolute", top: 3, left: accent ? 29 : 3, width: 20, height: 20, borderRadius: 99, background: "#fff", transition: "left .2s", boxShadow: "0 1px 4px rgba(0,0,0,.25)" }} />
+            </button>
           </div>
         </div>
         <button style={{ ...confirmStyle, marginTop: 2 }} onClick={() => setSheet(null)}>CONFIRM</button>
