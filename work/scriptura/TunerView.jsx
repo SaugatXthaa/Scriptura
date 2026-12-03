@@ -14,16 +14,26 @@ import { headstockSVG } from "./headstockSvg";
    green when in tune), Gibson headstock artwork with per-string highlight
    overlays for guitar/bass and photo/drawn artwork for the other instruments,
    round string pegs placed exactly at the artwork's tuner positions (peg size
-   follows the artwork height so they never overlap), AUTO/LOCK chips at the
-   bottom (auto detects the string you play, lock shows pitch data for the
+   follows the artwork height so they never overlap), AUTO/MANUAL chips at the
+   bottom (auto detects the string you play, manual shows pitch data for the
    selected string only) and the instrument selector in the top-right corner.
    The mic/pitch engine (getUserMedia → analyser → autoCorrelate, smoothing +
    streak lock) is unchanged. Fits one screen — no scrolling. */
 
-// peg columns / vertical positions per artwork (fractions of artwork height)
+// peg columns / vertical positions per artwork: string pegs sit exactly in line
+// with the artwork's tuner buttons (fractions of artwork height, top→bottom per
+// side), measured from the Gibson artwork and each instrument photo/drawing
 const LAYOUTS = {
-  guitar6: { cols: { left: [2, 1, 0], right: [3, 4, 5] }, tops: [18, 30, 44] },
-  bass4: { cols: { left: [1, 0], right: [2, 3] }, tops: [18, 41] },
+  guitar6: { cols: { left: [2, 1, 0], right: [3, 4, 5] }, tops: [12.2, 27.4, 42.5] },
+  bass4: { cols: { left: [1, 0], right: [2, 3] }, tops: [13.4, 39.0] },
+  uke: { cols: { left: [1, 0], right: [2, 3] }, tops: [23, 46] },
+  bass5: { cols: { left: [2, 1, 0], right: [3, 4] }, tops: { left: [23, 35, 47], right: [34, 51] } },
+  guitar7: { cols: { left: [6, 5, 4], right: [3, 2, 1, 0] }, tops: { left: [36, 47.5, 58.5], right: [32, 43.5, 55, 66] } },
+  guitar12: { cols: { left: [4, 5, 2, 3, 0, 1], right: [6, 7, 8, 9, 10, 11] }, tops: [42, 50, 58, 66, 74, 82] },
+  violin: { cols: { left: [0, 1], right: [2, 3] }, tops: { left: [29.1, 50.9], right: [40, 61.8] } },
+  cello: { cols: { left: [0, 1], right: [2, 3] }, tops: { left: [29.1, 50.9], right: [40, 61.8] } },
+  mandolin: { cols: { left: [0, 1], right: [2, 3] }, tops: [27.9, 45.5] },
+  banjo: { cols: { left: [3, 2, 1, 0], right: [4] }, tops: { left: [30.3, 44.2, 58.2, 72.1], right: [26.7] } },
 };
 // photo artwork key per instrument head (fallback = drawn SVG)
 const ART_KEY = { acoustic: "guitar6", ukulele: "uke", jbass: "bass4", electric7: "guitar7", black12: "guitar12", modern5: "bass5" };
@@ -230,7 +240,12 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
     for (let i = mid; i < n; i++) right.push(i);
     return { left, right };
   }, [layout, targets.length]);
-  const tops = layout?.tops || null;
+  const topsFor = (side, j) => {
+    const t = layout?.tops;
+    if (!t) return pegTop(cols[side].length, j);
+    const arr = Array.isArray(t) ? t : t[side];
+    return arr[Math.min(j, arr.length - 1)];
+  };
   const pegTop = (k, j) => (k > 1 ? 12 + (40 * j) / (k - 1) : 30);
 
   const gi = instKey === "bass4" ? GIBSON_IMAGES.bass : instKey === "guitar6" ? GIBSON_IMAGES.guitar : null;
@@ -241,9 +256,16 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
   useEffect(() => {
     const fit = () => {
       const h = imgsRef.current?.clientHeight || 420;
-      const perSide = Math.max(cols.left.length, cols.right.length);
       let s = Math.min(58, Math.max(30, Math.round(h * 0.115)));
-      if (perSide > 1) s = Math.min(s, Math.max(22, Math.round((h * 0.40) / (perSide - 1) * 0.9)));
+      ["left", "right"].forEach((side) => {
+        const t = layout?.tops
+          ? (Array.isArray(layout.tops) ? layout.tops : layout.tops[side])
+          : cols[side].map((_, j) => pegTop(cols[side].length, j));
+        for (let j = 1; j < t.length; j++) {
+          const gap = Math.abs(t[j] - t[j - 1]) / 100 * h;
+          if (gap > 10) s = Math.min(s, Math.max(22, Math.round(gap * 0.9)));
+        }
+      });
       setPegSz(s);
     };
     fit();
@@ -254,7 +276,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
       ro.observe(imgsRef.current);
     }
     return () => { clearTimeout(t); if (ro) ro.disconnect(); };
-  }, [instKey, cols.left.length, cols.right.length]);
+  }, [instKey, layout, cols.left.length, cols.right.length]);
 
   // pre-decode every frame on mount / instrument change → first live swap is instant
   useEffect(() => {
@@ -274,7 +296,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
         key={`${side}-${idx}`} onClick={() => tapPeg(idx)}
         className={`gt-peg${on ? " gt-pegOn" : ""}`}
         style={{
-          top: `${(tops ? tops[j] : pegTop(col.length, j)) ?? 30}%`,
+          top: `${topsFor(side === "L" ? "left" : "right", j)}%`,
           width: pegSz, height: pegSz, fontSize: Math.round(pegSz * 0.35),
           ...sideStyle,
         }}
@@ -376,7 +398,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
         </div>
       </div>
 
-      {/* AUTO / LOCK — auto detects the string you play, lock pins the selected string */}
+      {/* AUTO / MANUAL — auto detects the string you play, manual pins the selected string */}
       <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", gap: 10, padding: "2px 0 calc(12px + env(safe-area-inset-bottom))" }}>
         <button onClick={() => setManualIdx(null)}
           style={{
@@ -396,7 +418,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
             padding: "10px 30px", borderRadius: 9999, border: "1px solid", fontSize: 12, fontWeight: 700, letterSpacing: 2.5, cursor: "pointer",
             borderColor: manualIdx != null ? "#E4E4E7" : "#3F3F46", background: manualIdx != null ? "#E4E4E7" : "#18181B", color: manualIdx != null ? "#18181B" : "#A1A1AA",
           }}>
-          LOCK
+          MANUAL
         </button>
       </div>
 

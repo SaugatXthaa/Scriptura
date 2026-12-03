@@ -52,6 +52,10 @@ export default function ChordLibrary({ instrument = "guitar", onBack, isNe }) {
   };
   const onRootPick = (i) => { setRootIdx(i); centerChip(rootRowRef.current, i, true); };
   const onTypePick = (i) => { setTypeIdx(i); centerChip(typeRowRef.current, i, true); };
+  // diagram swipe refs (swipe left/right = previous/next voicing)
+  const swipeStart = useRef(null);
+  const swipeRef = useRef(false);
+  const touchStart = useRef(null);
 
   const root = flat ? ROOT_FLATS[rootIdx] : ROOT_SHARPS[rootIdx];
   const type = CHORD_TYPE_LIST[typeIdx];
@@ -172,8 +176,33 @@ export default function ChordLibrary({ instrument = "guitar", onBack, isNe }) {
         <div className="font-heading font-bold text-xl leading-tight">{chordName}</div>
         {v?.posName && <div className="text-[11px] text-muted-foreground font-body -mt-0.5">{v.posName}</div>}
         <div
-          onClick={() => play(v)}
-          className="cursor-pointer active:scale-[0.98] transition-transform [&_svg]:max-h-full"
+          onClick={() => { if (swipeRef.current) return; play(v); }}
+          onPointerDown={(e) => { swipeRef.current = null; swipeStart.current = { x: e.clientX, y: e.clientY }; }}
+          onPointerUp={(e) => {
+            const st = swipeStart.current;
+            swipeStart.current = null;
+            if (!st) return;
+            const dx = e.clientX - st.x, dy = e.clientY - st.y;
+            if (Math.abs(dx) < 36 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+            // swipe the diagram left/right to move between voicings — no need to tap the dots
+            if (dx < 0 && pos < voicings.length - 1) { swipeRef.current = true; setPos(pos + 1); }
+            else if (dx > 0 && pos > 0) { swipeRef.current = true; setPos(pos - 1); }
+            if (swipeRef.current) setTimeout(() => { swipeRef.current = false; }, 400);
+          }}
+          onTouchStart={(e) => { const t = e.changedTouches[0]; touchStart.current = { x: t.clientX, y: t.clientY }; }}
+          onTouchEnd={(e) => {
+            if (swipeRef.current) { touchStart.current = null; return; }
+            const st = touchStart.current;
+            touchStart.current = null;
+            if (!st) return;
+            const t = e.changedTouches[0];
+            const dx = t.clientX - st.x, dy = t.clientY - st.y;
+            if (Math.abs(dx) < 36 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+            if (dx < 0 && pos < voicings.length - 1) { swipeRef.current = true; setPos(pos + 1); }
+            else if (dx > 0 && pos > 0) { swipeRef.current = true; setPos(pos - 1); }
+            if (swipeRef.current) setTimeout(() => { swipeRef.current = false; }, 400);
+          }}
+          className="cursor-pointer active:scale-[0.98] transition-transform [&_svg]:max-h-full touch-pan-y"
           style={{ maxHeight: "100%" }}
           dangerouslySetInnerHTML={{ __html: svgHtml }}
         />
