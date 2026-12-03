@@ -60,22 +60,30 @@ export function allVoicings(instId, root, typeId, maxResults = 7) {
   let out = [];
 
   if (!open) {
-    // Piano: exact MIDI voicings folded into the C3..C5 display range
-    const fit = (arr) => {
-      let a = [...arr];
+    // Piano: root position + 1st + 2nd inversion — exact MIDI voicings.
+    // Rotations keep EVERY chord tone; each voicing is octave-folded as a whole
+    // chord (never per-note) into the C3..C5 display range so inversions stay
+    // distinct and no chord tone is ever dropped or doubled.
+    const shiftFit = (arr) => {
+      let a = [...arr].sort((x, y) => x - y);
       let guard = 0;
       while (Math.max(...a) > 72 && guard++ < 4) a = a.map((m) => m - 12);
-      while (Math.min(...a) < 48 && guard++ < 8) a = a.map((m) => m + 12);
+      while (Math.min(...a) < 48 && guard++ < 6) a = a.map((m) => m + 12);
       return a;
     };
-    const rootPos = fit(t.intervals.map((i) => 60 + ((rootPc + i) % 12) + (rootPc + i >= 12 ? 12 : 0)));
-    const inv = fit(t.intervals.length >= 3 ? [rootPos[1], rootPos[2], rootPos[0] + 12] : [rootPos[1], rootPos[0] + 12]);
-    // clamp into the displayed C3..B4 keyboard range
-    const clampKB = (a) => a.map((m) => (m > 71 ? m - 12 : m));
-    out = [
-      { piano: { midis: clampKB(rootPos) }, frets: [], fingers: [], baseFret: 1, rootPc, intervals: t.intervals, posName: "Root position" },
-      { piano: { midis: clampKB(inv) }, frets: [], fingers: [], baseFret: 1, rootPc, intervals: t.intervals, posName: "1st inversion" },
-    ];
+    const ivs = [...t.intervals].sort((a, b) => a - b);
+    const rootPos = shiftFit(ivs.map((i) => 60 + rootPc + i));
+    const rot = (a, k) => [...a.slice(k), ...a.slice(0, k).map((m) => m + 12)];
+    const inv1 = shiftFit(rot(rootPos, 1));
+    const inv2 = shiftFit(rot(rootPos, 2));
+    out = [];
+    const seenV = new Set();
+    [["Root position", rootPos], ["1st inversion", inv1], ["2nd inversion", inv2]].forEach(([nm, arr]) => {
+      const k = arr.join(",");
+      if (seenV.has(k)) return;
+      seenV.add(k);
+      out.push({ piano: { midis: arr }, frets: [], fingers: [], baseFret: 1, rootPc, intervals: t.intervals, posName: nm });
+    });
     voiceCache.set(key, out);
     return out;
   }
@@ -240,10 +248,13 @@ export function gtChordSVG(v, instId, { width = 210 } = {}) {
   return s;
 }
 
-// Simple exact-pitch piano diagram (C3..B4) with highlighted keys.
+// Simple exact-pitch piano diagram (C3..B4) with highlighted, labelled keys
+// (same-to-same with the web library: note names on every highlighted key)
 export function pianoSVG(midis, { width = 230 } = {}) {
   const WHITE = ["C", "D", "E", "F", "G", "A", "B"];
+  const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }; // semitone offset per white key
   const BLACK_AFTER = { C: "C#", D: "D#", F: "F#", G: "G#", A: "A#" };
+  const NN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const set = new Set(midis || []);
   const keyW = width / 14;
   const whiteH = keyW * 4.6, blackH = whiteH * 0.62;
@@ -252,14 +263,16 @@ export function pianoSVG(midis, { width = 230 } = {}) {
   for (let k = 0; k < 14; k++) {
     const name = WHITE[k % 7];
     const oct = 3 + Math.floor(k / 7);
-    const midi = (oct + 1) * 12 + WHITE.indexOf(name);
+    const midi = (oct + 1) * 12 + SEMI[name];
     const x = k * keyW;
     const on = set.has(midi);
     s += `<rect x="${x}" y="4" width="${keyW - 1}" height="${whiteH}" rx="2.5" fill="${on ? "#22c55e" : "#eef2f6"}" stroke="#9aa6b2"/>`;
-    if (on) s += `<text x="${x + keyW / 2}" y="${whiteH - 8}" font-size="11" fill="#064e3b" text-anchor="middle" font-weight="700">●</text>`;
+    if (on) s += `<text x="${x + keyW / 2}" y="${whiteH - 8}" font-size="10.5" fill="#064e3b" text-anchor="middle" font-weight="800">${NN[midi % 12]}</text>`;
     if (BLACK_AFTER[name] && k % 7 !== 6) {
       const bOn = set.has(midi + 1);
-      blacks.push(`<rect x="${x + keyW * 0.62}" y="4" width="${keyW * 0.7}" height="${blackH}" rx="2" fill="${bOn ? "#22c55e" : "#1c2733"}" stroke="#9aa6b2"/>`);
+      let b = `<rect x="${x + keyW * 0.62}" y="4" width="${keyW * 0.7}" height="${blackH}" rx="2" fill="${bOn ? "#22c55e" : "#1c2733"}" stroke="#9aa6b2"/>`;
+      if (bOn) b += `<text x="${x + keyW * 0.62 + keyW * 0.35}" y="${blackH - 5}" font-size="8.5" fill="#eafff2" text-anchor="middle" font-weight="800">${NN[(midi + 1) % 12]}</text>`;
+      blacks.push(b);
     }
   }
   s += blacks.join("") + `</svg>`;

@@ -675,7 +675,11 @@ select.ssel{background:var(--panel2);color:var(--ink);border:1px solid var(--lin
    headstock images with per-string highlight overlays, peg buttons */
 .gtw{height:calc(100dvh - var(--tabh,66px));background:#000;display:flex;flex-direction:column;overflow:hidden;color:#E4E4E7;user-select:none;-webkit-user-select:none}
 .gttop{flex:0 0 auto;display:flex;align-items:center;justify-content:flex-end;padding:10px 12px 0;position:relative;min-height:48px}
-.gttop .gttitle{position:absolute;left:16px;top:18px;font-size:14px;font-weight:600;color:#A1A1AA;letter-spacing:.4px}
+.gttop .gttitle{position:absolute;left:16px;top:16px;font-size:16px;font-weight:700;color:#FFFFFF;letter-spacing:.3px}
+.gtseg{display:flex;background:#1C1C1E;border:1px solid #3F3F46;border-radius:9999px;padding:3px;gap:2px}
+.gtseg button{padding:9px 24px;border-radius:9999px;border:none;background:transparent;color:#9CA3AF;
+  font-size:12px;font-weight:700;letter-spacing:2.5px;font-family:inherit;cursor:pointer}
+.gtseg button.on{background:#E4E4E7;color:#111118}
 .gtmenu{width:38px;height:38px;border-radius:50%;border:1.5px solid #3F3F46;background:#18181B;color:#E4E4E7;display:flex;align-items:center;justify-content:center;padding:0}
 .gtpill{position:absolute;left:50%;top:11px;transform:translateX(-50%);height:34px;padding:0 14px;border:none;
   border-radius:99px;background:#FFFFFF;color:#18181B;font-size:12.5px;font-weight:600;display:flex;align-items:center;
@@ -707,11 +711,8 @@ select.ssel{background:var(--panel2);color:var(--ink);border:1px solid var(--lin
 .gtstr.on{background:#E4E4E7;border-color:#E4E4E7;color:#18181B}
 .gtstr.gtL{left:calc(-1 * var(--pegsz,50px) - 9px)}
 .gtstr.gtR{right:calc(-1 * var(--pegsz,50px) - 9px)}
-/* AUTO / LOCK chips (reference: green AUTO toggle) */
+/* segmented Manual | Auto pill (reference) — styled by .gtseg */
 .gtmodes{flex:0 0 auto;display:flex;justify-content:center;gap:10px;padding:2px 0 calc(12px + env(safe-area-inset-bottom))}
-.gtmodes button{padding:10px 30px;border-radius:99px;border:1px solid #3F3F46;background:#18181B;color:#A1A1AA;font-size:12px;font-weight:700;letter-spacing:2.5px;cursor:pointer}
-.gtmodes button.on.auto{background:#22C55E;border-color:#22C55E;color:#052E12}
-.gtmodes button.on.manual{background:#E4E4E7;border-color:#E4E4E7;color:#18181B}
 /* instrument sheet (dark, same UX as the earlier tuning picker) */
 .gtsheet2{position:absolute;left:0;right:0;bottom:0;z-index:9;background:#18181B;border-radius:22px 22px 0 0;box-shadow:0 -14px 44px rgba(0,0,0,.5);
   transform:translateY(104%);transition:transform .3s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;max-height:74%;color:#E4E4E7}
@@ -996,20 +997,29 @@ function allVoicings(inst, root, typeId, maxResults=7){
   const open = INSTRUMENTS[inst].open;
   const rootPc = NOTE_NAMES.indexOf(FLAT_TO_SHARP[root] || root);
   let out = [];
-  if(!open){ // piano: root position + 1st inversion, exact MIDI voicings
-    const fit = (arr)=>{ // keep every note inside the C3..C5 diagram range
-      let a = [...arr]; let guard = 0;
+  if(!open){ // piano: root position + 1st + 2nd inversion — exact MIDI voicings.
+    // Rotations keep EVERY chord tone; each voicing is octave-folded as a whole
+    // chord (never per-note) into the C3..C5 diagram range so inversions stay
+    // distinct and no chord tone is ever dropped or doubled.
+    const shiftFit = (arr)=>{
+      let a = [...arr].sort((x,y)=>x-y); let guard = 0;
       while(Math.max(...a) > 72 && guard++ < 4) a = a.map(m=>m-12);
-      while(Math.min(...a) < 48 && guard++ < 8) a = a.map(m=>m+12);
+      while(Math.min(...a) < 48 && guard++ < 6) a = a.map(m=>m+12);
       return a;
     };
-    const rootPos = fit(t.intervals.map(i=> 60 + ((rootPc+i)%12) + (rootPc+i>=12?12:0)));
-    const invRaw = [rootPos[1], rootPos[2], rootPos[0]+12];
-    const inv = fit(invRaw);
-    out = [
-      {piano:{midis:rootPos}, frets:[], fingers:[], baseFret:1, rootPc, intervals:t.intervals, posName:"Root position"},
-      {piano:{midis:inv}, frets:[], fingers:[], baseFret:1, rootPc, intervals:t.intervals, posName:"1st inversion"}
-    ];
+    const ivs = [...t.intervals].sort((a,b)=>a-b);
+    const rootPos = shiftFit(ivs.map(i=> 60 + rootPc + i));
+    const rot = (a, k)=>[...a.slice(k), ...a.slice(0, k).map(m=>m+12)];
+    const inv1 = shiftFit(rot(rootPos, 1));
+    const inv2 = shiftFit(rot(rootPos, 2));
+    out = [];
+    const seenV = new Set();
+    [["Root position", rootPos], ["1st inversion", inv1], ["2nd inversion", inv2]].forEach(([nm, arr])=>{
+      const k = arr.join(",");
+      if(seenV.has(k)) return;
+      seenV.add(k);
+      out.push({piano:{midis:arr}, frets:[], fingers:[], baseFret:1, rootPc, intervals:t.intervals, posName:nm});
+    });
     voiceCache.set(key, out); return out;
   }
   const n = open.length, maxFret = 16;
@@ -2132,7 +2142,7 @@ function gtGaugeSVG(){
      arc, needle with a glowing blob riding the arc, Hz + status + STRING readout
      inside the panel, flat/sharp marks in the corners; panel tints maroon when
      off-target and green when PERFECT */
-  const cx=180, cy=152, R=118;
+  const cx=180, cy=206, R=148;
   const pol=(a,r)=>{ const rad=a*Math.PI/180; return {x:cx+r*Math.sin(rad), y:cy-r*Math.cos(rad)}; };
   let ticks="", labels="";
   for(let c=-50;c<=50;c+=5){
@@ -2141,7 +2151,7 @@ function gtGaugeSVG(){
     const p0=pol(a,R-(major?10:5)), p1=pol(a,R);
     ticks+=`<line x1="${p0.x.toFixed(1)}" y1="${p0.y.toFixed(1)}" x2="${p1.x.toFixed(1)}" y2="${p1.y.toFixed(1)}" stroke="${major?"#8A8A92":"#4A4A52"}" stroke-width="${major?1.8:1}"/>`;
     if(major){
-      const lp=pol(a,R+16);
+      const lp=pol(a,R+18);
       labels+=`<text x="${lp.x.toFixed(1)}" y="${(lp.y+4).toFixed(1)}" font-size="11.5" font-weight="600" fill="${c===0?"#FFFFFF":"#9CA0A8"}" text-anchor="middle">${c>0?"+"+c:c}</text>`;
     }
   }
@@ -2154,21 +2164,21 @@ function gtGaugeSVG(){
       <radialGradient id="gtglowR"><stop offset="0" stop-color="#FF7A52" stop-opacity=".9"/><stop offset=".45" stop-color="#FF5A3C" stop-opacity=".38"/><stop offset="1" stop-color="#FF5A3C" stop-opacity="0"/></radialGradient>
       <radialGradient id="gtglowG"><stop offset="0" stop-color="#4ADE80" stop-opacity=".9"/><stop offset=".45" stop-color="#34D399" stop-opacity=".38"/><stop offset="1" stop-color="#34D399" stop-opacity="0"/></radialGradient>
     </defs>
-    <rect width="360" height="192" rx="18" fill="url(#gpgBase)" stroke="rgba(255,255,255,.07)"/>
-    <rect id="gtpR" width="360" height="192" rx="18" fill="url(#gpgRed)"/>
-    <rect id="gtpG" width="360" height="192" rx="18" fill="url(#gpgGreen)"/>
+    <rect width="360" height="172" rx="16" fill="url(#gpgBase)" stroke="rgba(255,255,255,.07)"/>
+    <rect id="gtpR" width="360" height="172" rx="16" fill="url(#gpgRed)"/>
+    <rect id="gtpG" width="360" height="172" rx="16" fill="url(#gpgGreen)"/>
     <path d="M ${a0.x.toFixed(1)} ${a0.y.toFixed(1)} A ${R} ${R} 0 0 1 ${a1.x.toFixed(1)} ${a1.y.toFixed(1)}" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="2.5"/>
     ${ticks}${labels}
-    <g id="gtneedle" style="transform-origin:180px 152px;transition:transform .12s cubic-bezier(.2,.7,.3,1)">
-      <line id="gtline" x1="180" y1="152" x2="180" y2="42" stroke="#8A8A92" stroke-width="2.6" stroke-linecap="round"/>
-      <circle id="gtblobG" cx="180" cy="34" r="15" fill="url(#gtglowR)" opacity="0"/>
-      <circle id="gtblob" cx="180" cy="34" r="4.6" fill="#FF5A3C" opacity="0"/>
+    <g id="gtneedle" style="transform-origin:180px 206px;transition:transform .12s cubic-bezier(.2,.7,.3,1)">
+      <line id="gtline" x1="180" y1="58" x2="180" y2="118" stroke="#8A8A92" stroke-width="2.4" stroke-linecap="round"/>
+      <circle id="gtblobG" cx="180" cy="58" r="15" fill="url(#gtglowR)" opacity="0"/>
+      <circle id="gtblob" cx="180" cy="58" r="4.6" fill="#FF5A3C" opacity="0"/>
     </g>
-    <text id="gtfreq" x="180" y="126" text-anchor="middle" font-size="16.5" font-weight="600" fill="#FFFFFF"></text>
-    <text id="gtstatus" x="180" y="148" text-anchor="middle" font-size="14.5" font-weight="800" letter-spacing="2.2" fill="#A1A1AA"></text>
-    <text id="gtstrname" x="180" y="167" text-anchor="middle" font-size="10" letter-spacing="2.2" font-weight="600" fill="#9CA0A8"></text>
-    <text x="18" y="180" font-size="16" fill="#7A7A82">♭</text>
-    <text x="342" y="180" font-size="16" fill="#7A7A82" text-anchor="end">♯</text>
+    <text id="gtfreq" x="180" y="134" text-anchor="middle" font-size="16.5" font-weight="600" fill="#FFFFFF"></text>
+    <text id="gtstatus" x="180" y="151" text-anchor="middle" font-size="14.5" font-weight="800" letter-spacing="2.2" fill="#A1A1AA"></text>
+    <text id="gtstrname" x="180" y="166" text-anchor="middle" font-size="10" letter-spacing="2.2" font-weight="600" fill="#9CA0A8"></text>
+    <text x="16" y="166" font-size="16" fill="#7A7A82">♭</text>
+    <text x="344" y="166" font-size="16" fill="#7A7A82" text-anchor="end">♯</text>
   </svg>`;
 }
 function gtPianoSVG(){
@@ -2291,7 +2301,7 @@ function renderTuner(){
   /* AUTO / MANUAL — reference behaviour: auto detects the string you play,
      manual shows pitch data for the selected string only */
   const modes = el("div","gtmodes");
-  modes.innerHTML = `<button id="gtauto" class="auto on">${L("AUTO","अटो")}</button><button id="gtmanual" class="manual">${L("MANUAL","म्यानुअल")}</button>`;
+  modes.innerHTML = `<div class="gtseg"><button id="gtmanual" class="manual">${L("MANUAL","म्यानुअल")}</button><button id="gtauto" class="auto">${L("AUTO","अटो")}</button></div>`;
   wrap.appendChild(modes);
   view.appendChild(wrap);
   tRefs = { imgs, start:null, msg,
@@ -2309,7 +2319,7 @@ function renderTuner(){
       T.manualIdx = Math.max(0, Math.ceil(tTargets().length/2)-1);
       const t = tTargets()[T.manualIdx];
       if(t) playReferenceTone(noteToFrequency(t.note, t.octave, T.a4));
-    } else { T.manualIdx = null; }
+    }
     updateTunerUI();
   };
   /* top-right instrument sheet — same UX as the earlier tuning picker, dark */
@@ -2358,6 +2368,10 @@ function renderTuner(){
   updateTunerUI();
   /* detection starts immediately (called from a user-gesture chain) */
   startTuner();
+  /* iOS Safari/Chrome only grant the mic inside a user gesture: if the
+     automatic start was blocked, the first tap anywhere on the tuner page
+     opens the mic without any extra button */
+  wrap.addEventListener("pointerdown", ()=>{ if(!T.listening) startTuner(); }, true);
 }
 
 /* ── Select tuning: the all-instruments list (reference screen) ── */
@@ -2436,7 +2450,20 @@ function updateTunerUI(){
     tRefs.status.setAttribute("fill", green ? "#4ADE80" : off ? "#FF8A66" : "#A1A1AA");
     tRefs.status.textContent = st;
   }
-  if (tRefs.freq) tRefs.freq.textContent = T.listening ? (T.freq ? T.freq.toFixed(1)+" Hz" : "-- Hz") : "";
+  if (tRefs.freq){
+    let ft = "";
+    if (T.listening){
+      if (!T.freq) ft = "-- Hz";
+      else {
+        const ts = tTargets();
+        const i = T.manualIdx != null ? T.manualIdx
+          : (T.targetNote ? ts.findIndex(tt=>tt.note===T.targetNote.note && tt.octave===T.targetNote.octave) : -1);
+        ft = (i >= 0 && ts[i]) ? (T.freq - noteToFrequency(ts[i].note, ts[i].octave, T.a4)).toFixed(1)+" Hz"
+          : T.freq.toFixed(1)+" Hz";
+      }
+    }
+    tRefs.freq.textContent = ft;
+  }
   if (tRefs.strname){
     const ts = tTargets();
     const i = T.manualIdx != null ? T.manualIdx
@@ -2479,9 +2506,12 @@ function startTuner(){
       updateTunerUI();
       tunerUpdate();
     })
-    .catch(()=>{
+    .catch((err)=>{
       if(tRefs.msg){
-        tRefs.msg.textContent = L("Tap to enable the microphone","माइक्रोफोन खोल्न थिच्नुहोस्");
+        const denied = err && (err.name==="NotAllowedError" || err.name==="SecurityError");
+        tRefs.msg.textContent = denied
+          ? L("Microphone blocked — allow it in browser settings, then tap here","माइक रोकिएको छ — सेटिङमा अनुमति दिनुहोस्, अनि यहाँ थिच्नुहोस्")
+          : L("Tap to enable the microphone","माइक्रोफोन खोल्न थिच्नुहोस्");
         tRefs.msg.onclick = startTuner;
       }
     });

@@ -38,10 +38,11 @@ const LAYOUTS = {
 // photo artwork key per instrument head (fallback = drawn SVG)
 const ART_KEY = { acoustic: "guitar6", ukulele: "uke", jbass: "bass4", electric7: "guitar7", black12: "guitar12", modern5: "bass5" };
 
-// gauge polar helper (cx 180, cy 152, sweep ±55° = ±50 cents)
+// gauge polar helper — arc centre sits BELOW the panel so the needle hangs
+// from the arc (cx 180, cy 206, sweep ±55° = ±50 cents)
 const gPol = (a, r) => {
   const rad = (a * Math.PI) / 180;
-  return { x: 180 + r * Math.sin(rad), y: 152 - r * Math.cos(rad) };
+  return { x: 180 + r * Math.sin(rad), y: 206 - r * Math.cos(rad) };
 };
 
 export default function TunerView({ instrument = "guitar", compact = false }) {
@@ -157,7 +158,9 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
       setListening(true);
       update();
     } catch (err) {
-      setError("Tap to enable the microphone");
+      setError(err && (err.name === "NotAllowedError" || err.name === "SecurityError")
+        ? "Microphone blocked — allow it in browser settings, then tap here"
+        : "Tap to enable the microphone");
     }
   }, [update]);
 
@@ -179,8 +182,15 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
   useEffect(() => () => stop(), [stop]);
 
   // detection starts automatically (mic opens as soon as the tuner is shown,
-  // or when the instrument changes; tapping the hint line retries)
+  // or when the instrument changes). iOS Safari/Chrome only grant the mic
+  // inside a user gesture: if the automatic start was blocked, the first tap
+  // anywhere opens the mic without any extra button.
   useEffect(() => { start(); }, [instKey, tuningId, start]);
+  useEffect(() => {
+    const kick = () => { if (!streamRef.current) start(); };
+    window.addEventListener("pointerdown", kick);
+    return () => window.removeEventListener("pointerdown", kick);
+  }, [start]);
 
   const playTarget = (idx) => {
     const t = targets[idx];
@@ -217,7 +227,6 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
       ? (manualIdx != null && targets[manualIdx] ? `Play string ${prettyNote(targets[manualIdx].note)}` : "Listening…")
       : inTune ? "PERFECT" : cents < 0 ? "PULL UP" : "TUNE DOWN";
   const statusFill = inTune ? "#4ADE80" : off ? "#FF8A66" : "#A1A1AA";
-  const freqText = listening ? (detectedFreq ? detectedFreq.toFixed(1) + " Hz" : "-- Hz") : "";
 
   // which string is being tuned: detected target, else the locked peg; null = plain artwork
   const detIdx = targetNote
@@ -225,18 +234,25 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
     : -1;
   const showIdx = detIdx >= 0 ? detIdx : (manualIdx ?? null);
   const stringLabel = showIdx != null && targets[showIdx] ? "STRING: " + prettyNote(targets[showIdx].note) : "";
+  // deviation from the target shown in Hz, like the reference (-31.2 Hz / 0.1 Hz)
+  const devIdx = detIdx >= 0 ? detIdx : manualIdx;
+  const freqText = listening
+    ? (detectedFreq != null
+      ? ((devIdx != null && targetFreqs[devIdx]) ? (detectedFreq - targetFreqs[devIdx]).toFixed(1) : detectedFreq.toFixed(1)) + " Hz"
+      : "-- Hz")
+    : "";
 
   const gaugeTicks = [];
   for (let c = -50; c <= 50; c += 5) {
     const a = (c / 50) * 55;
     const major = c % 25 === 0;
-    const p0 = gPol(a, 118 - (major ? 10 : 5));
-    const p1 = gPol(a, 118);
-    const lp = gPol(a, 134);
+    const p0 = gPol(a, 148 - (major ? 10 : 5));
+    const p1 = gPol(a, 148);
+    const lp = gPol(a, 166);
     gaugeTicks.push({ c, major, x: p0.x, y: p0.y, x1: p1.x, y1: p1.y, lx: lp.x, ly: lp.y });
   }
-  const arc0 = gPol(-55, 118);
-  const arc1 = gPol(55, 118);
+  const arc0 = gPol(-55, 148);
+  const arc1 = gPol(55, 148);
 
   // peg layout for this instrument
   const layout = LAYOUTS[instKey];
@@ -320,7 +336,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
       style={{ background: "#000", color: "#E4E4E7", WebkitUserSelect: "none" }}>
       {/* top bar — Tuner title + instrument pill (reference) + top-right menu */}
       <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "flex-end", position: "relative", minHeight: 48, padding: "10px 12px 0" }}>
-        <span style={{ position: "absolute", left: 16, top: 18, fontSize: 14, fontWeight: 600, color: "#A1A1AA", letterSpacing: 0.4 }}>Tuner</span>
+        <span style={{ position: "absolute", left: 16, top: 16, fontSize: 16, fontWeight: 700, color: "#FFFFFF", letterSpacing: 0.3 }}>Tuner</span>
         <button onClick={() => setSheetOpen(true)} title="Select instrument"
           style={{
             position: "absolute", left: "50%", top: 11, transform: "translateX(-50%)", height: 34, padding: "0 14px",
@@ -347,7 +363,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
           blob on the arc, Hz + status + STRING inside, ♭/♯ corners; the panel
           tints maroon off-target and green on PERFECT */}
       <div style={{ flex: "0 0 auto", margin: "0 10px" }}>
-        <svg viewBox="0 0 360 192" preserveAspectRatio="xMidYMid meet"
+        <svg viewBox="0 0 360 172" preserveAspectRatio="xMidYMid meet"
           style={{ display: "block", width: "min(88vw,400px)", height: "auto", margin: "0 auto" }}>
           <defs>
             <linearGradient id="gpgBase" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#232326" /><stop offset="1" stopColor="#141416" /></linearGradient>
@@ -356,10 +372,10 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
             <radialGradient id="gtglowR"><stop offset="0" stopColor="#FF7A52" stopOpacity=".9" /><stop offset=".45" stopColor="#FF5A3C" stopOpacity=".38" /><stop offset="1" stopColor="#FF5A3C" stopOpacity="0" /></radialGradient>
             <radialGradient id="gtglowG"><stop offset="0" stopColor="#4ADE80" stopOpacity=".9" /><stop offset=".45" stopColor="#34D399" stopOpacity=".38" /><stop offset="1" stopColor="#34D399" stopOpacity="0" /></radialGradient>
           </defs>
-          <rect width="360" height="192" rx="18" fill="url(#gpgBase)" stroke="rgba(255,255,255,.07)" />
-          <rect width="360" height="192" rx="18" fill="url(#gpgRed)" style={{ opacity: off ? 1 : 0, transition: "opacity .3s ease" }} />
-          <rect width="360" height="192" rx="18" fill="url(#gpgGreen)" style={{ opacity: inTune ? 1 : 0, transition: "opacity .3s ease" }} />
-          <path d={`M ${arc0.x.toFixed(1)} ${arc0.y.toFixed(1)} A 118 118 0 0 1 ${arc1.x.toFixed(1)} ${arc1.y.toFixed(1)}`}
+          <rect width="360" height="172" rx="16" fill="url(#gpgBase)" stroke="rgba(255,255,255,.07)" />
+          <rect width="360" height="172" rx="16" fill="url(#gpgRed)" style={{ opacity: off ? 1 : 0, transition: "opacity .3s ease" }} />
+          <rect width="360" height="172" rx="16" fill="url(#gpgGreen)" style={{ opacity: inTune ? 1 : 0, transition: "opacity .3s ease" }} />
+          <path d={`M ${arc0.x.toFixed(1)} ${arc0.y.toFixed(1)} A 148 148 0 0 1 ${arc1.x.toFixed(1)} ${arc1.y.toFixed(1)}`}
             fill="none" stroke="rgba(255,255,255,.14)" strokeWidth="2.5" />
           {gaugeTicks.map((tk) => (
             <g key={tk.c}>
@@ -373,18 +389,18 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
               )}
             </g>
           ))}
-          <g style={{ transform: `rotate(${needleDeg}deg)`, transformOrigin: "180px 152px", transition: "transform .25s cubic-bezier(.3,1.25,.4,1)" }}>
-            <line x1="180" y1="152" x2="180" y2="42" stroke={needleCol} strokeWidth="2.6" strokeLinecap="round" />
-            <circle cx="180" cy="34" r="15" fill={inTune ? "url(#gtglowG)" : "url(#gtglowR)"} opacity={cents === null ? 0 : 1} />
-            <circle cx="180" cy="34" r="4.6" fill={inTune ? "#34D399" : "#FF5A3C"} opacity={cents === null ? 0 : 1} />
+          <g style={{ transform: `rotate(${needleDeg}deg)`, transformOrigin: "180px 206px", transition: "transform .25s cubic-bezier(.3,1.25,.4,1)" }}>
+            <line x1="180" y1="58" x2="180" y2="118" stroke={needleCol} strokeWidth="2.4" strokeLinecap="round" />
+            <circle cx="180" cy="58" r="15" fill={inTune ? "url(#gtglowG)" : "url(#gtglowR)"} opacity={cents === null ? 0 : 1} />
+            <circle cx="180" cy="58" r="4.6" fill={inTune ? "#34D399" : "#FF5A3C"} opacity={cents === null ? 0 : 1} />
           </g>
-          <text x="180" y="126" textAnchor="middle" fontSize="16.5" fontWeight="600" fill="#FFFFFF">{freqText}</text>
-          <text x="180" y="148" textAnchor="middle" fontSize="14.5" fontWeight="800" letterSpacing="2.2" fill={statusFill}>{statusText}</text>
-          <text x="180" y="167" textAnchor="middle" fontSize="10" letterSpacing="2.2" fontWeight="600" fill="#9CA0A8">
+          <text x="180" y="134" textAnchor="middle" fontSize="16.5" fontWeight="600" fill="#FFFFFF">{freqText}</text>
+          <text x="180" y="151" textAnchor="middle" fontSize="14.5" fontWeight="800" letterSpacing="2.2" fill={statusFill}>{statusText}</text>
+          <text x="180" y="166" textAnchor="middle" fontSize="10" letterSpacing="2.2" fontWeight="600" fill="#9CA0A8">
             {stringLabel}
           </text>
-          <text x="18" y="180" fontSize="16" fill="#7A7A82">♭</text>
-          <text x="342" y="180" fontSize="16" fill="#7A7A82" textAnchor="end">♯</text>
+          <text x="16" y="166" fontSize="16" fill="#7A7A82">♭</text>
+          <text x="344" y="166" fontSize="16" fill="#7A7A82" textAnchor="end">♯</text>
         </svg>
       </div>
 
@@ -416,28 +432,32 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
         </div>
       </div>
 
-      {/* AUTO / MANUAL — auto detects the string you play, manual pins the selected string */}
-      <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", gap: 10, padding: "2px 0 calc(12px + env(safe-area-inset-bottom))" }}>
-        <button onClick={() => setManualIdx(null)}
-          style={{
-            padding: "10px 30px", borderRadius: 9999, border: "1px solid", fontSize: 12, fontWeight: 700, letterSpacing: 2.5, cursor: "pointer",
-            borderColor: manualIdx == null ? "#22C55E" : "#3F3F46", background: manualIdx == null ? "#22C55E" : "#18181B", color: manualIdx == null ? "#052E12" : "#A1A1AA",
-          }}>
-          AUTO
-        </button>
-        <button onClick={() => {
-          if (manualIdx == null) {
-            const idx = Math.max(0, Math.ceil(targets.length / 2) - 1);
-            setManualIdx(idx);
-            playTarget(idx);
-          } else setManualIdx(null);
-        }}
-          style={{
-            padding: "10px 30px", borderRadius: 9999, border: "1px solid", fontSize: 12, fontWeight: 700, letterSpacing: 2.5, cursor: "pointer",
-            borderColor: manualIdx != null ? "#E4E4E7" : "#3F3F46", background: manualIdx != null ? "#E4E4E7" : "#18181B", color: manualIdx != null ? "#18181B" : "#A1A1AA",
-          }}>
-          MANUAL
-        </button>
+      {/* segmented Manual | Auto pill — single container like the reference */}
+      <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", padding: "2px 0 calc(12px + env(safe-area-inset-bottom))" }}>
+        <div style={{ display: "flex", background: "#1C1C1E", border: "1px solid #3F3F46", borderRadius: 9999, padding: 3, gap: 2 }}>
+          <button
+            onClick={() => {
+              if (manualIdx == null) {
+                const idx = Math.max(0, Math.ceil(targets.length / 2) - 1);
+                setManualIdx(idx);
+                prevTargetRef.current = null;
+                playTarget(idx);
+              }
+            }}
+            style={{
+              padding: "9px 24px", borderRadius: 9999, border: "none", background: manualIdx != null ? "#E4E4E7" : "transparent",
+              color: manualIdx != null ? "#111118" : "#9CA3AF", fontSize: 12, fontWeight: 700, letterSpacing: 2.5, cursor: "pointer",
+            }}>
+            MANUAL
+          </button>
+          <button onClick={() => setManualIdx(null)}
+            style={{
+              padding: "9px 24px", borderRadius: 9999, border: "none", background: manualIdx == null ? "#E4E4E7" : "transparent",
+              color: manualIdx == null ? "#111118" : "#9CA3AF", fontSize: 12, fontWeight: 700, letterSpacing: 2.5, cursor: "pointer",
+            }}>
+            AUTO
+          </button>
+        </div>
       </div>
 
       {/* instrument sheet (dark) — same UX as the earlier tuning picker */}
