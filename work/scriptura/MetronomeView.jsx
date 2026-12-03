@@ -58,6 +58,8 @@ function loadSaved() {
   return out;
 }
 
+const THEME_OPTIONS = [["cold", "COLD BLUES", "#7B6FEA"], ["metal", "METAL", "#8FE7F7"]];
+
 /* MetroPulse palettes (dark default, light via toggle) */
 const THEMES = {
   dark: {
@@ -700,7 +702,7 @@ export default function MetronomeView({ onBack }) {
             THEME
           </div>
           <div style={{ display: "flex", gap: 10, padding: "2px 0 8px" }}>
-            {["cold", "COLD BLUES", "#7B6FEA"], ["metal", "METAL", "#8FE7F7"]].map(([id, label, dot]) => (
+            {THEME_OPTIONS.map(([id, label, dot]) => (
               <button key={id} onClick={() => { setPal(id); persist({ pal: id }); }}
                 style={{
                   ...confirmStyle, height: 44, flex: 1, fontSize: 10.5, letterSpacing: 1.6, marginTop: 0, gap: 8,
