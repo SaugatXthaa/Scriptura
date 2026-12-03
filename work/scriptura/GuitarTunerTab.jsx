@@ -20,8 +20,8 @@ export default function GuitarTunerTab({ view = "tuner", onBack, isNe, onOpenMet
     );
   }
   return (
-    <div className="h-[calc(100dvh-121px)] overflow-hidden bg-background">
-      <TunerView instrument="guitar" compact onOpenMetronome={openMetronome} />
+    <div className="h-[calc(100dvh-121px)] overflow-hidden" style={{ background: "#000" }}>
+      <TunerView instrument="guitar" />
     </div>
   );
 }
