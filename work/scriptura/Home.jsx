@@ -1,4 +1,6 @@
-const db = globalThis.__B44_DB__ || { auth:{ isAuthenticated: async()=>false, me: async()=>null }, entities:new Proxy({}, { get:()=>({ filter:async()=>[], get:async()=>null, create:async()=>({}), update:async()=>({}), delete:async()=>({}) }) }), integrations:{ Core:{ UploadFile:async()=>({ file_url:'' }) } } };
+import { db as base44Stub } from "@/lib/base44Client";
+
+const db = globalThis.__B44_DB__ || base44Stub;
 
 import { useState, useEffect, useCallback } from "react";
 
@@ -32,13 +34,14 @@ import { toast } from "sonner";
 import { loadFriendRequests, getFriends, resolveFriendNames } from "@/lib/friends";
 
 const BOTTOM_TABS = [
-  { id: "daily", label: "Home", icon: Sun },
-  { id: "read", label: "Bible", icon: BookOpen },
-  { id: "songs", label: "Songs", icon: Music },
-  { id: "friends", label: "Friends", icon: Users },
-  { id: "chats", label: "Chats", icon: MessageCircle },
-  { id: "video", label: "Group Call", icon: Video },
-  { id: "guitar", label: "Guitar", icon: Guitar },
+  { id: "daily", label: "Home", mLabel: "Home", icon: Sun },
+  { id: "read", label: "Bible", mLabel: "Bible", icon: BookOpen },
+  { id: "songs", label: "Songs", mLabel: "Songs", icon: Music },
+  { id: "friends", label: "Friends", mLabel: "Friends", icon: Users },
+  { id: "chats", label: "Chats", mLabel: "Chats", icon: MessageCircle },
+  // short mobile label: "Group Call" wraps to two lines on ≤360px screens
+  { id: "video", label: "Group Call", mLabel: "Call", icon: Video },
+  { id: "guitar", label: "Guitar", mLabel: "Guitar", icon: Guitar },
 ];
 
 export default function Home() {
@@ -397,8 +400,14 @@ export default function Home() {
             )}
           </div>
 
-          {/* Content */}
-          <div className="flex-1 pb-16 sm:pb-0">
+          {/* Content — Guitar, Chats and Songs render fixed-fit, measured
+              containers (no wrapper padding, or the page would scroll a few px) */}
+          <div className={cn(
+            "flex-1",
+            ["guitar", "chats", "songs"].includes(activeTab)
+              ? ""
+              : "pb-[calc(4rem+env(safe-area-inset-bottom))] sm:pb-0"
+          )}>
             {/* Back button for non-tab views (prayer, favorites, videos) */}
             {["prayer", "favorites", "superbook", "childrens"].includes(activeTab) && (
               <div className="flex items-center gap-3 px-4 py-2.5 border-b border-border/30 bg-background/90 backdrop-blur-sm">
@@ -507,8 +516,8 @@ export default function Home() {
           )}
 
           {/* Bottom Tab Bar (mobile) */}
-          <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-card/95 backdrop-blur-xl border-t border-border/50 flex">
-            {BOTTOM_TABS.map(({ id, label, icon: Icon }) => (
+          <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-card/95 backdrop-blur-xl border-t border-border/50 flex pb-[env(safe-area-inset-bottom)]">
+            {BOTTOM_TABS.map(({ id, mLabel, icon: Icon }) => (
               <button
                 key={id}
                 onClick={() => { if (id === "guitar") setGuitarView("tuner"); setActiveTab(id); }}
@@ -518,7 +527,7 @@ export default function Home() {
                 )}
               >
                 <Icon className="w-5 h-5" />
-                {label}
+                <span className="whitespace-nowrap">{mLabel}</span>
                 {id === "favorites" && bookmarks.length > 0 && (
                   <span className="w-1.5 h-1.5 rounded-full bg-primary" />
                 )}

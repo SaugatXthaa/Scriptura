@@ -1,10 +1,14 @@
-const db = globalThis.__B44_DB__ || { auth:{ isAuthenticated: async()=>false, me: async()=>null }, entities:new Proxy({}, { get:()=>({ filter:async()=>[], get:async()=>null, create:async()=>({}), update:async()=>({}), delete:async()=>({}) }) }), integrations:{ Core:{ UploadFile:async()=>({ file_url:'' }) } } };
+import { db as base44Stub } from "@/lib/base44Client";
+
+const db = globalThis.__B44_DB__ || base44Stub;
 
 import { Search } from "lucide-react";
 import SettingsMenu from "./SettingsMenu.jsx";
 import { cn } from "@/lib/utils";
 
-const LOGO_URL = "https://media.db.com/images/public/6a2502b4df1ac281979f9c35/ef63a3fdc_generated_image.png";
+// Local app icon — the old Base44 media URL (media.db.com) no longer resolves,
+// which logged a console error on every Home/Bible load and rendered nothing.
+const LOGO_URL = "/icons/icon-512.png";
 
 export default function Header({ onOpenFullSearch, sidebarOpen, onNavigate, onLogoClick }) {
   return (

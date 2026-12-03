@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { NOTE_NAMES } from "@/lib/chordData";
 import { playPlucked, playPianoChord } from "@/lib/chordAudio";
 import { CHORD_TYPE_LIST, CHORD_INSTRUMENTS, allVoicings, voicingMidis, gtChordSVG, pianoSVG } from "@/lib/chordVoicings";
+import { useFitHeight } from "@/lib/use-fit-height";
 
 const ROOT_SHARPS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const ROOT_FLATS = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
@@ -19,6 +20,8 @@ export default function ChordLibrary({ instrument = "guitar", onBack, isNe }) {
   const [flat, setFlat] = useState(false);
   const [pos, setPos] = useState(0);
   const [showFingers, setShowFingers] = useState(true);
+  const fitRef = useRef(null);
+  const fitH = useFitHeight(fitRef, "chords");
 
   // swipeable carousels: selected chip centres itself, swiping picks the nearest centre
   const rootRowRef = useRef(null);
@@ -98,7 +101,11 @@ export default function ChordLibrary({ instrument = "guitar", onBack, isNe }) {
   const gotoPos = (i) => { setPos(i); play(voicings[i]); };
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-121px)] overflow-hidden bg-background">
+    <div
+      ref={fitRef}
+      className="flex flex-col overflow-hidden bg-background"
+      style={fitH ? { height: `${fitH}px` } : { height: "calc(100dvh - 105px)" }}
+    >
       {/* Header — back · title · ♭/♯ */}
       <div className="flex items-center gap-2 px-3 py-2 border-b border-border/40 shrink-0">
         <button onClick={onBack} className="p-2 -ml-1 rounded-lg hover:bg-muted text-muted-foreground">

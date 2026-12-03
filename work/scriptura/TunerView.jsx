@@ -326,7 +326,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
 
   return (
     <div className="relative w-full h-full flex flex-col overflow-hidden select-none"
-      style={{ background: "#ECEDEF", color: "#1B1F24", WebkitUserSelect: "none" }}>
+      style={{ background: "#ECEDEF", color: "#1B1F24", WebkitUserSelect: "none", minHeight: 540 }}>
       {/* top bar — Tuner title + instrument pill (reference) + top-right menu */}
       <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "flex-end", position: "relative", minHeight: 48, padding: "10px 12px 0" }}>
         <span style={{ position: "absolute", left: 18, top: 13, fontSize: 20, fontWeight: 800, color: "#111827", letterSpacing: 0.2 }}>Tuner</span>
@@ -345,13 +345,15 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
         </button>
       </div>
-      {/* hint line — only shows when the microphone is blocked; tap to retry */}
-      <div onClick={() => start()} style={{
-        flex: "0 0 auto", minHeight: 18, textAlign: "center", fontSize: 12, fontWeight: 600,
-        color: "#A16207", padding: "8px 18px 0", lineHeight: 1.45, cursor: error ? "pointer" : "default",
-      }}>
-        {error || ""}
-      </div>
+      {/* hint line — only rendered when the microphone is blocked; tap to retry */}
+      {error && (
+        <div onClick={() => start()} style={{
+          flex: "0 0 auto", minHeight: 18, textAlign: "center", fontSize: 12, fontWeight: 600,
+          color: "#A16207", padding: "8px 18px 0", lineHeight: 1.45, cursor: "pointer",
+        }}>
+          {error}
+        </div>
+      )}
 
       {/* gauge panel — pixel-matched to the reference: tapered white arc (no
           ticks, no needle) sweeping ±28.5°, a large mint dome riding the arc
@@ -431,7 +433,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
       </div>
 
       {/* segmented Manual | Auto pill — single container like the reference */}
-      <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", padding: "2px 0 calc(12px + env(safe-area-inset-bottom))" }}>
+      <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", padding: "2px 0 12px" }}>
         <div style={{ display: "flex", background: "#242427", borderRadius: 9999, padding: 3, gap: 2, boxShadow: "0 1px 4px rgba(15,23,42,.14)" }}>
           <button
             onClick={() => {

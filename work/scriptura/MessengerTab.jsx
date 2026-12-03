@@ -13,6 +13,7 @@ import {
   acceptRequest, declineRequest, sendFriendRequest, clearHistory, AVATAR_EMOJIS, AVATAR_COLORS,
 } from "@/lib/p2pChat";
 import { STICKERS, EMOJI_GROUPS, isEmojiOnly, stickerSVG } from "@/lib/stickers";
+import { useFitHeight } from "@/lib/use-fit-height";
 
 // Messenger-style chat: local P2P identity, chat list, thread with photos,
 // videos, audio, files, emojis and stickers. All over the p2pChat engine.
@@ -26,6 +27,8 @@ export default function MessengerTab({ currentUser, language, initialChat, onGoT
   const [sending, setSending] = useState(false);
   const [prog, setProg] = useState({});           // mid -> {got, size, outgoing}
   const [editProfile, setEditProfile] = useState(false);
+  const fitRef = useRef(null);
+  const fitH = useFitHeight(fitRef, active || "list");
   const profile = getProfile();
   const friends = getFriends();
   const reqCount = getRequests().length;
@@ -125,7 +128,11 @@ export default function MessengerTab({ currentUser, language, initialChat, onGoT
   if (active) {
     const friend = friends.find((f) => f.u === active) || { u: active, n: active, e: 0, c: 0 };
     return (
-      <div className="max-w-2xl mx-auto flex flex-col h-[calc(100dvh-120px)] min-h-0">
+      <div
+        ref={fitRef}
+        className="max-w-2xl mx-auto flex flex-col min-h-0"
+        style={fitH ? { height: `${fitH}px` } : { height: "calc(100dvh - 105px)" }}
+      >
         {/* Header — avatar, name, presence, call buttons (mockup style) */}
         <div className="flex items-center gap-2 px-2 py-2.5 border-b border-border/50 bg-background/95">
           <button onClick={closeChat} className="p-2 rounded-lg hover:bg-muted text-muted-foreground">

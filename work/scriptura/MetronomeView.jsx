@@ -476,7 +476,7 @@ export default function MetronomeView({ onBack }) {
   return (
     <div
       className="relative flex flex-col items-center overflow-hidden"
-      style={{ ...t, height: "100%", background: "var(--bg)", color: "var(--ink)", userSelect: "none", WebkitUserSelect: "none" }}
+      style={{ ...t, height: "100%", minHeight: 560, background: "var(--bg)", color: "var(--ink)", userSelect: "none", WebkitUserSelect: "none" }}
     >
       {/* ── top bar (back chevron like the chord library) ── */}
       <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", padding: "12px 14px 2px" }}>

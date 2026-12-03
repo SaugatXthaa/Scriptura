@@ -4,6 +4,7 @@ import { Search, Music, MoreVertical, User, ArrowLeft, Mic2, ChevronRight, Refre
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import SongLyricsView from "./SongLyricsView";
+import { useFitHeight } from "@/lib/use-fit-height";
 
 // ─── Full built-in songbook (1,987 songs) ─────────────────────────────────────
 // The whole library ships as static JSON in /public/songs (index + per-book
@@ -67,6 +68,10 @@ function getScale(song) {
 
 export default function SongsTab({ language }) {
   const isNe = language === "ne";
+  const fitRef = useRef(null);
+  // fixed-fit: measured viewport minus top bar / bottom nav (the old
+  // calc(100dvh-64px) let the list run ~41px behind the bottom nav on phones)
+  const fitH = useFitHeight(fitRef, "songs");
   const [view, setView] = useState("category");
   const [activeCategory, setActiveCategory] = useState("bhajan");
   const [allSongs, setAllSongs] = useState([]);
@@ -208,7 +213,11 @@ export default function SongsTab({ language }) {
 
   return (
     <div className="bg-background">
-      <div className="max-w-2xl mx-auto px-3 sm:px-4 pt-3 pb-24 safe-pb flex flex-col h-[calc(100dvh-64px)]">
+      <div
+        ref={fitRef}
+        className="max-w-2xl mx-auto px-3 sm:px-4 pt-3 flex flex-col"
+        style={fitH ? { height: `${fitH}px` } : { height: "calc(100dvh - 105px)" }}
+      >
         {/* Header row */}
         <div className="flex items-center justify-between mb-3 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -276,7 +285,7 @@ export default function SongsTab({ language }) {
             : isNe ? `गीत ${displaySongs.length}` : `${displaySongs.length} songs`}
         </p>
 
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain nice-scroll -mx-1 px-1">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain nice-scroll -mx-1 px-1 pb-3">
           {loading ? (
             <div className="space-y-1.5">
               {[1, 2, 3, 4, 5, 6, 7].map((i) => (
