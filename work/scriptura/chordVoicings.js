@@ -248,19 +248,20 @@ export function gtChordSVG(v, instId, { width = 210 } = {}) {
   return s;
 }
 
-// Simple exact-pitch piano diagram (C3..B4) with highlighted, labelled keys
-// (same-to-same with the web library: note names on every highlighted key)
+// Simple exact-pitch piano diagram (C3..C5, 15 white keys) with highlighted,
+// labelled keys (same-to-same with the web library: note names on every
+// highlighted key; the C5 top key renders so inversions never lose a note)
 export function pianoSVG(midis, { width = 230 } = {}) {
   const WHITE = ["C", "D", "E", "F", "G", "A", "B"];
   const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }; // semitone offset per white key
   const BLACK_AFTER = { C: "C#", D: "D#", F: "F#", G: "G#", A: "A#" };
   const NN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const set = new Set(midis || []);
-  const keyW = width / 14;
+  const keyW = width / 15;
   const whiteH = keyW * 4.6, blackH = whiteH * 0.62;
   let s = `<svg viewBox="0 0 ${width} ${whiteH + 8}" style="width:100%;max-width:${width}px;display:block">`;
   const blacks = [];
-  for (let k = 0; k < 14; k++) {
+  for (let k = 0; k < 15; k++) {
     const name = WHITE[k % 7];
     const oct = 3 + Math.floor(k / 7);
     const midi = (oct + 1) * 12 + SEMI[name];
@@ -268,7 +269,7 @@ export function pianoSVG(midis, { width = 230 } = {}) {
     const on = set.has(midi);
     s += `<rect x="${x}" y="4" width="${keyW - 1}" height="${whiteH}" rx="2.5" fill="${on ? "#22c55e" : "#eef2f6"}" stroke="#9aa6b2"/>`;
     if (on) s += `<text x="${x + keyW / 2}" y="${whiteH - 8}" font-size="10.5" fill="#064e3b" text-anchor="middle" font-weight="800">${NN[midi % 12]}</text>`;
-    if (BLACK_AFTER[name] && k % 7 !== 6) {
+    if (BLACK_AFTER[name]) {
       const bOn = set.has(midi + 1);
       let b = `<rect x="${x + keyW * 0.62}" y="4" width="${keyW * 0.7}" height="${blackH}" rx="2" fill="${bOn ? "#22c55e" : "#1c2733"}" stroke="#9aa6b2"/>`;
       if (bOn) b += `<text x="${x + keyW * 0.62 + keyW * 0.35}" y="${blackH - 5}" font-size="8.5" fill="#eafff2" text-anchor="middle" font-weight="800">${NN[(midi + 1) % 12]}</text>`;

@@ -673,17 +673,17 @@ select.ssel{background:var(--panel2);color:var(--ink);border:1px solid var(--lin
 /* ── Guitar Tuner App — light same-to-same ── */
 /* Gibson free tuner — full-screen black, gold Start Tuning, needle gauge,
    headstock images with per-string highlight overlays, peg buttons */
-.gtw{height:calc(100dvh - var(--tabh,66px));background:#000;display:flex;flex-direction:column;overflow:hidden;color:#E4E4E7;user-select:none;-webkit-user-select:none}
+.gtw{height:calc(100dvh - var(--tabh,66px));background:#ECEDEF;display:flex;flex-direction:column;overflow:hidden;color:#1B1F24;user-select:none;-webkit-user-select:none}
 .gttop{flex:0 0 auto;display:flex;align-items:center;justify-content:flex-end;padding:10px 12px 0;position:relative;min-height:48px}
-.gttop .gttitle{position:absolute;left:16px;top:16px;font-size:16px;font-weight:700;color:#FFFFFF;letter-spacing:.3px}
-.gtseg{display:flex;background:#1C1C1E;border:1px solid #3F3F46;border-radius:9999px;padding:3px;gap:2px}
-.gtseg button{padding:9px 24px;border-radius:9999px;border:none;background:transparent;color:#9CA3AF;
+.gttop .gttitle{position:absolute;left:18px;top:13px;font-size:20px;font-weight:800;color:#111827;letter-spacing:.2px}
+.gtseg{display:flex;background:#242427;border:none;border-radius:9999px;padding:3px;gap:2px;box-shadow:0 1px 4px rgba(15,23,42,.14)}
+.gtseg button{padding:9px 24px;border-radius:9999px;border:none;background:transparent;color:#A6AAB2;
   font-size:12px;font-weight:700;letter-spacing:2.5px;font-family:inherit;cursor:pointer}
-.gtseg button.on{background:#E4E4E7;color:#111118}
-.gtmenu{width:38px;height:38px;border-radius:50%;border:1.5px solid #3F3F46;background:#18181B;color:#E4E4E7;display:flex;align-items:center;justify-content:center;padding:0}
+.gtseg button.on{background:#F4F4F5;color:#111118}
+.gtmenu{width:38px;height:38px;border:none;background:transparent;color:#111827;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
 .gtpill{position:absolute;left:50%;top:11px;transform:translateX(-50%);height:34px;padding:0 14px;border:none;
-  border-radius:99px;background:#FFFFFF;color:#18181B;font-size:12.5px;font-weight:600;display:flex;align-items:center;
-  gap:6px;max-width:58vw;white-space:nowrap;overflow:hidden;cursor:pointer;font-family:inherit}
+  border-radius:99px;background:#FFFFFF;color:#111827;font-size:14.5px;font-weight:600;display:flex;align-items:center;
+  gap:6px;max-width:58vw;white-space:nowrap;overflow:hidden;cursor:pointer;font-family:inherit;box-shadow:0 1px 4px rgba(15,23,42,.12)}
 .gtpill svg{flex:0 0 auto}
 #gtpR,#gtpG{opacity:0;transition:opacity .3s ease}
 .gtmsg{cursor:pointer}
@@ -693,10 +693,10 @@ select.ssel{background:var(--panel2);color:var(--ink);border:1px solid var(--lin
 .gtstart:active{transform:scale(.97)}
 .gtstart.live{animation:gtpulse 1.6s ease-in-out infinite}
 @keyframes gtpulse{0%,100%{box-shadow:0 0 0 0 rgba(236,191,97,.42)}50%{box-shadow:0 0 0 10px rgba(236,191,97,0)}}
-.gtmsg{flex:0 0 auto;min-height:18px;text-align:center;font-size:12px;font-weight:500;color:#ECBF61;padding:8px 18px 0;line-height:1.45}
+.gtmsg{flex:0 0 auto;min-height:18px;text-align:center;font-size:12px;font-weight:600;color:#A16207;padding:8px 18px 0;line-height:1.45}
 .gtgauge{flex:0 0 auto;margin:0 10px}
-.gtgauge svg{display:block;width:min(88vw,400px);height:auto;margin:0 auto}
-.gtstage{flex:1 1 auto;min-height:0;position:relative;display:flex;align-items:center;justify-content:center}
+.gtgauge svg{display:block;width:min(94vw,406px);height:auto;margin:0 auto}
+.gtstage{flex:1 1 auto;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;background:#101013;border-radius:26px;margin:6px 12px 0}
 .gtimgs{position:relative;height:min(100%,540px);display:flex;align-items:center;justify-content:center}
 .gtimgs img{height:100%;width:auto;display:block}
 .gtimgs .gtbase{position:relative}
@@ -2138,47 +2138,50 @@ function gtStringCols(){
   return {left, right};
 }
 function gtGaugeSVG(){
-  /* rounded gauge panel — same-to-same with the reference: -50..+50 ticks on an
-     arc, needle with a glowing blob riding the arc, Hz + status + STRING readout
-     inside the panel, flat/sharp marks in the corners; panel tints maroon when
-     off-target and green when PERFECT */
-  const cx=180, cy=206, R=148;
+  /* gauge panel — pixel-matched to the reference: tapered white arc (no ticks,
+     no needle) sweeping ±28.5°, a large mint dome riding the arc with a glow
+     segment, compressed -50..+50 labels above the arc, Hz + status + STRING
+     readout inside, flat/sharp corner marks; the panel tints maroon off-target
+     and green on PERFECT and carries a black rim on the light page */
+  const cx=180, cy=405.6, R=340;
   const pol=(a,r)=>{ const rad=a*Math.PI/180; return {x:cx+r*Math.sin(rad), y:cy-r*Math.cos(rad)}; };
-  let ticks="", labels="";
-  for(let c=-50;c<=50;c+=5){
-    const a=c/50*55;
-    const major=c%25===0;
-    const p0=pol(a,R-(major?10:5)), p1=pol(a,R);
-    ticks+=`<line x1="${p0.x.toFixed(1)}" y1="${p0.y.toFixed(1)}" x2="${p1.x.toFixed(1)}" y2="${p1.y.toFixed(1)}" stroke="${major?"#8A8A92":"#4A4A52"}" stroke-width="${major?1.8:1}"/>`;
-    if(major){
-      const lp=pol(a,R+18);
-      labels+=`<text x="${lp.x.toFixed(1)}" y="${(lp.y+4).toFixed(1)}" font-size="11.5" font-weight="600" fill="${c===0?"#FFFFFF":"#9CA0A8"}" text-anchor="middle">${c>0?"+"+c:c}</text>`;
-    }
+  const arcPath=(a0,a1,r)=>{ const p0=pol(a0,r), p1=pol(a1,r);
+    return `M ${p0.x.toFixed(1)} ${p0.y.toFixed(1)} A ${r} ${r} 0 0 1 ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`; };
+  let labels="";
+  for(const c of [-50,-25,0,25,50]){
+    const a=c/50*22, lp=pol(a,379);
+    labels+=`<text x="${lp.x.toFixed(1)}" y="${(lp.y+4).toFixed(1)}" font-size="14" font-weight="600" fill="${c===0?"#EFF1F3":"#C7CCD2"}" text-anchor="middle">${c>0?"+"+c:c}</text>`;
   }
-  const a0=pol(-55,R), a1=pol(55,R);
-  return `<svg viewBox="0 0 360 192" preserveAspectRatio="xMidYMid meet">
+  const glowArc=arcPath(-7.5,7.5,R);
+  return `<svg viewBox="0 0 360 174" preserveAspectRatio="xMidYMid meet">
     <defs>
-      <linearGradient id="gpgBase" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232326"/><stop offset="1" stop-color="#141416"/></linearGradient>
-      <linearGradient id="gpgRed" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3D150A"/><stop offset="1" stop-color="#240A05"/></linearGradient>
-      <linearGradient id="gpgGreen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0F3A23"/><stop offset="1" stop-color="#092313"/></linearGradient>
-      <radialGradient id="gtglowR"><stop offset="0" stop-color="#FF7A52" stop-opacity=".9"/><stop offset=".45" stop-color="#FF5A3C" stop-opacity=".38"/><stop offset="1" stop-color="#FF5A3C" stop-opacity="0"/></radialGradient>
-      <radialGradient id="gtglowG"><stop offset="0" stop-color="#4ADE80" stop-opacity=".9"/><stop offset=".45" stop-color="#34D399" stop-opacity=".38"/><stop offset="1" stop-color="#34D399" stop-opacity="0"/></radialGradient>
+      <radialGradient id="gpgBase" cx="50%" cy="18%" r="95%"><stop offset="0" stop-color="#2A2E2C"/><stop offset=".45" stop-color="#171A18"/><stop offset="1" stop-color="#0B0D0C"/></radialGradient>
+      <radialGradient id="gpgRed" cx="50%" cy="18%" r="95%"><stop offset="0" stop-color="#5C2A1C"/><stop offset=".45" stop-color="#34190F"/><stop offset="1" stop-color="#120806"/></radialGradient>
+      <radialGradient id="gpgGreen" cx="50%" cy="18%" r="95%"><stop offset="0" stop-color="#3A6B4F"/><stop offset=".45" stop-color="#224A31"/><stop offset="1" stop-color="#0D1B12"/></radialGradient>
+      <linearGradient id="gpgDomeG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C9F9E2"/><stop offset="1" stop-color="#55D9A8"/></linearGradient>
+      <linearGradient id="gpgDomeR" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFB49B"/><stop offset="1" stop-color="#FF5A3C"/></linearGradient>
+      <radialGradient id="gtglowG"><stop offset="0" stop-color="#7CEFC8" stop-opacity=".6"/><stop offset="1" stop-color="#7CEFC8" stop-opacity="0"/></radialGradient>
+      <radialGradient id="gtglowR"><stop offset="0" stop-color="#FF7A52" stop-opacity=".6"/><stop offset="1" stop-color="#FF7A52" stop-opacity="0"/></radialGradient>
     </defs>
-    <rect width="360" height="172" rx="16" fill="url(#gpgBase)" stroke="rgba(255,255,255,.07)"/>
-    <rect id="gtpR" width="360" height="172" rx="16" fill="url(#gpgRed)"/>
-    <rect id="gtpG" width="360" height="172" rx="16" fill="url(#gpgGreen)"/>
-    <path d="M ${a0.x.toFixed(1)} ${a0.y.toFixed(1)} A ${R} ${R} 0 0 1 ${a1.x.toFixed(1)} ${a1.y.toFixed(1)}" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="2.5"/>
-    ${ticks}${labels}
-    <g id="gtneedle" style="transform-origin:180px 206px;transition:transform .12s cubic-bezier(.2,.7,.3,1)">
-      <line id="gtline" x1="180" y1="58" x2="180" y2="118" stroke="#8A8A92" stroke-width="2.4" stroke-linecap="round"/>
-      <circle id="gtblobG" cx="180" cy="58" r="15" fill="url(#gtglowR)" opacity="0"/>
-      <circle id="gtblob" cx="180" cy="58" r="4.6" fill="#FF5A3C" opacity="0"/>
+    <rect width="360" height="174" rx="11" fill="url(#gpgBase)" stroke="#0A0A0A" stroke-width="3.4"/>
+    <rect id="gtpR" width="360" height="174" rx="11" fill="url(#gpgRed)"/>
+    <rect id="gtpG" width="360" height="174" rx="11" fill="url(#gpgGreen)"/>
+    ${labels}
+    <path d="${arcPath(-28.5,28.5,R)}" fill="none" stroke="#FAFAFA" stroke-width="1.3" stroke-linecap="round"/>
+    <path d="${arcPath(-22,22,R)}" fill="none" stroke="#FAFAFA" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="${arcPath(-15,15,R)}" fill="none" stroke="#FCFDFD" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="${arcPath(-9,9,R)}" fill="none" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round"/>
+    <g id="gtneedle" style="transform-origin:180px 405.6px;transition:transform .12s cubic-bezier(.2,.7,.3,1)">
+      <path id="gtglow2" d="${glowArc}" fill="none" stroke="#FF5A3C" stroke-width="5" stroke-linecap="round" opacity="0"/>
+      <path id="gtglow1" d="${glowArc}" fill="none" stroke="#FF5A3C" stroke-width="3" stroke-linecap="round" opacity="0"/>
+      <circle id="gtblobG" cx="180" cy="64" r="11" fill="url(#gtglowR)" opacity="0"/>
+      <path id="gtblob" d="M 170.5 66 C 170.5 58 174 52.5 180 52.5 C 186 52.5 189.5 58 189.5 66 Z" fill="url(#gpgDomeR)" opacity="0"/>
     </g>
-    <text id="gtfreq" x="180" y="134" text-anchor="middle" font-size="16.5" font-weight="600" fill="#FFFFFF"></text>
-    <text id="gtstatus" x="180" y="151" text-anchor="middle" font-size="14.5" font-weight="800" letter-spacing="2.2" fill="#A1A1AA"></text>
-    <text id="gtstrname" x="180" y="166" text-anchor="middle" font-size="10" letter-spacing="2.2" font-weight="600" fill="#9CA0A8"></text>
-    <text x="16" y="166" font-size="16" fill="#7A7A82">♭</text>
-    <text x="344" y="166" font-size="16" fill="#7A7A82" text-anchor="end">♯</text>
+    <text id="gtfreq" x="180" y="98" text-anchor="middle" font-size="20.5" font-weight="700" fill="#FFFFFF"></text>
+    <text id="gtstatus" x="180" y="123" text-anchor="middle" font-size="17" font-weight="800" letter-spacing="1.6" fill="#A8ADB5"></text>
+    <text id="gtstrname" x="180" y="143" text-anchor="middle" font-size="12.5" letter-spacing="2" font-weight="600" fill="#9AA1A9"></text>
+    <text x="28" y="141" font-size="21" fill="rgba(232,236,240,.8)">♭</text>
+    <text x="332" y="142" font-size="24" fill="rgba(232,236,240,.8)" text-anchor="end">♯</text>
   </svg>`;
 }
 function gtPianoSVG(){
@@ -2214,7 +2217,7 @@ function renderTuner(){
   top.innerHTML = `<span class="gttitle">${L("Tuner","ट्युनर")}</span>
     <button class="gtpill" id="gtpill" title="Select instrument">${pillLbl}
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
-    <button class="gtmenu" id="gtmenu" title="Select instrument"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>`;
+    <button class="gtmenu" id="gtmenu" title="Select instrument"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>`;
   wrap.appendChild(top);
   /* status message line (only used for microphone hints; tap to retry) */
   const msg = el("div","gtmsg"); msg.id="gtmsg";
@@ -2308,7 +2311,8 @@ function renderTuner(){
     autoBtn: wrap.querySelector("#gtauto"), manualBtn: wrap.querySelector("#gtmanual"),
     needle: wrap.querySelector("#gtneedle"), glow:null,
     gtpR: wrap.querySelector("#gtpR"), gtpG: wrap.querySelector("#gtpG"),
-    blob: wrap.querySelector("#gtblob"), blobG: wrap.querySelector("#gtblobG"), gtline: wrap.querySelector("#gtline"),
+    blob: wrap.querySelector("#gtblob"), blobG: wrap.querySelector("#gtblobG"),
+    glow1: wrap.querySelector("#gtglow1"), glow2: wrap.querySelector("#gtglow2"),
     freq: wrap.querySelector("#gtfreq"), status: wrap.querySelector("#gtstatus"),
     strname: wrap.querySelector("#gtstrname"),
     oct:null, cents:null, hz:null, mic:null, volbar:null, circ:null, big:null, pill:null, err:"" };
@@ -2420,7 +2424,7 @@ function renderFamilyTuning(key){
 function updateTunerUI(){
   if (!tRefs.imgs) return;
   const cents = T.cents;
-  const deg = cents === null ? 0 : Math.max(-50, Math.min(50, cents))/50*55;
+  const deg = cents === null ? 0 : Math.max(-50, Math.min(50, cents))/50*28.5;
   const green = !!T.inTune;
   const off = T.listening && cents !== null && !green;
   /* panel tint: maroon while off-target, green when PERFECT */
@@ -2428,15 +2432,23 @@ function updateTunerUI(){
   if (tRefs.gtpG) tRefs.gtpG.style.opacity = green ? 1 : 0;
   if (tRefs.needle){
     tRefs.needle.style.transform = `rotate(${deg}deg)`;
-    const ln = tRefs.gtline;
-    if (ln) ln.setAttribute("stroke", green ? "#34D399" : off ? "#FF5A3C" : "#8A8A92");
+    const domeCol = green ? "url(#gpgDomeG)" : "url(#gpgDomeR)";
+    const glowCol = green ? "#7CEFC8" : "#FF5A3C";
     if (tRefs.blob){
-      tRefs.blob.setAttribute("fill", green ? "#34D399" : "#FF5A3C");
+      tRefs.blob.setAttribute("fill", domeCol);
       tRefs.blob.setAttribute("opacity", cents === null ? 0 : 1);
     }
     if (tRefs.blobG){
       tRefs.blobG.setAttribute("fill", green ? "url(#gtglowG)" : "url(#gtglowR)");
       tRefs.blobG.setAttribute("opacity", cents === null ? 0 : 1);
+    }
+    if (tRefs.glow1){
+      tRefs.glow1.setAttribute("stroke", glowCol);
+      tRefs.glow1.setAttribute("opacity", cents === null ? 0 : .95);
+    }
+    if (tRefs.glow2){
+      tRefs.glow2.setAttribute("stroke", glowCol);
+      tRefs.glow2.setAttribute("opacity", cents === null ? 0 : .5);
     }
   }
   if (tRefs.status){
@@ -2447,7 +2459,7 @@ function updateTunerUI(){
         ? (T.manualIdx != null && ts[T.manualIdx] ? L("Play string "+ts[T.manualIdx].note.replace("#","♯"),"स्ट्रिङ बजाउनुहोस्") : L("Listening…","सुन्दै…"))
         : green ? L("PERFECT","परफेक्ट") : cents < 0 ? L("PULL UP","तान्नुहोस्") : L("TUNE DOWN","खुकाउनुहोस्");
     }
-    tRefs.status.setAttribute("fill", green ? "#4ADE80" : off ? "#FF8A66" : "#A1A1AA");
+    tRefs.status.setAttribute("fill", green ? "#7CEFC8" : off ? "#FF8A66" : "#A8ADB5");
     tRefs.status.textContent = st;
   }
   if (tRefs.freq){

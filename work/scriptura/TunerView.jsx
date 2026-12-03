@@ -38,11 +38,15 @@ const LAYOUTS = {
 // photo artwork key per instrument head (fallback = drawn SVG)
 const ART_KEY = { acoustic: "guitar6", ukulele: "uke", jbass: "bass4", electric7: "guitar7", black12: "guitar12", modern5: "bass5" };
 
-// gauge polar helper — arc centre sits BELOW the panel so the needle hangs
-// from the arc (cx 180, cy 206, sweep ±55° = ±50 cents)
+// gauge polar helper — arc centre sits far BELOW the panel so the white arc
+// sweeps shallow and wide (cx 180, cy 405.6, R 340, sweep ±28.5° = ±50 cents)
 const gPol = (a, r) => {
   const rad = (a * Math.PI) / 180;
-  return { x: 180 + r * Math.sin(rad), y: 206 - r * Math.cos(rad) };
+  return { x: 180 + r * Math.sin(rad), y: 405.6 - r * Math.cos(rad) };
+};
+const gArc = (a0, a1, r) => {
+  const p0 = gPol(a0, r), p1 = gPol(a1, r);
+  return `M ${p0.x.toFixed(1)} ${p0.y.toFixed(1)} A ${r} ${r} 0 0 1 ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
 };
 
 export default function TunerView({ instrument = "guitar", compact = false }) {
@@ -218,15 +222,16 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
   };
 
   /* ── display wiring ── */
-  const needleDeg = cents === null ? 0 : (Math.max(-50, Math.min(50, cents)) / 50) * 55;
+  const needleDeg = cents === null ? 0 : (Math.max(-50, Math.min(50, cents)) / 50) * 28.5;
   const off = listening && cents !== null && !inTune;
-  const needleCol = inTune ? "#34D399" : off ? "#FF5A3C" : "#8A8A92";
+  const domeFill = inTune ? "url(#gpgDomeG)" : "url(#gpgDomeR)";
+  const glowCol = inTune ? "#7CEFC8" : "#FF5A3C";
   const statusText = !listening
     ? ""
     : cents === null
       ? (manualIdx != null && targets[manualIdx] ? `Play string ${prettyNote(targets[manualIdx].note)}` : "Listening…")
       : inTune ? "PERFECT" : cents < 0 ? "PULL UP" : "TUNE DOWN";
-  const statusFill = inTune ? "#4ADE80" : off ? "#FF8A66" : "#A1A1AA";
+  const statusFill = inTune ? "#7CEFC8" : off ? "#FF8A66" : "#A8ADB5";
 
   // which string is being tuned: detected target, else the locked peg; null = plain artwork
   const detIdx = targetNote
@@ -241,18 +246,6 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
       ? ((devIdx != null && targetFreqs[devIdx]) ? (detectedFreq - targetFreqs[devIdx]).toFixed(1) : detectedFreq.toFixed(1)) + " Hz"
       : "-- Hz")
     : "";
-
-  const gaugeTicks = [];
-  for (let c = -50; c <= 50; c += 5) {
-    const a = (c / 50) * 55;
-    const major = c % 25 === 0;
-    const p0 = gPol(a, 148 - (major ? 10 : 5));
-    const p1 = gPol(a, 148);
-    const lp = gPol(a, 166);
-    gaugeTicks.push({ c, major, x: p0.x, y: p0.y, x1: p1.x, y1: p1.y, lx: lp.x, ly: lp.y });
-  }
-  const arc0 = gPol(-55, 148);
-  const arc1 = gPol(55, 148);
 
   // peg layout for this instrument
   const layout = LAYOUTS[instKey];
@@ -333,79 +326,84 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
 
   return (
     <div className="relative w-full h-full flex flex-col overflow-hidden select-none"
-      style={{ background: "#000", color: "#E4E4E7", WebkitUserSelect: "none" }}>
+      style={{ background: "#ECEDEF", color: "#1B1F24", WebkitUserSelect: "none" }}>
       {/* top bar — Tuner title + instrument pill (reference) + top-right menu */}
       <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "flex-end", position: "relative", minHeight: 48, padding: "10px 12px 0" }}>
-        <span style={{ position: "absolute", left: 16, top: 16, fontSize: 16, fontWeight: 700, color: "#FFFFFF", letterSpacing: 0.3 }}>Tuner</span>
+        <span style={{ position: "absolute", left: 18, top: 13, fontSize: 20, fontWeight: 800, color: "#111827", letterSpacing: 0.2 }}>Tuner</span>
         <button onClick={() => setSheetOpen(true)} title="Select instrument"
           style={{
-            position: "absolute", left: "50%", top: 11, transform: "translateX(-50%)", height: 34, padding: "0 14px",
-            border: "none", borderRadius: 9999, background: "#FFFFFF", color: "#18181B", fontSize: 12.5, fontWeight: 600,
-            display: "flex", alignItems: "center", gap: 6, maxWidth: "58vw", whiteSpace: "nowrap", overflow: "hidden", cursor: "pointer",
+            position: "absolute", left: "50%", top: 9, transform: "translateX(-50%)", height: 44, padding: "0 16px",
+            border: "none", borderRadius: 9999, background: "#FFFFFF", color: "#111827", fontSize: 14.5, fontWeight: 600,
+            display: "flex", alignItems: "center", gap: 6, maxWidth: "58vw", whiteSpace: "nowrap", overflow: "hidden",
+            cursor: "pointer", boxShadow: "0 1px 4px rgba(15,23,42,.12)",
           }}>
           {(TUNER_INSTR[instKey]?.name || "").replace("-string", " strings")}
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
         </button>
         <button onClick={() => setSheetOpen(true)} title="Select instrument"
-          style={{ width: 38, height: 38, borderRadius: "50%", border: "1.5px solid #3F3F46", background: "#18181B", color: "#E4E4E7", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          style={{ width: 38, height: 38, border: "none", background: "transparent", color: "#111827", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
         </button>
       </div>
       {/* hint line — only shows when the microphone is blocked; tap to retry */}
       <div onClick={() => start()} style={{
-        flex: "0 0 auto", minHeight: 18, textAlign: "center", fontSize: 12, fontWeight: 500,
-        color: "#ECBF61", padding: "8px 18px 0", lineHeight: 1.45, cursor: error ? "pointer" : "default",
+        flex: "0 0 auto", minHeight: 18, textAlign: "center", fontSize: 12, fontWeight: 600,
+        color: "#A16207", padding: "8px 18px 0", lineHeight: 1.45, cursor: error ? "pointer" : "default",
       }}>
         {error || ""}
       </div>
 
-      {/* gauge panel — same-to-same with the reference: -50..+50 ticks, glowing
-          blob on the arc, Hz + status + STRING inside, ♭/♯ corners; the panel
-          tints maroon off-target and green on PERFECT */}
+      {/* gauge panel — pixel-matched to the reference: tapered white arc (no
+          ticks, no needle) sweeping ±28.5°, a large mint dome riding the arc
+          with a glow segment, compressed -50..+50 labels above the arc, Hz +
+          status + STRING inside, ♭/♯ corners; the panel tints maroon
+          off-target and green on PERFECT, with a black rim on the light page */}
       <div style={{ flex: "0 0 auto", margin: "0 10px" }}>
-        <svg viewBox="0 0 360 172" preserveAspectRatio="xMidYMid meet"
-          style={{ display: "block", width: "min(88vw,400px)", height: "auto", margin: "0 auto" }}>
+        <svg viewBox="0 0 360 174" preserveAspectRatio="xMidYMid meet"
+          style={{ display: "block", width: "min(94vw,406px)", height: "auto", margin: "0 auto" }}>
           <defs>
-            <linearGradient id="gpgBase" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#232326" /><stop offset="1" stopColor="#141416" /></linearGradient>
-            <linearGradient id="gpgRed" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3D150A" /><stop offset="1" stopColor="#240A05" /></linearGradient>
-            <linearGradient id="gpgGreen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#0F3A23" /><stop offset="1" stopColor="#092313" /></linearGradient>
-            <radialGradient id="gtglowR"><stop offset="0" stopColor="#FF7A52" stopOpacity=".9" /><stop offset=".45" stopColor="#FF5A3C" stopOpacity=".38" /><stop offset="1" stopColor="#FF5A3C" stopOpacity="0" /></radialGradient>
-            <radialGradient id="gtglowG"><stop offset="0" stopColor="#4ADE80" stopOpacity=".9" /><stop offset=".45" stopColor="#34D399" stopOpacity=".38" /><stop offset="1" stopColor="#34D399" stopOpacity="0" /></radialGradient>
+            <radialGradient id="gpgBase" cx="50%" cy="18%" r="95%"><stop offset="0" stopColor="#2A2E2C" /><stop offset=".45" stopColor="#171A18" /><stop offset="1" stopColor="#0B0D0C" /></radialGradient>
+            <radialGradient id="gpgRed" cx="50%" cy="18%" r="95%"><stop offset="0" stopColor="#5C2A1C" /><stop offset=".45" stopColor="#34190F" /><stop offset="1" stopColor="#120806" /></radialGradient>
+            <radialGradient id="gpgGreen" cx="50%" cy="18%" r="95%"><stop offset="0" stopColor="#3A6B4F" /><stop offset=".45" stopColor="#224A31" /><stop offset="1" stopColor="#0D1B12" /></radialGradient>
+            <linearGradient id="gpgDomeG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#C9F9E2" /><stop offset="1" stopColor="#55D9A8" /></linearGradient>
+            <linearGradient id="gpgDomeR" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#FFB49B" /><stop offset="1" stopColor="#FF5A3C" /></linearGradient>
+            <radialGradient id="gtglowG"><stop offset="0" stopColor="#7CEFC8" stopOpacity=".6" /><stop offset="1" stopColor="#7CEFC8" stopOpacity="0" /></radialGradient>
+            <radialGradient id="gtglowR"><stop offset="0" stopColor="#FF7A52" stopOpacity=".6" /><stop offset="1" stopColor="#FF7A52" stopOpacity="0" /></radialGradient>
           </defs>
-          <rect width="360" height="172" rx="16" fill="url(#gpgBase)" stroke="rgba(255,255,255,.07)" />
-          <rect width="360" height="172" rx="16" fill="url(#gpgRed)" style={{ opacity: off ? 1 : 0, transition: "opacity .3s ease" }} />
-          <rect width="360" height="172" rx="16" fill="url(#gpgGreen)" style={{ opacity: inTune ? 1 : 0, transition: "opacity .3s ease" }} />
-          <path d={`M ${arc0.x.toFixed(1)} ${arc0.y.toFixed(1)} A 148 148 0 0 1 ${arc1.x.toFixed(1)} ${arc1.y.toFixed(1)}`}
-            fill="none" stroke="rgba(255,255,255,.14)" strokeWidth="2.5" />
-          {gaugeTicks.map((tk) => (
-            <g key={tk.c}>
-              <line x1={tk.x.toFixed(1)} y1={tk.y.toFixed(1)} x2={tk.x1.toFixed(1)} y2={tk.y1.toFixed(1)}
-                stroke={tk.major ? "#8A8A92" : "#4A4A52"} strokeWidth={tk.major ? 1.8 : 1} />
-              {tk.major && (
-                <text x={tk.lx.toFixed(1)} y={(tk.ly + 4).toFixed(1)} fontSize="11.5" fontWeight="600"
-                  fill={tk.c === 0 ? "#FFFFFF" : "#9CA0A8"} textAnchor="middle">
-                  {tk.c > 0 ? "+" + tk.c : tk.c}
-                </text>
-              )}
-            </g>
-          ))}
-          <g style={{ transform: `rotate(${needleDeg}deg)`, transformOrigin: "180px 206px", transition: "transform .25s cubic-bezier(.3,1.25,.4,1)" }}>
-            <line x1="180" y1="58" x2="180" y2="118" stroke={needleCol} strokeWidth="2.4" strokeLinecap="round" />
-            <circle cx="180" cy="58" r="15" fill={inTune ? "url(#gtglowG)" : "url(#gtglowR)"} opacity={cents === null ? 0 : 1} />
-            <circle cx="180" cy="58" r="4.6" fill={inTune ? "#34D399" : "#FF5A3C"} opacity={cents === null ? 0 : 1} />
+          <rect width="360" height="174" rx="11" fill="url(#gpgBase)" stroke="#0A0A0A" strokeWidth="3.4" />
+          <rect width="360" height="174" rx="11" fill="url(#gpgRed)" style={{ opacity: off ? 1 : 0, transition: "opacity .3s ease" }} />
+          <rect width="360" height="174" rx="11" fill="url(#gpgGreen)" style={{ opacity: inTune ? 1 : 0, transition: "opacity .3s ease" }} />
+          {[-50, -25, 0, 25, 50].map((c) => {
+            const lp = gPol((c / 50) * 22, 379);
+            return (
+              <text key={c} x={lp.x.toFixed(1)} y={(lp.y + 4).toFixed(1)} fontSize="14" fontWeight="600"
+                fill={c === 0 ? "#EFF1F3" : "#C7CCD2"} textAnchor="middle">
+                {c > 0 ? "+" + c : c}
+              </text>
+            );
+          })}
+          <path d={gArc(-28.5, 28.5, 340)} fill="none" stroke="#FAFAFA" strokeWidth="1.3" strokeLinecap="round" />
+          <path d={gArc(-22, 22, 340)} fill="none" stroke="#FAFAFA" strokeWidth="2.2" strokeLinecap="round" />
+          <path d={gArc(-15, 15, 340)} fill="none" stroke="#FCFDFD" strokeWidth="3.2" strokeLinecap="round" />
+          <path d={gArc(-9, 9, 340)} fill="none" stroke="#FFFFFF" strokeWidth="4.2" strokeLinecap="round" />
+          <g style={{ transform: `rotate(${needleDeg}deg)`, transformOrigin: "180px 405.6px", transition: "transform .25s cubic-bezier(.3,1.25,.4,1)" }}>
+            <path d={gArc(-7.5, 7.5, 340)} fill="none" stroke={glowCol} strokeWidth="5" strokeLinecap="round" opacity={cents === null ? 0 : 0.4} />
+            <path d={gArc(-7.5, 7.5, 340)} fill="none" stroke={glowCol} strokeWidth="3" strokeLinecap="round" opacity={cents === null ? 0 : 0.9} />
+            <circle cx="180" cy="64" r="11" fill={inTune ? "url(#gtglowG)" : "url(#gtglowR)"} opacity={cents === null ? 0 : 1} />
+            <path d="M 170.5 66 C 170.5 58 174 52.5 180 52.5 C 186 52.5 189.5 58 189.5 66 Z" fill={domeFill} opacity={cents === null ? 0 : 1} />
           </g>
-          <text x="180" y="134" textAnchor="middle" fontSize="16.5" fontWeight="600" fill="#FFFFFF">{freqText}</text>
-          <text x="180" y="151" textAnchor="middle" fontSize="14.5" fontWeight="800" letterSpacing="2.2" fill={statusFill}>{statusText}</text>
-          <text x="180" y="166" textAnchor="middle" fontSize="10" letterSpacing="2.2" fontWeight="600" fill="#9CA0A8">
+          <text x="180" y="98" textAnchor="middle" fontSize="20.5" fontWeight="700" fill="#FFFFFF">{freqText}</text>
+          <text x="180" y="123" textAnchor="middle" fontSize="17" fontWeight="800" letterSpacing="1.6" fill={statusFill}>{statusText}</text>
+          <text x="180" y="143" textAnchor="middle" fontSize="12.5" letterSpacing="2" fontWeight="600" fill="#9AA1A9">
             {stringLabel}
           </text>
-          <text x="16" y="166" fontSize="16" fill="#7A7A82">♭</text>
-          <text x="344" y="166" fontSize="16" fill="#7A7A82" textAnchor="end">♯</text>
+          <text x="28" y="141" fontSize="21" fill="rgba(232,236,240,.8)">♭</text>
+          <text x="332" y="142" fontSize="24" fill="rgba(232,236,240,.8)" textAnchor="end">♯</text>
         </svg>
       </div>
 
       {/* headstock stage: plain base + per-string overlays (guitar/bass), artwork for the rest */}
-      <div style={{ flex: "1 1 auto", minHeight: 0, position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <div style={{ flex: "1 1 auto", minHeight: 0, position: "relative", display: "flex", alignItems: "center", justifyContent: "center", background: "#101013", borderRadius: 26, margin: "6px 12px 0" }}>
         <div ref={imgsRef} className="gt-imgs" style={{ position: "relative", height: "min(100%,540px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
           {gi ? (
             <>
@@ -434,7 +432,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
 
       {/* segmented Manual | Auto pill — single container like the reference */}
       <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", padding: "2px 0 calc(12px + env(safe-area-inset-bottom))" }}>
-        <div style={{ display: "flex", background: "#1C1C1E", border: "1px solid #3F3F46", borderRadius: 9999, padding: 3, gap: 2 }}>
+        <div style={{ display: "flex", background: "#242427", borderRadius: 9999, padding: 3, gap: 2, boxShadow: "0 1px 4px rgba(15,23,42,.14)" }}>
           <button
             onClick={() => {
               if (manualIdx == null) {
@@ -445,15 +443,15 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
               }
             }}
             style={{
-              padding: "9px 24px", borderRadius: 9999, border: "none", background: manualIdx != null ? "#E4E4E7" : "transparent",
-              color: manualIdx != null ? "#111118" : "#9CA3AF", fontSize: 12, fontWeight: 700, letterSpacing: 2.5, cursor: "pointer",
+              padding: "9px 24px", borderRadius: 9999, border: "none", background: manualIdx != null ? "#F4F4F5" : "transparent",
+              color: manualIdx != null ? "#111118" : "#A6AAB2", fontSize: 12, fontWeight: 700, letterSpacing: 2.5, cursor: "pointer",
             }}>
             MANUAL
           </button>
           <button onClick={() => setManualIdx(null)}
             style={{
-              padding: "9px 24px", borderRadius: 9999, border: "none", background: manualIdx == null ? "#E4E4E7" : "transparent",
-              color: manualIdx == null ? "#111118" : "#9CA3AF", fontSize: 12, fontWeight: 700, letterSpacing: 2.5, cursor: "pointer",
+              padding: "9px 24px", borderRadius: 9999, border: "none", background: manualIdx == null ? "#F4F4F5" : "transparent",
+              color: manualIdx == null ? "#111118" : "#A6AAB2", fontSize: 12, fontWeight: 700, letterSpacing: 2.5, cursor: "pointer",
             }}>
             AUTO
           </button>
