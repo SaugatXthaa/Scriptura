@@ -1,13 +1,19 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { Mic, MicOff, ArrowLeft, ArrowRight, Check, ChevronRight, ChevronDown } from "lucide-react";
 import { autoCorrelate } from "@/lib/pitchDetect";
 import { noteToFrequency, NOTE_NAMES } from "@/lib/chordData";
 import { playReferenceTone } from "@/lib/chordAudio";
-import { cn } from "@/lib/utils";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   TUNER_INSTR, TUNING_FAMILIES, splitNote, prettyNote, defaultTuning, HEADER_TO_INST,
 } from "./tunerData";
+import { headstockSVG } from "./headstockSvg";
+import HEADSTOCK_IMAGES from "./headstockImages";
+
+/* Guitar Tuner App — same-to-same port of the reference light design:
+   dark gauge panel with ±50-cent needle, translucent headstock photo flanked
+   by string letter buttons, Manual/Auto pills, a chromatic piano strip, and
+   an inner Metronome/Tuner/Chromatic tab bar. The mic/pitch engine
+   (getUserMedia → analyser → autoCorrelate, smoothing + streak lock) is
+   unchanged. Fits one screen — no scrolling. */
 
 // Piano reference notes: 2 octaves from C3 to B4 (chromatic targets)
 const PIANO_REFERENCE_NOTES = [];
@@ -25,7 +31,29 @@ const A4_OPTIONS = [430, 432, 434, 436, 438, 440, 442, 444, 446, 448, 450];
 
 const isChromatic = (k) => TUNER_INSTR[k]?.head === "none";
 
-export default function TunerView({ instrument = "guitar", compact = false }) {
+// headstock photo key per instrument head (fallback = drawn SVG)
+const HEADSTOCK_KEY = {
+  acoustic: "guitar6", ukulele: "uke", jbass: "bass4",
+  electric7: "guitar7", black12: "guitar12", modern5: "bass5",
+};
+
+// string-button columns: middle strings on the left (top→bottom: …D A E),
+// remaining on the right (top→bottom: G B E…) — a 6-string shows D A E | G B E
+function gtStringCols(n) {
+  const mid = Math.ceil(n / 2);
+  const left = [], right = [];
+  for (let i = mid - 1; i >= 0; i--) left.push(i);
+  for (let i = mid; i < n; i++) right.push(i);
+  return { left, right };
+}
+
+// gauge polar helper (cx 180, cy 168)
+const gPol = (a, r) => {
+  const rad = (a * Math.PI) / 180;
+  return { x: 180 + r * Math.sin(rad), y: 168 - r * Math.cos(rad) };
+};
+
+export default function TunerView({ instrument = "guitar", compact = false, onOpenMetronome }) {
   const [listening, setListening] = useState(false);
   const [targetNote, setTargetNote] = useState(null); // { note, octave } of current target
   const [cents, setCents] = useState(null);           // smoothed deviation from target
@@ -36,12 +64,17 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
   const [manualIdx, setManualIdx] = useState(null);   // selected string / piano key
   const [a4, setA4] = useState(440);
   const [error, setError] = useState(null);
+  const [sheet, setSheet] = useState(null); // null | "pick" | "settings"
+  const [openFams, setOpenFams] = useState(() => {
+    const k0 = HEADER_TO_INST[instrument] || "guitar6";
+    const fam = TUNING_FAMILIES.find((f) => f.heads.some((h) => h.inst === k0));
+    return fam ? [fam.key] : [];
+  });
 
-  // ── v2: full instrument set + Select tuning flow ──
+  // ── full instrument set + tuning picker ──
   const [instKey, setInstKey] = useState(HEADER_TO_INST[instrument] || "guitar6");
   const [tuning, setTuning] = useState(() => defaultTuning(HEADER_TO_INST[instrument] || "guitar6"));
-  const [page, setPage] = useState("tuner"); // "tuner" | "select" | "family"
-  const [familyKey, setFamilyKey] = useState(null);
+  const gtLastInstRef = useRef("guitar6");
 
   const audioCtxRef = useRef(null);
   const analyserRef = useRef(null);
@@ -60,17 +93,23 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
   const manualIdxRef = useRef(manualIdx);
   useEffect(() => { manualIdxRef.current = manualIdx; }, [manualIdx]);
 
+  // remember the last non-chromatic instrument (Tuner tab switches back to it)
+  useEffect(() => {
+    if (!isChromatic(instKey)) gtLastInstRef.current = instKey;
+  }, [instKey]);
+
   // Header switcher (Guitar / Ukulele / Piano) jumps to the matching tuner
   useEffect(() => {
     const k = HEADER_TO_INST[instrument] || "guitar6";
     setInstKey(k);
     setTuning(defaultTuning(k));
-    setPage("tuner");
     setManualIdx(null);
     setAuto(true);
     setTargetNote(null);
     setCents(null);
     setInTune(false);
+    setSheet(null);
+    setError(null);
   }, [instrument]);
 
   const numStrings = isChromatic(instKey) ? 0 : (tuning?.notes?.length || 0);
@@ -162,7 +201,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
       setListening(true);
       update();
     } catch (err) {
-      setError("Microphone access denied. Please allow microphone permissions.");
+      setError("TAP FOR MIC");
     }
   }, [update]);
 
@@ -196,11 +235,20 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
     playTarget(idx);
   };
 
-  // Open the "Select tuning" browser — leave the mic like the web version
-  const openSelect = (famKey = null) => {
+  // switch instrument (keeps its factory-default tuning), reset detection
+  const switchTuning = (inst) => {
+    const head = TUNING_FAMILIES.flatMap((f) => f.heads).find((h) => h.inst === inst);
+    if (!head) return;
     stop();
-    setFamilyKey(famKey);
-    setPage(famKey ? "family" : "select");
+    setInstKey(inst);
+    setTuning(head.tunings[0]);
+    setAuto(true);
+    setManualIdx(null);
+    setTargetNote(null);
+    setCents(null);
+    setInTune(false);
+    setError(null);
+    setSheet(null);
   };
 
   const pickTuning = (inst, tun) => {
@@ -212,371 +260,328 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
     setTargetNote(null);
     setCents(null);
     setInTune(false);
-    setPage("tuner");
+    setError(null);
+    setSheet(null);
   };
 
-  // ─── Circular gauge geometry (±50 cents over a 240° dial, gap at the bottom) ──
-  const DIAL_CX = 170, DIAL_CY = 190, DIAL_R = 138;
-  const centsToAngle = (c) => Math.max(-50, Math.min(50, c || 0)) * 2.4; // −50→−120°, 0→up, +50→+120°
-  const dialPolar = (angleDeg, radius) => {
-    const rad = ((angleDeg - 90) * Math.PI) / 180;
-    return { x: DIAL_CX + radius * Math.cos(rad), y: DIAL_CY + radius * Math.sin(rad) };
-  };
-  const dialArc = (fromC, toC, radius) => {
-    const a1 = dialPolar(centsToAngle(fromC), radius);
-    const a2 = dialPolar(centsToAngle(toC), radius);
-    const large = (centsToAngle(toC) - centsToAngle(fromC)) > 180 ? 1 : 0;
-    return `M ${a1.x.toFixed(1)} ${a1.y.toFixed(1)} A ${radius} ${radius} 0 ${large} 1 ${a2.x.toFixed(1)} ${a2.y.toFixed(1)}`;
-  };
-  const needleAngle = centsToAngle(cents);
-  const needleTip = dialPolar(needleAngle, DIAL_R - 30);
+  /* ── gauge geometry: arc r=118 centred 180,168, ±80° = ±50 cents ── */
+  const needleDeg = cents === null ? 0 : (Math.max(-50, Math.min(50, cents)) / 50) * 80;
+  const live = listening;
+  const gcol = inTune ? "#5BC98A" : live ? "#F08A4B" : "#8B968C";
+  const freqText = live && detectedFreq ? detectedFreq.toFixed(1) + " Hz" : live ? "…" : "";
+  const statusText = !live
+    ? (error || "TAP FOR MIC")
+    : cents === null ? "LISTENING…" : inTune ? "PERFECT" : cents < 0 ? "PULL UP" : "PULL DOWN";
+  const strText = targetNote
+    ? "STRING:" + targetNote.note
+    : (auto ? "AUTO" : "MANUAL");
 
-  const statusText = !listening
-    ? (isChromatic(instKey) ? "Tap the mic, then play any key" : "Tap the mic, then play any string")
-    : cents === null
-      ? (isChromatic(instKey) ? "Play a key…" : "Play a string…")
-      : inTune
-        ? "In tune!"
-        : cents < 0 ? "Too low — tighten" : "Too high — loosen";
+  const gaugeTicks = [];
+  for (let c = -50; c <= 50; c += 5) {
+    const a = (c / 50) * 80;
+    const major = c % 25 === 0;
+    const p0 = gPol(a, 118 - (major ? 10 : 5));
+    const p1 = gPol(a, 118);
+    const lp = gPol(a, 135);
+    gaugeTicks.push({ c, major, ...p0, x1: p1.x, y1: p1.y, lx: lp.x, ly: lp.y });
+  }
+  const arc0 = gPol(-80, 118);
+  const arc1 = gPol(80, 118);
 
-  // ─── Piano keyboard strip (chromatic) ────────────────────────────────────────
-  const keyW = 13, whiteH = 64, blackH = 40;
-  const renderPianoStrip = () => {
-    const octaves = 2;
-    const totalWhite = WHITE_KEYS.length * octaves;
-    const w = totalWhite * keyW;
-    const h = whiteH + 10;
-    const whiteKeys = [];
-    const blackKeys = [];
-    for (let oct = 3; oct <= 4; oct++) {
-      WHITE_KEYS.forEach((note, i) => {
-        const idx = (oct - 3) * WHITE_KEYS.length + i;
-        const targetIdx = PIANO_REFERENCE_NOTES.findIndex((n) => n.note === note && n.octave === oct);
-        const isTarget = targetNote && targetNote.note === note && targetNote.octave === oct;
-        const x = idx * keyW;
-        whiteKeys.push(
-          <g key={`w-${note}${oct}`}>
-            <rect
-              x={x} y={4} width={keyW - 1} height={whiteH}
-              fill={isTarget ? "#22c55e" : "#e8edf2"}
-              stroke="#2a3b4d" strokeWidth="0.5" rx={2}
-              className="cursor-pointer"
-              onClick={() => { setAuto(false); setManualIdx(targetIdx); prevTargetRef.current = null; playTarget(targetIdx); }}
-            />
-            <text x={x + keyW / 2 - 0.5} y={whiteH - 2} fontSize="6" fill="#64748b" textAnchor="middle" className="pointer-events-none">{note}</text>
-          </g>
-        );
-        const blackNote = BLACK_AFTER[note];
-        if (blackNote) {
-          const isBlackTarget = targetNote && targetNote.note === blackNote && targetNote.octave === oct;
-          blackKeys.push(
-            <rect
-              key={`b-${blackNote}${oct}`}
-              x={x + keyW * 0.62} y={4} width={keyW * 0.7} height={blackH}
-              fill={isBlackTarget ? "#22c55e" : "#16222e"}
-              stroke="#2a3b4d" strokeWidth="0.4" rx={1.5}
-              className="cursor-pointer"
-              onClick={() => {
-                const bi = PIANO_REFERENCE_NOTES.findIndex((n) => n.note === blackNote && n.octave === oct);
-                setAuto(false); setManualIdx(bi); prevTargetRef.current = null; playTarget(bi);
-              }}
-            />
-          );
-        }
-      });
-    }
-    return (
-      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto max-w-[330px]">
-        {whiteKeys}
-        {blackKeys}
-      </svg>
-    );
-  };
-
-  // ─── String dot row (replaces the headstock image in the full-screen design) ──
-  const renderStringDots = () => {
-    const dot = (i) => {
-      const t = targets[i];
-      if (!t) return null;
-      const isTarget = targetNote && targetNote.note === t.note && targetNote.octave === t.octave && listening;
-      const isManual = !auto && manualIdx === i;
-      return (
-        <button
-          key={i}
-          onClick={() => (auto ? playTarget(i) : selectString(i))}
-          className={cn(
-            "flex flex-col items-center justify-center rounded-full border transition-all shrink-0 w-[46px] h-[46px]",
-            isTarget && inTune
-              ? "bg-emerald-500 border-emerald-300 text-white shadow-md shadow-emerald-500/40"
-              : isTarget
-                ? "bg-[#1b2739] border-emerald-400/70 text-emerald-300"
-                : isManual
-                  ? "bg-[#1b2739] border-white/50 text-white"
-                  : "bg-[#131c2b] border-white/10 text-white/65 hover:text-white"
-          )}
-          title={`${prettyNote(t.note)}${t.octave} · string ${numStrings - i}`}
-        >
-          <span className="text-[15px] font-heading font-bold leading-none">{prettyNote(t.note)}</span>
-          <span className="text-[8px] font-body opacity-55 mt-0.5">{numStrings - i}</span>
-        </button>
+  /* ── chromatic piano strip (gtPianoSVG port) ── */
+  const keyW = 14, whiteH = 64, blackH = 40;
+  const pianoWhites = [];
+  const pianoBlacks = [];
+  for (let oct = 3; oct <= 4; oct++) {
+    WHITE_KEYS.forEach((n, i) => {
+      const idx = (oct - 3) * WHITE_KEYS.length + i;
+      const x = idx * keyW;
+      const pIdx = PIANO_REFERENCE_NOTES.findIndex((p) => p.note === n && p.octave === oct);
+      const hit = targetNote && targetNote.note === n && targetNote.octave === oct;
+      pianoWhites.push(
+        <rect
+          key={`w-${n}${oct}`} data-idx={pIdx}
+          x={x} y="4" width={keyW - 1} height={whiteH} rx="2"
+          fill={hit ? (inTune ? "#57C785" : "#E8402E") : "#F1F1EF"}
+          stroke="#D8D8D5" style={{ cursor: "pointer" }}
+          onClick={() => { if (pIdx >= 0) { setAuto(false); setManualIdx(pIdx); prevTargetRef.current = null; playTarget(pIdx); } }}
+        />
       );
-    };
-    return <div className="flex items-center justify-center gap-2 px-3 flex-wrap">{targets.map((_, i) => dot(i))}</div>;
-  };
+      const bn = BLACK_AFTER[n];
+      if (bn) {
+        const bIdx = PIANO_REFERENCE_NOTES.findIndex((p) => p.note === bn && p.octave === oct);
+        const bHit = targetNote && targetNote.note === bn && targetNote.octave === oct;
+        pianoBlacks.push(
+          <rect
+            key={`b-${bn}${oct}`} data-idx={bIdx}
+            x={x + keyW * 0.62} y="4" width={keyW * 0.68} height={blackH} rx="1.5"
+            fill={bHit ? (inTune ? "#57C785" : "#E8402E") : "#2A2A28"}
+            stroke="#17181A" style={{ cursor: "pointer" }}
+            onClick={() => { if (bIdx >= 0) { setAuto(false); setManualIdx(bIdx); prevTargetRef.current = null; playTarget(bIdx); } }}
+          />
+        );
+      }
+    });
+  }
 
-  // ─── Select tuning pages ─────────────────────────────────────────────────────
-  const hexBadge = (letter) => (
-    <svg width="34" height="36" viewBox="0 0 34 36" fill="none" stroke="currentColor" strokeWidth="1.6" className="text-primary shrink-0">
-      <path d="M17 2 30 9.5v17L17 34 4 26.5v-17z" />
-      <text x="17" y="22.5" textAnchor="middle" fontSize="13" fontWeight="700" fill="currentColor" stroke="none" fontFamily="Inter">{letter}</text>
-    </svg>
-  );
-
-  const renderSelectPage = () => (
-    <div className="py-3">
-      <div className="flex items-center gap-2 mb-3">
-        <button
-          onClick={() => setPage("tuner")}
-          className="w-9 h-9 rounded-lg bg-muted/40 flex items-center justify-center text-muted-foreground hover:text-foreground active:bg-muted transition-colors"
-        >
-          <ArrowLeft className="w-4.5 h-4.5" />
-        </button>
-        <h2 className="text-[15px] font-heading font-bold">Select tuning</h2>
-      </div>
-      <p className="text-[13px] font-heading font-bold text-foreground mb-2">All instruments</p>
-      <div className="rounded-2xl border border-border/40 bg-card overflow-hidden">
-        {TUNING_FAMILIES.map((f) => (
+  /* ── string button columns ── */
+  const { left: colLeft, right: colRight } = gtStringCols(numStrings);
+  const renderStringCol = (idxs) => (
+    <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", alignSelf: "stretch", padding: "4px 0", flex: "0 0 auto" }}>
+      {idxs.map((i) => {
+        const t = targets[i];
+        if (!t) return null;
+        const hit = targetNote && targetNote.note === t.note && targetNote.octave === t.octave && live;
+        return (
           <button
-            key={f.key}
-            onClick={() => openSelect(f.key)}
-            className="w-full flex items-center gap-3 px-4 py-3.5 border-b border-border/30 last:border-0 hover:bg-muted/40 active:bg-muted/60 transition-colors text-left"
+            key={i}
+            onClick={() => (auto ? playTarget(i) : selectString(i))}
+            style={{
+              width: 46, height: 38, borderRadius: 11, background: hit ? "#E8402E" : "#fff",
+              border: "1.5px solid", borderColor: hit ? "#E8402E" : "#E5E5E3",
+              boxShadow: "0 2px 5px rgba(0,0,0,.08)", fontSize: 15, fontWeight: 700,
+              color: hit ? "#fff" : "#17181A", display: "flex", alignItems: "center",
+              justifyContent: "center", padding: 0, cursor: "pointer",
+            }}
+            title={`${prettyNote(t.note)}${t.octave}`}
           >
-            {hexBadge(f.hex)}
-            <span className="flex-1 text-[14px] font-body font-semibold">{f.label}</span>
-            <ChevronRight className="w-4 h-4 text-muted-foreground" />
+            {prettyNote(t.note)}
           </button>
-        ))}
-      </div>
-      <p className="text-center text-[11px] text-muted-foreground font-body mt-3 px-2">
-        Every instrument uses its real concert pitches. Pick one and the tuner re-draws with its own strings.
-      </p>
+        );
+      })}
     </div>
   );
 
-  const renderFamilyPage = () => {
-    const fam = TUNING_FAMILIES.find((f) => f.key === familyKey);
-    if (!fam) return renderSelectPage();
-    return (
-      <div className="py-3">
-        <div className="flex items-center gap-2 mb-3">
-          <button
-            onClick={() => setPage("select")}
-            className="w-9 h-9 rounded-lg bg-muted/40 flex items-center justify-center text-muted-foreground hover:text-foreground active:bg-muted transition-colors"
-          >
-            <ArrowLeft className="w-4.5 h-4.5" />
-          </button>
-          <h2 className="text-[15px] font-heading font-bold">{fam.label} tuning</h2>
-        </div>
-        <div className="rounded-2xl border border-border/40 bg-card overflow-hidden">
-          {fam.heads.map((hd) =>
-            hd.tunings.map((tn) => (
-              <button
-                key={tn.id}
-                onClick={() => pickTuning(hd.inst, tn)}
-                className="w-full flex items-center justify-between gap-3 px-4 py-3.5 border-b border-border/30 last:border-0 hover:bg-muted/40 active:bg-muted/60 transition-colors text-left"
-              >
-                <div>
-                  <p className="text-[14px] font-body font-bold leading-tight">{hd.fam}</p>
-                  <p className="text-[12px] font-body text-muted-foreground">{tn.name}</p>
-                </div>
-                <div className="flex gap-1 flex-wrap justify-end">
-                  {tn.notes.slice(0, 6).map((n, i) => (
-                    <span key={i} className="px-1.5 py-0.5 rounded-md bg-muted/50 text-[10px] font-body font-semibold text-foreground/70">
-                      {prettyNote(n)}
-                    </span>
-                  ))}
-                  {tn.notes.length > 6 && <span className="px-1 py-0.5 text-[10px] font-body text-muted-foreground">+{tn.notes.length - 6}</span>}
-                </div>
-              </button>
-            ))
-          )}
-        </div>
-      </div>
-    );
+  const head = TUNER_INSTR[instKey]?.head;
+  const imgKey = HEADSTOCK_KEY[head];
+  const headstockContent = (imgKey && HEADSTOCK_IMAGES[imgKey]) ? (
+    <img src={HEADSTOCK_IMAGES[imgKey]} alt={`${TUNER_INSTR[instKey]?.name || ""} headstock`}
+      style={{ height: "100%", maxWidth: "46vw", objectFit: "contain", display: "block" }} />
+  ) : (
+    <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}
+      dangerouslySetInnerHTML={{ __html: headstockSVG(instKey) }} />
+  );
+
+  const sheetStyle = {
+    position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 8, background: "#fff",
+    borderRadius: "24px 24px 0 0", boxShadow: "0 -14px 44px rgba(0,0,0,.22)",
+    transform: "translateY(104%)", transition: "transform .3s cubic-bezier(.2,.8,.2,1)",
+    display: "flex", flexDirection: "column", maxHeight: "76%",
   };
+  const openSheetStyle = { ...sheetStyle, transform: "translateY(0)" };
+  const closeBtn = (
+    <button onClick={() => setSheet(null)}
+      style={{ border: "none", background: "none", fontSize: 17, color: "#26282B", cursor: "pointer", lineHeight: 1 }}>✕</button>
+  );
 
-  // ─── Full-screen tuner page (dark single-screen design) ──────────────────────
-  const renderTunerPage = () => (
-    <div
-      className="w-full h-full flex flex-col overflow-hidden"
-      style={{ background: "radial-gradient(115% 85% at 50% 0%, #14202e 0%, #0c1420 58%, #080d16 100%)" }}
-    >
-      {/* Top bar: instrument/tuning · A4 · AUTO */}
-      <div className="flex items-center gap-2 px-4 pt-3 pb-2 shrink-0">
-        <button onClick={() => openSelect()} className="min-w-0 flex-1 text-left">
-          <p className="text-[13px] font-heading font-bold text-white/90 flex items-center gap-1 truncate">
-            {TUNER_INSTR[instKey].name}
-            <ChevronRight className="w-3.5 h-3.5 text-white/40" />
-          </p>
-          <p className="text-[11px] font-body text-white/45 truncate">
-            {isChromatic(instKey) ? "Chromatic" : `${tuning?.name} · ${numStrings} strings`} · A4 {a4}Hz
-          </p>
+  const tabBtn = (key, label, active, icon, onClick) => (
+    <button key={key} onClick={onClick}
+      style={{
+        flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 3,
+        fontSize: 9, fontWeight: 600, color: active ? "#E8542F" : "#A6A6A2",
+        background: "none", border: "none", cursor: "pointer", padding: 0,
+      }}>
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+
+  return (
+    <div className="relative w-full h-full flex flex-col overflow-hidden" style={{ background: "#FAFAF9", color: "#17181A" }}>
+      {/* ── top bar: Tuner · tuning picker pill · menu ── */}
+      <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 10, padding: "12px 14px 6px" }}>
+        <h1 style={{ fontSize: 21, fontWeight: 800, letterSpacing: 0.2, flex: "0 0 auto", margin: 0 }}>Tuner</h1>
+        <button onClick={() => setSheet("pick")}
+          style={{
+            flex: "1 1 auto", minWidth: 0, height: 38, border: "1.5px solid #E3E3E1", borderRadius: 9999,
+            background: "#fff", display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
+            fontSize: 12.5, fontWeight: 600, color: "#26282B", boxShadow: "0 1px 3px rgba(0,0,0,.06)",
+            padding: "0 12px", cursor: "pointer",
+          }}>
+          <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {TUNER_INSTR[instKey]?.name} · {tuning?.name}
+          </span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "0 0 auto" }}>
+            <path d="m6 9 6 6 6-6" />
+          </svg>
         </button>
-        <Select value={String(a4)} onValueChange={(v) => setA4(Number(v))}>
-          <SelectTrigger className="w-[74px] h-8 bg-[#16222e] border-white/10 text-white text-[11px] font-body [&>svg]:text-white/60">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent className="z-[80]">
-            {A4_OPTIONS.map((h) => <SelectItem key={h} value={String(h)}>{h}Hz</SelectItem>)}
-          </SelectContent>
-        </Select>
-        {!isChromatic(instKey) && (
-          <button
-            onClick={() => { setAuto(!auto); if (auto) setManualIdx(null); }}
-            className={cn(
-              "shrink-0 h-8 px-3 rounded-lg text-[11px] font-body font-bold tracking-wide transition-colors",
-              auto ? "bg-emerald-500 text-white shadow-sm" : "bg-[#16222e] text-white/60 border border-white/10"
-            )}
-          >
-            AUTO
-          </button>
-        )}
+        <button aria-label="Tuner settings" onClick={() => setSheet("settings")}
+          style={{
+            width: 34, height: 34, flex: "0 0 auto", display: "flex", alignItems: "center",
+            justifyContent: "center", color: "#26282B", background: "none", border: "none", cursor: "pointer",
+          }}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M4 7h16M4 12h16M4 17h16" />
+          </svg>
+        </button>
       </div>
 
-      {/* Circular dial — dominates the screen */}
-      <div className="flex-1 min-h-0 flex items-center justify-center px-2">
-        <svg viewBox="0 0 340 316" className="w-full h-full" style={{ maxHeight: "100%" }} preserveAspectRatio="xMidYMid meet">
-          {/* dial track */}
-          <path d={dialArc(-50, 50, DIAL_R)} fill="none" stroke="#1d2a3a" strokeWidth="20" strokeLinecap="round" />
-          {/* in-tune zone (±8 cents) */}
-          <path d={dialArc(-8, 8, DIAL_R)} fill="none" stroke={inTune ? "#34d399" : "#1f7a55"} strokeWidth="20" />
-          {/* current-position arc glow */}
-          {cents !== null && (
-            <path d={dialArc(0, Math.max(-50, Math.min(50, cents)), DIAL_R)}
-              fill="none" stroke={inTune ? "#34d399" : (cents < 0 ? "#4f83e0" : "#e05a5a")}
-              strokeWidth="20" opacity="0.35" />
-          )}
-          {/* ticks + labels */}
-          {[-50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50].map((c) => {
-            const a1 = dialPolar(centsToAngle(c), DIAL_R - 14);
-            const a2 = dialPolar(centsToAngle(c), DIAL_R + 14);
-            const lp = dialPolar(centsToAngle(c), DIAL_R + 26);
-            return (
-              <g key={c}>
-                <line x1={a1.x} y1={a1.y} x2={a2.x} y2={a2.y}
-                  stroke={c === 0 ? "#8fa2b5" : "#35485c"} strokeWidth={c % 50 === 0 ? 2.2 : 1.1} />
-                {c % 25 === 0 && (
-                  <text x={lp.x} y={lp.y + 4} fontSize="11" fill="#5c7086" textAnchor="middle" fontWeight="600">
-                    {c > 0 ? `+${c}` : c}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-          {/* needle */}
-          <line
-            x1={DIAL_CX} y1={DIAL_CY} x2={needleTip.x} y2={needleTip.y}
-            stroke={inTune ? "#34d399" : cents === null ? "#64748b" : (cents || 0) < 0 ? "#6d9bef" : "#ef7b7b"}
-            strokeWidth="5" strokeLinecap="round"
-            style={{ transition: "all 90ms linear" }}
-          />
-          <circle cx={DIAL_CX} cy={DIAL_CY} r="9" fill="#111b28" stroke="#3a4c5c" strokeWidth="2" />
-          {/* center readout: giant note letter */}
-          {targetNote ? (
-            <text
-              x={DIAL_CX} y={DIAL_CY - 34} textAnchor="middle"
-              fontFamily="'Crimson Pro', Georgia, serif"
-              fontSize="86" fontWeight="700"
-              fill={inTune ? "#34d399" : "#eef3f8"}
-            >
-              {prettyNote(targetNote.note)}
-              <tspan fontSize="26" fill="#7c8ea2" fontWeight="600">{targetNote.octave}</tspan>
-            </text>
-          ) : (
-            <text x={DIAL_CX} y={DIAL_CY - 30} textAnchor="middle" fontFamily="'Crimson Pro', Georgia, serif" fontSize="58" fill="#3d4f63">
-              {isChromatic(instKey) ? "tune" : tuning?.name?.split(" ")[0] || "tune"}
-            </text>
-          )}
-          <text x={DIAL_CX} y={DIAL_CY - 4} textAnchor="middle" fontSize="16" fontWeight="600"
-            fill={inTune ? "#34d399" : "#93a5b8"}>
-            {cents === null ? (listening ? "listening…" : " ") : `${cents > 0 ? "+" : ""}${cents} ¢`}
-          </text>
-          <text x={DIAL_CX} y={DIAL_CY + 16} textAnchor="middle" fontSize="11" fill="#54687d">
-            {listening && detectedFreq ? `${detectedFreq.toFixed(1)} Hz` : " "}
-          </text>
-          {/* status + direction hints inside the dial */}
-          <g>
-            {!inTune && listening && cents !== null && cents < 0 && (
-              <text x={DIAL_CX - 62} y={DIAL_CY + 44} fontSize="18" fill="#6d9bef">◀</text>
-            )}
-            {inTune && <text x={DIAL_CX} y={DIAL_CY + 48} fontSize="15" fill="#34d399" textAnchor="middle" fontWeight="700">✓ In tune</text>}
-            {!inTune && listening && cents !== null && cents > 0 && (
-              <text x={DIAL_CX + 62} y={DIAL_CY + 44} fontSize="18" fill="#ef7b7b">▶</text>
-            )}
-            {!listening && (
-              <text x={DIAL_CX} y={DIAL_CY + 48} fontSize="12.5" fill="#7c8ea2" textAnchor="middle">
-                {isChromatic(instKey) ? "Tap the mic, then play any key" : "Tap the mic, then play any string"}
-              </text>
-            )}
+      {/* ── gauge panel ── */}
+      <div
+        onClick={() => { if (!listening) start(); }}
+        style={{
+          flex: "0 0 auto", margin: "2px 12px 0", borderRadius: 20,
+          background: inTune ? "#1D3B29" : "#141B15", transition: "background .35s",
+          position: "relative", overflow: "hidden",
+        }}
+      >
+        <svg viewBox="0 0 360 200" preserveAspectRatio="xMidYMid meet" style={{ display: "block", width: "100%", height: "auto" }}>
+          <path d={`M ${arc0.x.toFixed(1)} ${arc0.y.toFixed(1)} A 118 118 0 1 1 ${arc1.x.toFixed(1)} ${arc1.y.toFixed(1)}`} fill="none" stroke="#39453B" strokeWidth="2" />
+          {gaugeTicks.map((tk) => (
+            <g key={tk.c}>
+              <line x1={tk.x.toFixed(1)} y1={tk.y.toFixed(1)} x2={tk.x1.toFixed(1)} y2={tk.y1.toFixed(1)}
+                stroke={tk.major ? "#93A396" : "#43503F"} strokeWidth={tk.major ? 1.8 : 1} />
+              {tk.major && (
+                <text x={tk.lx.toFixed(1)} y={(tk.ly + 4).toFixed(1)} fontSize="11.5" fontWeight="600"
+                  fill={tk.c === 0 ? "#D7DFD8" : "#79857A"} textAnchor="middle">
+                  {tk.c > 0 ? "+" + tk.c : tk.c}
+                </text>
+              )}
+            </g>
+          ))}
+          <path d="M175 27 h10 l-5 7 z" fill="#9BA69C" />
+          <g style={{ transform: `rotate(${needleDeg}deg)`, transformOrigin: "180px 168px", transition: "transform .12s cubic-bezier(.2,.7,.3,1)" }}>
+            <line x1="180" y1="168" x2="180" y2="56" stroke="#F2F5F1" strokeWidth="2.6" strokeLinecap="round" />
           </g>
+          <circle cx="180" cy="168" r="4" fill="#39453B" />
+          <text x="180" y="122" textAnchor="middle" fontSize="12.5" fontWeight="500" fill={gcol}>{freqText}</text>
+          <text x="180" y="150" textAnchor="middle" fontSize="23" fontWeight="800" letterSpacing="1.5" fill={gcol}>{statusText}</text>
+          <text x="180" y="167" textAnchor="middle" fontSize="10.5" letterSpacing="2.2" fontWeight="600" fill={gcol}>{strText}</text>
+          <text x="20" y="189" fontSize="17" fill="#6E7A6F">♭</text>
+          <text x="340" y="189" fontSize="17" fill="#6E7A6F" textAnchor="end">♯</text>
         </svg>
       </div>
 
-      {/* String dots (or piano strip in chromatic mode) */}
-      <div className="shrink-0 pb-1">
-        {isChromatic(instKey) ? (
-          <div className="overflow-x-auto scrollbar-hide px-3 flex justify-center">{renderPianoStrip()}</div>
-        ) : (
-          renderStringDots()
-        )}
-      </div>
-
-      {/* Volume meter */}
-      {listening && (
-        <div className="shrink-0 flex items-center gap-2 px-8 pb-2">
-          <div className="flex-1 h-1 rounded-full bg-white/10 overflow-hidden">
-            <div className={cn("h-full rounded-full transition-all", inTune ? "bg-emerald-400" : "bg-blue-400")} style={{ width: `${Math.round(volume * 100)}%` }} />
+      {/* ── body: headstock with string buttons, or the chromatic piano strip ── */}
+      {isChromatic(instKey) ? (
+        <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 4 }}>
+          <svg viewBox={`0 0 ${14 * keyW} ${whiteH + 10}`} style={{ width: "min(92vw,330px)", height: "auto", maxHeight: "100%" }}>
+            {pianoWhites}
+            {pianoBlacks}
+          </svg>
+        </div>
+      ) : (
+        <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "4px 8px" }}>
+          {renderStringCol(colLeft)}
+          <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", minWidth: 0, flex: "0 1 auto" }}>
+            {headstockContent}
           </div>
+          {renderStringCol(colRight)}
         </div>
       )}
 
-      {/* Bottom controls: reference fork + mic */}
-      <div className="shrink-0 flex items-center justify-center gap-5 pt-1 pb-4">
-        <button
-          onClick={() => {
-            const idx = targetNote
-              ? targets.findIndex((t) => t.note === targetNote.note && t.octave === targetNote.octave)
-              : (manualIdx ?? 0);
-            playTarget(Math.max(0, idx));
-          }}
-          className="w-11 h-11 rounded-full bg-[#16222e] border border-white/10 flex items-center justify-center hover:bg-[#1f3040] active:scale-95 transition-all"
-          title="Play reference tone"
-        >
-          <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="#7dd3fc" strokeWidth="1.8" strokeLinecap="round">
-            <path d="M7 3v7a5 5 0 0 0 10 0V3" />
-            <path d="M12 15v6" />
-            <path d="M9 21h6" />
+      {/* ── Manual / Auto pills ── */}
+      {!isChromatic(instKey) && (
+        <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", gap: 8, padding: "6px 0 10px" }}>
+          <button
+            onClick={() => { setAuto(false); if (manualIdx == null) setManualIdx(Math.max(0, Math.ceil(numStrings / 2) - 1)); }}
+            style={{
+              height: 34, padding: "0 20px", borderRadius: 9999, fontSize: 12.5, fontWeight: 600, border: "none", cursor: "pointer",
+              background: !auto ? "#17181A" : "#EFEFED", color: !auto ? "#fff" : "#9C9C98",
+            }}>
+            Manual
+          </button>
+          <button
+            onClick={() => { setAuto(true); setManualIdx(null); }}
+            style={{
+              height: 34, padding: "0 20px", borderRadius: 9999, fontSize: 12.5, fontWeight: 600, border: "none", cursor: "pointer",
+              background: auto ? "#17181A" : "#EFEFED", color: auto ? "#fff" : "#9C9C98",
+            }}>
+            Auto
+          </button>
+        </div>
+      )}
+
+      {/* ── inner mini tabs: Metronome · Tuner · Chromatic ── */}
+      <div style={{ flex: "0 0 auto", display: "flex", borderTop: "1px solid #ECECEA", background: "#fff", padding: "7px 0 calc(9px + env(safe-area-inset-bottom))" }}>
+        {tabBtn("metro", "Metronome", false, (
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M9.2 4h5.6l3.1 15.2a1 1 0 0 1-1 1.2H7.1a1 1 0 0 1-1-1.2z" /><path d="m8.4 15.4 5.8-8" /><circle cx="14.6" cy="6.6" r="1.5" />
           </svg>
-        </button>
-        <button
-          onClick={listening ? stop : start}
-          className={cn(
-            "w-[64px] h-[64px] rounded-full flex items-center justify-center shadow-lg active:scale-95 transition-all",
-            listening
-              ? "bg-emerald-500 shadow-emerald-500/30 hover:bg-emerald-400"
-              : "bg-[#1f3040] border border-white/15 hover:bg-[#25394c]"
-          )}
-        >
-          {listening ? <Mic className="w-7 h-7 text-white" /> : <MicOff className="w-7 h-7 text-white/70" />}
-        </button>
-        <div className="w-11 h-11" />
+        ), () => { if (typeof onOpenMetronome === "function") onOpenMetronome(); })}
+        {tabBtn("tuner", "Tuner", true, (
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+            <path d="M7 3v7a5 5 0 0 0 10 0V3" /><path d="M12 15v6" /><path d="M9 21h6" />
+          </svg>
+        ), () => { if (isChromatic(instKey)) switchTuning(gtLastInstRef.current); })}
+        {tabBtn("chrom", "Chromatic", false, (
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="9" /><path d="m12 12 4.5-4.5" />
+          </svg>
+        ), () => { if (!isChromatic(instKey)) switchTuning("chromatic"); })}
       </div>
 
-      {error && <p className="shrink-0 text-center text-xs text-red-400 font-body pb-3 px-4">{error}</p>}
+      {/* ── select-tuning sheet (accordion families) ── */}
+      <div style={sheet === "pick" ? openSheetStyle : sheetStyle}>
+        <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 18px 8px" }}>
+          <b style={{ fontSize: 15, fontWeight: 700 }}>Select tuning</b>
+          {closeBtn}
+        </div>
+        <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: "0 10px 18px" }}>
+          {TUNING_FAMILIES.map((f) => {
+            const open = openFams.includes(f.key);
+            return (
+              <div key={f.key}>
+                <button
+                  onClick={() => setOpenFams((prev) => (prev.includes(f.key) ? prev.filter((k) => k !== f.key) : [...prev, f.key]))}
+                  style={{
+                    width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "12px 8px",
+                    border: "none", background: "none", fontSize: 14, fontWeight: 600, color: "#26282B", textAlign: "left", cursor: "pointer",
+                  }}>
+                  {f.label}
+                  <span style={{ marginLeft: "auto", color: "#B6B6B2", display: "flex" }}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d={open ? "m18 15-6-6-6 6" : "m6 9 6 6 6-6"} />
+                    </svg>
+                  </span>
+                </button>
+                {open && f.heads.map((hd) =>
+                  hd.tunings.map((tn) => {
+                    const cur = hd.inst === instKey && tn.id === tuning?.id;
+                    return (
+                      <button key={tn.id} onClick={() => pickTuning(hd.inst, tn)}
+                        style={{
+                          width: "100%", display: "flex", alignItems: "center", gap: 10,
+                          padding: "10px 8px 10px 30px", border: "none", background: "none", textAlign: "left", cursor: "pointer",
+                        }}>
+                        <b style={{ fontSize: 13.5, fontWeight: 600, color: cur ? "#E8542F" : "#26282B", flex: "0 0 auto" }}>{hd.fam}</b>
+                        <i style={{ fontSize: 11.5, fontStyle: "normal", color: "#9C9C98", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {tn.name} · {tn.notes.map((n) => prettyNote(n)).join(" ")}
+                        </i>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ── settings sheet (A4 reference) ── */}
+      <div style={sheet === "settings" ? openSheetStyle : sheetStyle}>
+        <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 18px 8px" }}>
+          <b style={{ fontSize: 15, fontWeight: 700 }}>Tuner settings</b>
+          {closeBtn}
+        </div>
+        <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: "0 10px 18px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px" }}>
+            <span style={{ fontSize: 13, fontWeight: 600 }}>A4 reference</span>
+            <select value={a4} onChange={(e) => setA4(parseInt(e.target.value, 10) || 440)}
+              style={{
+                flex: 1, height: 40, border: "1.5px solid #E3E3E1", borderRadius: 12, background: "#fff",
+                fontSize: 13, fontWeight: 600, color: "#26282B", padding: "0 8px",
+              }}>
+              {A4_OPTIONS.map((h) => (
+                <option key={h} value={h}>{h} Hz</option>
+              ))}
+            </select>
+          </div>
+          <p style={{ fontSize: 12, color: "#9C9C98", padding: 8, lineHeight: 1.5, margin: 0 }}>
+            Auto mode detects the string you play. Manual mode locks onto the string you tap — tap again to hear its reference pitch.
+          </p>
+        </div>
+      </div>
     </div>
   );
-
-  if (page === "select") return renderSelectPage();
-  if (page === "family") return renderFamilyPage();
-  return renderTunerPage();
 }
