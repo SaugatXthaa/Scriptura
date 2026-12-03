@@ -148,3 +148,17 @@
     height: calc(100dvh - var(--fit-top, 45px) - var(--fit-bottom, 60px));
   }
 }
+
+/* Kill iOS/Android scroll bounce ("pumping") on fixed-fit tabs: no rubber-band
+ * past the page edges, no tap flash, no double-tap-zoom delay on buttons. */
+html, body {
+  overscroll-behavior-y: none;
+  overscroll-behavior-x: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button, a, [role="button"] {
+  touch-action: manipulation;
+}
+.fit-h {
+  overscroll-behavior: contain;
+}

@@ -1,8 +1,14 @@
-// Inspired by react-hot-toast library
+// Lightweight global toasts — single source of truth, no Radix runtime.
+// Behavior (user-facing contract):
+//   - every toast auto-removes: visible 2.3s, 200ms exit animation
+//   - toast({ id }) with the same id REPLACES the running toast and restarts
+//     its timer (no stacking when "Sound saved" fires repeatedly)
+//   - swiping a toast to the left dismisses it immediately (toaster.jsx)
 import { useState, useEffect } from "react";
 
-const TOAST_LIMIT = 20;
-const TOAST_REMOVE_DELAY = 2500;
+const VISIBLE_MS = 2300;
+const EXIT_MS = 200;
+const TOAST_LIMIT = 3;
 
 const actionTypes = {
   ADD_TOAST: "ADD_TOAST",
@@ -20,29 +26,28 @@ function genId() {
 
 const toastTimeouts = new Map();
 
-const addToRemoveQueue = (toastId) => {
-  if (toastTimeouts.has(toastId)) {
-    return;
-  }
-
-  const timeout = setTimeout(() => {
-    toastTimeouts.delete(toastId);
-    dispatch({
-      type: actionTypes.REMOVE_TOAST,
-      toastId,
-    });
-  }, TOAST_REMOVE_DELAY);
-
-  toastTimeouts.set(toastId, timeout);
-};
-
-const _clearFromRemoveQueue = (toastId) => {
-  const timeout = toastTimeouts.get(toastId);
-  if (timeout) {
-    clearTimeout(timeout);
+function clearTimers(toastId) {
+  const timers = toastTimeouts.get(toastId);
+  if (timers) {
+    timers.forEach((t) => clearTimeout(t));
     toastTimeouts.delete(toastId);
   }
-};
+}
+
+// close (plays the exit animation) then remove from the store
+function scheduleRemoval(toastId, visibleMs = VISIBLE_MS) {
+  clearTimers(toastId);
+  const timers = [
+    setTimeout(() => {
+      dispatch({ type: actionTypes.DISMISS_TOAST, toastId });
+    }, visibleMs),
+    setTimeout(() => {
+      toastTimeouts.delete(toastId);
+      dispatch({ type: actionTypes.REMOVE_TOAST, toastId });
+    }, visibleMs + EXIT_MS),
+  ];
+  toastTimeouts.set(toastId, timers);
+}
 
 export const reducer = (state, action) => {
   switch (action.type) {
@@ -51,47 +56,24 @@ export const reducer = (state, action) => {
         ...state,
         toasts: [action.toast, ...state.toasts].slice(0, TOAST_LIMIT),
       };
-
     case actionTypes.UPDATE_TOAST:
       return {
         ...state,
         toasts: state.toasts.map((t) =>
-          t.id === action.toast.id ? { ...t, ...action.toast } : t
+          t.id === action.toast.id ? { ...t, ...action.toast, open: true } : t
         ),
       };
-
     case actionTypes.DISMISS_TOAST: {
       const { toastId } = action;
-
-      // ! Side effects ! - This could be extracted into a dismissToast() action,
-      // but I'll keep it here for simplicity
-      if (toastId) {
-        addToRemoveQueue(toastId);
-      } else {
-        state.toasts.forEach((toast) => {
-          addToRemoveQueue(toast.id);
-        });
-      }
-
       return {
         ...state,
         toasts: state.toasts.map((t) =>
-          t.id === toastId || toastId === undefined
-            ? {
-                ...t,
-                open: false,
-              }
-            : t
+          t.id === toastId || toastId === undefined ? { ...t, open: false } : t
         ),
       };
     }
     case actionTypes.REMOVE_TOAST:
-      if (action.toastId === undefined) {
-        return {
-          ...state,
-          toasts: [],
-        };
-      }
+      if (action.toastId === undefined) return { ...state, toasts: [] };
       return {
         ...state,
         toasts: state.toasts.filter((t) => t.id !== action.toastId),
@@ -105,39 +87,33 @@ let memoryState = { toasts: [] };
 
 function dispatch(action) {
   memoryState = reducer(memoryState, action);
-  listeners.forEach((listener) => {
-    listener(memoryState);
-  });
+  listeners.forEach((listener) => listener(memoryState));
 }
 
 function toast({ ...props }) {
-  const id = genId();
+  const id = props.id || genId();
+  const exists = memoryState.toasts.some((t) => t.id === id);
 
-  const update = (props) =>
+  if (exists) {
+    // replace + restart the timer instead of stacking a duplicate
+    dispatch({ type: actionTypes.UPDATE_TOAST, toast: { ...props, id, open: true } });
+    scheduleRemoval(id);
+  } else {
     dispatch({
-      type: actionTypes.UPDATE_TOAST,
-      toast: { ...props, id },
+      type: actionTypes.ADD_TOAST,
+      toast: { ...props, id, open: true },
     });
-
-  const dismiss = () =>
-    dispatch({ type: actionTypes.DISMISS_TOAST, toastId: id });
-
-  dispatch({
-    type: actionTypes.ADD_TOAST,
-    toast: {
-      ...props,
-      id,
-      open: true,
-      onOpenChange: (open) => {
-        if (!open) dismiss();
-      },
-    },
-  });
+    scheduleRemoval(id);
+  }
 
   return {
     id,
-    dismiss,
-    update,
+    dismiss: () => {
+      clearTimers(id);
+      dispatch({ type: actionTypes.DISMISS_TOAST, toastId: id });
+      setTimeout(() => dispatch({ type: actionTypes.REMOVE_TOAST, toastId: id }), EXIT_MS);
+    },
+    update: (p) => dispatch({ type: actionTypes.UPDATE_TOAST, toast: { ...p, id, open: true } }),
   };
 }
 
@@ -148,17 +124,25 @@ function useToast() {
     listeners.push(setState);
     return () => {
       const index = listeners.indexOf(setState);
-      if (index > -1) {
-        listeners.splice(index, 1);
-      }
+      if (index > -1) listeners.splice(index, 1);
     };
   }, [state]);
 
   return {
     ...state,
     toast,
-    dismiss: (toastId) => dispatch({ type: actionTypes.DISMISS_TOAST, toastId }),
+    dismiss: (toastId) => {
+      if (toastId) {
+        clearTimers(toastId);
+        dispatch({ type: actionTypes.DISMISS_TOAST, toastId });
+        setTimeout(() => dispatch({ type: actionTypes.REMOVE_TOAST, toastId }), EXIT_MS);
+      } else {
+        memoryState.toasts.forEach((t) => clearTimers(t.id));
+        dispatch({ type: actionTypes.DISMISS_TOAST });
+        setTimeout(() => dispatch({ type: actionTypes.REMOVE_TOAST }), EXIT_MS);
+      }
+    },
   };
 }
 
-export { useToast, toast }; 
+export { useToast, toast };

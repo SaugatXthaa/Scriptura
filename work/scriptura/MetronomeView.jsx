@@ -358,8 +358,15 @@ export default function MetronomeView({ onBack }) {
   const beats = TS_BEATS[TS_LIST[tsIdx]];
   const shownBeat = playing && beat >= 0 ? ((beat % beats) + beats) % beats : -1;
   const knobAngle = mpAngle(bpm);
-  const ind0 = mpPol(knobAngle, 109);
-  const ind1 = mpPol(knobAngle, 127);
+  // beat/BPM indicator — a curved arc segment riding ON the tick ring
+  // (reference style), not a straight chord; a soft glow pulses on each beat
+  const indW = 5.2;
+  const indA0 = mpPol(knobAngle - indW, 118);
+  const indA1 = mpPol(knobAngle + indW, 118);
+  const indArc = `M ${indA0.x.toFixed(1)} ${indA0.y.toFixed(1)} A 118 118 0 0 1 ${indA1.x.toFixed(1)} ${indA1.y.toFixed(1)}`;
+  const indGlow0 = mpPol(knobAngle - indW - 1.4, 118);
+  const indGlow1 = mpPol(knobAngle + indW + 1.4, 118);
+  const indGlow = `M ${indGlow0.x.toFixed(1)} ${indGlow0.y.toFixed(1)} A 118 118 0 0 1 ${indGlow1.x.toFixed(1)} ${indGlow1.y.toFixed(1)}`;
   const pmin = mpPol(-114, 106);
   const pmax = mpPol(114, 106);
   const knobTicks = [];
@@ -487,12 +494,6 @@ export default function MetronomeView({ onBack }) {
               <path d="M19 12H5" /><path d="m12 19-7-7 7-7" />
             </svg>
           </button>
-          <button aria-label="Modify sound" onClick={() => setModOpen(true)}
-            style={{ width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--dim)", borderRadius: 10, background: "none", border: "none", cursor: "pointer" }}>
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-              <path d="M4 8h9M19.5 8H20" /><circle cx="16" cy="8" r="2.4" /><path d="M4 16h.5M11 16h9" /><circle cx="8" cy="16" r="2.4" />
-            </svg>
-          </button>
         </div>
         <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 10.5, fontWeight: 600, letterSpacing: 3.5, color: "var(--dim)" }}>
           <svg width="17" height="12" viewBox="0 0 20 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -527,13 +528,13 @@ export default function MetronomeView({ onBack }) {
         ))}
       </div>
 
-      {/* ── notch divider + gear ── */}
-      <div style={{ flex: "0 0 auto", position: "relative", width: "100%", height: 22, marginTop: 7 }}>
+      {/* ── notch divider + gear — deep arc like the reference, gear centered inside ── */}
+      <div style={{ flex: "0 0 auto", position: "relative", width: "100%", height: 44, marginTop: 2 }}>
         <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: 10, borderBottom: "1px solid var(--faint)" }} />
-        <div style={{ position: "absolute", left: "50%", top: 0, transform: "translateX(-50%)", width: 96, height: 14, border: "1px solid var(--faint)", borderTop: "none", borderRadius: "0 0 48px 48px", background: "var(--bg)" }} />
+        <div style={{ position: "absolute", left: "50%", top: 0, transform: "translateX(-50%)", width: 96, height: 40, border: "1px solid var(--faint)", borderTop: "none", borderRadius: "0 0 48px 48px", background: "var(--bg)" }} />
         <button aria-label="Modify sound" onClick={() => setModOpen(true)}
-          style={{ position: "absolute", left: "50%", top: 3, transform: "translateX(-50%)", width: 34, height: 34, borderRadius: 9999, background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--dim)", border: "none", cursor: "pointer" }}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          style={{ position: "absolute", left: "50%", top: 2, transform: "translateX(-50%)", width: 40, height: 40, borderRadius: 9999, background: "transparent", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--dim)", border: "none", cursor: "pointer" }}>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="12" cy="12" r="3.2" />
             <path d="M12 2.8v2.4M12 18.8v2.4M4.5 4.5l1.7 1.7M17.8 17.8l1.7 1.7M2.8 12h2.4M18.8 12h2.4M4.5 19.5l1.7-1.7M17.8 6.2l1.7-1.7" />
           </svg>
@@ -541,7 +542,7 @@ export default function MetronomeView({ onBack }) {
       </div>
 
       {/* ── BPM readout ── */}
-      <div style={{ flex: "0 0 auto", display: "flex", flexDirection: "column", alignItems: "center", marginTop: 0 }}>
+      <div style={{ flex: "0 0 auto", display: "flex", flexDirection: "column", alignItems: "center", marginTop: 2 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 30 }}>
           <button aria-label="Slower" onClick={() => nudge(-1)}
             style={{ fontSize: 30, fontWeight: 300, color: "var(--dim)", width: 44, height: 46, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 12, background: "none", border: "none", cursor: "pointer" }}>−</button>
@@ -566,8 +567,10 @@ export default function MetronomeView({ onBack }) {
             <line key={i} x1={k.x.toFixed(1)} y1={k.y.toFixed(1)} x2={k.x1.toFixed(1)} y2={k.y1.toFixed(1)}
               style={{ stroke: "var(--tick)" }} strokeWidth={k.major ? 2 : 1} strokeLinecap="round" opacity={k.major ? 0.9 : 0.55} />
           ))}
-          <line id="mpind" x1={ind0.x.toFixed(1)} y1={ind0.y.toFixed(1)} x2={ind1.x.toFixed(1)} y2={ind1.y.toFixed(1)}
-            style={{ stroke: "var(--acc)" }} strokeWidth="4.5" strokeLinecap="round" />
+          <path d={indGlow} style={{ stroke: "var(--acc)" }} strokeWidth="11" strokeLinecap="round"
+            fill="none" opacity={shownBeat >= 0 ? 0.3 : 0} />
+          <path id="mpind" d={indArc} style={{ stroke: "var(--acc)" }} strokeWidth="5" strokeLinecap="round"
+            fill="none" />
           <circle cx="130" cy="130" r="97" style={{ fill: "var(--knobLo)" }} />
           <circle cx="130" cy="128" r="93" style={{ fill: "var(--knobHi)" }} />
           <ellipse cx="130" cy="92" rx="62" ry="26" fill="#FFFFFF" opacity=".045" />
@@ -769,7 +772,7 @@ export default function MetronomeView({ onBack }) {
 
         <div style={{ flex: "0 0 auto", display: "flex", gap: 12, width: "100%", padding: "8px 18px calc(18px + env(safe-area-inset-bottom))" }}>
           <button
-            onClick={() => { persist(); toast({ title: "Sound saved" }); }}
+            onClick={() => { persist(); toast({ id: "sound-saved", title: "Sound saved" }); }}
             style={{
               flex: 1, height: 50, borderRadius: 14, border: "1.5px solid var(--faint)", color: "var(--ink)",
               fontSize: 11.5, fontWeight: 600, letterSpacing: 2.5, background: "none",

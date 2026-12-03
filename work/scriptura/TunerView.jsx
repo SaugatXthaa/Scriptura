@@ -461,9 +461,10 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
             <img className="gtoth" src={artSrc} alt={`${TUNER_INSTR[instKey]?.name || instKey} headstock`} decoding="async"
               style={{ height: "100%", maxHeight: "100%", width: "auto", maxWidth: "min(56vw,340px)", objectFit: "contain", display: "block" }} />
           ) : (
-            <div className="gtsvg" style={{ height: "96%", display: "flex", alignItems: "center", justifyContent: "center" }}>
-              {headstockSVG()}
-            </div>
+            // headstockSVG returns an HTML string AND requires the instrument
+            // key — the old no-arg call crashed on violin/cello/mandolin/banjo
+            <div className="gtsvg" style={{ height: "96%", width: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}
+              dangerouslySetInnerHTML={{ __html: headstockSVG(instKey) }} />
           )}
           {cols.left.map((i) => pegBtn(i, "L"))}
           {cols.right.map((i) => pegBtn(i, "R"))}
@@ -498,40 +499,82 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
         </div>
       </div>
 
-      {/* instrument sheet (dark) — same UX as the earlier tuning picker */}
+      {/* instrument picker — FULL PAGE (guitar heads), not the old bottom box */}
       {sheetOpen && (
-        <div style={{ position: "absolute", inset: 0, zIndex: 20, background: "rgba(0,0,0,.45)" }} onClick={() => setSheetOpen(false)}>
-          <div onClick={(e) => e.stopPropagation()}
-            style={{
-              position: "absolute", left: 0, right: 0, bottom: 0, background: "#18181B", color: "#E4E4E7",
-              borderRadius: "22px 22px 0 0", boxShadow: "0 -14px 44px rgba(0,0,0,.5)", maxHeight: "74%",
-              display: "flex", flexDirection: "column",
-            }}>
-            <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 18px 8px" }}>
-              <b style={{ fontSize: 15, fontWeight: 700 }}>Select instrument</b>
-              <button onClick={() => setSheetOpen(false)} style={{ border: "none", background: "none", fontSize: 17, color: "#A1A1AA", cursor: "pointer" }}>✕</button>
-            </div>
-            <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: "0 10px 18px", scrollbarWidth: "thin" }}>
-              {TUNING_FAMILIES.filter((f) => f.key !== "chromatic").map((f) => (
-                <div key={f.key}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 8px", fontSize: 14, fontWeight: 600, color: "#E4E4E7" }}>
-                    {f.label}
-                  </div>
-                  {f.heads.map((hd) => hd.tunings.map((tn) => {
-                    const cur = hd.inst === instKey && tn.id === (tuning?.id);
-                    return (
-                      <button key={hd.inst + tn.id} onClick={() => switchTuning(hd, tn)}
-                        style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 8px 10px 30px", border: "none", background: "none", textAlign: "left", cursor: "pointer" }}>
-                        <b style={{ fontSize: 13.5, fontWeight: 600, color: cur ? "#ECBF61" : "#E4E4E7", flex: "0 0 auto" }}>{hd.fam}</b>
-                        <i style={{ fontSize: 11.5, fontStyle: "normal", color: "#A1A1AA", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                          {tn.name} · {tn.notes.map(prettyNote).join(" ")}
-                        </i>
-                      </button>
-                    );
-                  }))}
+        <div style={{ position: "absolute", inset: 0, zIndex: 30, background: "#101013", color: "#E4E4E7", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+          {/* header — back · title */}
+          <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 10, padding: "12px 14px 10px", borderBottom: "1px solid rgba(255,255,255,.08)" }}>
+            <button onClick={() => setSheetOpen(false)} aria-label="Back"
+              style={{ width: 36, height: 36, borderRadius: 10, border: "none", background: "none", color: "#A1A1AA", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></svg>
+            </button>
+            <b style={{ fontSize: 16, fontWeight: 700, flex: 1 }}>Select instrument</b>
+            <span style={{ fontSize: 11.5, color: "#71717A", fontWeight: 600 }}>
+              {TUNING_FAMILIES.filter((f) => f.key !== "chromatic").reduce((n, f) => n + f.heads.length, 0)} heads
+            </span>
+          </div>
+
+          {/* heads grid */}
+          <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch", padding: "12px 12px calc(16px + env(safe-area-inset-bottom))", overscrollBehavior: "contain" }}>
+            {TUNING_FAMILIES.filter((f) => f.key !== "chromatic").map((f) => (
+              <div key={f.key} style={{ marginBottom: 6 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 2.5, color: "#71717A", padding: "10px 4px 8px", textTransform: "uppercase" }}>
+                  {f.label}
                 </div>
-              ))}
-            </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(148px, 1fr))", gap: 10 }}>
+                  {f.heads.map((hd) => {
+                    const cur = hd.inst === instKey;
+                    const giT = hd.inst === "bass4" ? GIBSON_IMAGES.bass : hd.inst === "guitar6" ? GIBSON_IMAGES.guitar : null;
+                    const artT = !giT ? HEADSTOCK_IMAGES[ART_KEY[TUNER_INSTR[hd.inst]?.head]] : null;                    return (
+                      <div key={hd.inst}
+                        style={{
+                          position: "relative", borderRadius: 16, padding: "10px 10px 12px", cursor: "pointer",
+                          background: cur ? "rgba(78,205,162,.10)" : "#1C1C21",
+                          border: cur ? "1.5px solid #4ECDA2" : "1px solid rgba(255,255,255,.07)",
+                        }}
+                        onClick={() => switchTuning(hd, hd.tunings[0])}>
+                        <div style={{ height: 64, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 8 }}>
+                          {giT ? (
+                            <img src={giT.base} alt={hd.fam} style={{ height: "100%", width: "auto" }} />
+                          ) : artT ? (
+                            <img src={artT} alt={hd.fam} style={{ height: "100%", maxWidth: "72%", objectFit: "contain" }} />
+                          ) : (
+                            // drawn SVG heads (violin/cello/mandolin/banjo) — scaled thumbnail
+                            <div style={{ height: 64, width: "100%", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                              <div style={{ transform: "scale(.21)", transformOrigin: "center" }}
+                                dangerouslySetInnerHTML={{ __html: headstockSVG(hd.inst) }} />
+                            </div>
+                          )}
+                        </div>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: cur ? "#4ECDA2" : "#E4E4E7", display: "flex", alignItems: "center", gap: 6 }}>
+                          {(TUNER_INSTR[hd.inst]?.name || hd.fam).replace("-string", " strings")}
+                          {cur && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#4ECDA2" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>}
+                        </div>
+                        <div style={{ fontSize: 11, color: "#A1A1AA", marginTop: 3 }}>
+                          {hd.tunings[0]?.notes.map(prettyNote).join(" ")}
+                        </div>
+                        {hd.tunings.length > 1 && (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 7 }}>
+                            {hd.tunings.map((tn) => (
+                              <button key={tn.id}
+                                onClick={(e) => { e.stopPropagation(); switchTuning(hd, tn); }}
+                                style={{
+                                  fontSize: 10, fontWeight: 600, letterSpacing: .3, padding: "3px 8px", borderRadius: 999,
+                                  border: "none", cursor: "pointer",
+                                  background: hd.inst === instKey && tn.id === tuning?.id ? "#4ECDA2" : "rgba(255,255,255,.09)",
+                                  color: hd.inst === instKey && tn.id === tuning?.id ? "#0B0D0C" : "#C7CCD2",
+                                }}>
+                                {tn.name}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
