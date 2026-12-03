@@ -60,6 +60,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
   const [manualIdx, setManualIdx] = useState(null);   // locked string (peg tap / LOCK)
   const [error, setError] = useState(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [headsOpen, setHeadsOpen] = useState(false); // guitar heads as their own full page
   const [pegSz, setPegSz] = useState(50);
   const [artH, setArtH] = useState(null); // measured artwork height (width-capped)
 
@@ -74,6 +75,14 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
   const manualIdxRef = useRef(manualIdx);
   useEffect(() => { manualIdxRef.current = manualIdx; }, [manualIdx]);
   const imgsRef = useRef(null);
+  /* anti-glitch guards: one start() at a time; detection ~30 Hz; UI state ~15 Hz;
+     the rAF loop always calls the LATEST update via updateRef so an instrument
+     switch mid-listening can never keep detecting against a stale target list */
+  const startingRef = useRef(false);
+  const updateRef = useRef(null);
+  const lastDetectRef = useRef(0);
+  const lastUiRef = useRef(0);
+  const hadFreqRef = useRef(false);
 
   const head = useMemo(
     () => TUNING_FAMILIES.flatMap((f) => f.heads).find((h) => h.inst === instKey),
@@ -103,48 +112,67 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
 
   const update = useCallback(() => {
     if (!analyserRef.current || !bufRef.current || !audioCtxRef.current) return;
-    analyserRef.current.getFloatTimeDomainData(bufRef.current);
+    const now = performance.now();
+    /* heavy O(n²) autocorrelation runs at ~30 Hz, not every display frame */
+    if (now - lastDetectRef.current >= 33) {
+      lastDetectRef.current = now;
+      analyserRef.current.getFloatTimeDomainData(bufRef.current);
 
-    let rms = 0;
-    for (let i = 0; i < bufRef.current.length; i++) rms += bufRef.current[i] * bufRef.current[i];
-    rms = Math.sqrt(rms / bufRef.current.length);
+      let rms = 0;
+      for (let i = 0; i < bufRef.current.length; i++) rms += bufRef.current[i] * bufRef.current[i];
+      rms = Math.sqrt(rms / bufRef.current.length);
 
-    const freq = autoCorrelate(bufRef.current, audioCtxRef.current.sampleRate);
-    if (freq > 0 && freq < 2000) {
-      setDetectedFreq(freq);
-      // resolve target: the locked string wins, else nearest (auto)
-      const idx = manualIdxRef.current != null && targets[manualIdxRef.current] ? manualIdxRef.current : findNearestTarget(freq);
-      const tf = targetFreqs[idx];
-      if (tf) {
-        const rawCents = Math.round(1200 * Math.log2(freq / tf));
-        const t = targets[idx];
-        // jump straight to the new string when the target changes
-        if (prevTargetRef.current !== idx) {
-          smoothCentsRef.current = rawCents;
-          prevTargetRef.current = idx;
-        } else if (smoothCentsRef.current === null) {
-          smoothCentsRef.current = rawCents;
-        } else {
-          smoothCentsRef.current = smoothCentsRef.current * 0.7 + rawCents * 0.3;
+      const freq = autoCorrelate(bufRef.current, audioCtxRef.current.sampleRate);
+      if (freq > 0 && freq < 2000) {
+        hadFreqRef.current = true;
+        // resolve target: the locked string wins, else nearest (auto)
+        const idx = manualIdxRef.current != null && targets[manualIdxRef.current] ? manualIdxRef.current : findNearestTarget(freq);
+        const tf = targetFreqs[idx];
+        if (tf) {
+          const rawCents = Math.round(1200 * Math.log2(freq / tf));
+          const t = targets[idx];
+          // jump straight to the new string when the target changes
+          if (prevTargetRef.current !== idx) {
+            smoothCentsRef.current = rawCents;
+            prevTargetRef.current = idx;
+          } else if (smoothCentsRef.current === null) {
+            smoothCentsRef.current = rawCents;
+          } else {
+            smoothCentsRef.current = smoothCentsRef.current * 0.7 + rawCents * 0.3;
+          }
+
+          // sustained ±5 cents lock = in tune
+          const locked = Math.abs(rawCents) <= 5 && rms > 0.02;
+          streakRef.current = locked ? streakRef.current + 1 : 0;
+
+          /* UI state updates at ~15 Hz and only when a value really changed —
+             this is what kills the per-frame re-render flicker/pumping */
+          if (now - lastUiRef.current >= 66) {
+            lastUiRef.current = now;
+            const c = Math.round(smoothCentsRef.current);
+            setCents((prev) => (prev === c ? prev : c));
+            setDetectedFreq((prev) => (prev === freq ? prev : freq));
+            const it = streakRef.current > 8;
+            setInTune((prev) => (prev === it ? prev : it));
+            setTargetNote((prev) => (prev && prev.note === t.note && prev.octave === t.octave ? prev : { note: t.note, octave: t.octave }));
+          }
         }
-        setCents(Math.round(smoothCentsRef.current));
-        setTargetNote({ note: t.note, octave: t.octave });
-
-        // sustained ±5 cents lock = in tune
-        const locked = Math.abs(rawCents) <= 5 && rms > 0.02;
-        streakRef.current = locked ? streakRef.current + 1 : 0;
-        setInTune(streakRef.current > 8);
+      } else {
+        streakRef.current = 0;
+        if (now - lastUiRef.current >= 66) {
+          lastUiRef.current = now;
+          setInTune(false);
+          if (hadFreqRef.current) { hadFreqRef.current = false; setDetectedFreq(null); }
+        }
       }
-    } else {
-      setDetectedFreq(null);
-      streakRef.current = 0;
-      setInTune(false);
     }
-    rafRef.current = requestAnimationFrame(update);
+    rafRef.current = requestAnimationFrame(() => { if (updateRef.current) updateRef.current(); });
   }, [findNearestTarget, targetFreqs, targets]);
+  useEffect(() => { updateRef.current = update; }, [update]);
 
   const start = useCallback(async () => {
-    if (streamRef.current) return; // already listening
+    if (streamRef.current || startingRef.current) return; // already listening / starting
+    startingRef.current = true;
     setError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
@@ -160,14 +188,18 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
       smoothCentsRef.current = null;
       prevTargetRef.current = null;
       streakRef.current = 0;
+      hadFreqRef.current = false;
+      lastDetectRef.current = 0;
       setListening(true);
-      update();
+      rafRef.current = requestAnimationFrame(() => { if (updateRef.current) updateRef.current(); });
     } catch (err) {
       setError(err && (err.name === "NotAllowedError" || err.name === "SecurityError")
         ? "Microphone blocked — allow it in browser settings, then tap here"
         : "Tap to enable the microphone");
+    } finally {
+      startingRef.current = false;
     }
-  }, [update]);
+  }, []);
 
   const stop = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -186,16 +218,18 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
 
   useEffect(() => () => stop(), [stop]);
 
-  // detection starts automatically (mic opens as soon as the tuner is shown,
-  // or when the instrument changes). iOS Safari/Chrome only grant the mic
-  // inside a user gesture: if the automatic start was blocked, the first tap
-  // anywhere opens the mic without any extra button.
+  // detection starts automatically when the tuner is shown or the instrument
+  // changes. iOS Safari/Chrome only grant the mic inside a user gesture: if the
+  // automatic start was blocked, the floating "tap to enable" banner retries —
+  // and unlike the old global pointerdown kicker it NEVER re-fires on every
+  // random tap (that was what made the layout pump up and down on press).
   useEffect(() => { start(); }, [instKey, tuningId, start]);
+  // release the mic (and the rAF loop) whenever the tab goes to the background
   useEffect(() => {
-    const kick = () => { if (!streamRef.current) start(); };
-    window.addEventListener("pointerdown", kick);
-    return () => window.removeEventListener("pointerdown", kick);
-  }, [start]);
+    const onVis = () => { if (document.hidden) stop(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [stop]);
 
   const playTarget = (idx) => {
     const t = targets[idx];
@@ -365,29 +399,33 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
   return (
     <div className="relative w-full h-full flex flex-col overflow-hidden select-none"
       style={{ background: "#ECEDEF", color: "#1B1F24", WebkitUserSelect: "none", minHeight: 420 }}>
-      {/* top bar — Tuner title + instrument pill (reference) + top-right menu */}
-      <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "flex-end", position: "relative", minHeight: 48, padding: "10px 12px 0" }}>
-        <span style={{ position: "absolute", left: 18, top: 13, fontSize: 20, fontWeight: 800, color: "#111827", letterSpacing: 0.2 }}>Tuner</span>
+      {/* top bar — Tuner title + instrument pill beside it (reference) + top-right menu */}
+      <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 12, minHeight: 52, padding: "10px 12px 0" }}>
+        <span style={{ fontSize: 20, fontWeight: 800, color: "#111827", letterSpacing: 0.2 }}>Tuner</span>
         <button onClick={() => setSheetOpen(true)} title="Select instrument"
           style={{
-            position: "absolute", left: "50%", top: 9, transform: "translateX(-50%)", height: 44, padding: "0 16px",
-            border: "none", borderRadius: 9999, background: "#FFFFFF", color: "#111827", fontSize: 14.5, fontWeight: 600,
-            display: "flex", alignItems: "center", gap: 6, maxWidth: "58vw", whiteSpace: "nowrap", overflow: "hidden",
-            cursor: "pointer", boxShadow: "0 1px 4px rgba(15,23,42,.12)",
+            height: 42, padding: "0 16px", border: "none", borderRadius: 9999, background: "#FFFFFF", color: "#111827", fontSize: 14.5, fontWeight: 600,
+            display: "flex", alignItems: "center", gap: 6, maxWidth: "56vw", whiteSpace: "nowrap", overflow: "hidden",
+            cursor: "pointer", boxShadow: "0 1px 4px rgba(15,23,42,.12)", flex: "0 1 auto",
           }}>
           {(TUNER_INSTR[instKey]?.name || "").replace("-string", " strings")}
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
         </button>
+        <span style={{ flex: 1 }} />
         <button onClick={() => setSheetOpen(true)} title="Select instrument"
-          style={{ width: 38, height: 38, border: "none", background: "transparent", color: "#111827", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+          style={{ width: 38, height: 38, border: "none", background: "transparent", color: "#111827", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flex: "0 0 auto" }}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
         </button>
       </div>
-      {/* hint line — only rendered when the microphone is blocked; tap to retry */}
+      {/* mic hint — FLOATING over the gauge so it can never shift the layout
+          (the old in-flow banner appearing/disappearing on every press was the
+          pumping/glitching seen in the screen recording). Tap to retry. */}
       {error && (
         <div onClick={() => start()} style={{
-          flex: "0 0 auto", minHeight: 18, textAlign: "center", fontSize: 12, fontWeight: 600,
-          color: "#A16207", padding: "8px 18px 0", lineHeight: 1.45, cursor: "pointer",
+          position: "absolute", top: 56, left: 24, right: 24, zIndex: 20,
+          background: "#FEF3C7", color: "#92400E", borderRadius: 12, padding: "8px 14px",
+          fontSize: 12.5, fontWeight: 600, textAlign: "center", cursor: "pointer",
+          boxShadow: "0 4px 14px rgba(15,23,42,.18)", lineHeight: 1.45,
         }}>
           {error}
         </div>
@@ -442,8 +480,30 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
         </svg>
       </div>
 
-      {/* headstock stage: plain base + per-string overlays (guitar/bass), artwork for the rest */}
-      <div style={{ flex: "1 1 auto", minHeight: 0, position: "relative", display: "flex", alignItems: "center", justifyContent: "center", background: "#101013", borderRadius: 26, margin: "6px 12px 0", overflow: "hidden" }}>
+      {/* headstock section — NO box outline (reference): the artwork sits
+          straight on the page, exactly filling the space under the gauge.
+          It doubles as its own FULL PAGE: tap the expand button and this very
+          section becomes a fixed full-screen guitar-heads page (same images,
+          same side string names, still no box), so nothing re-mounts and
+          nothing can flicker while switching between the two. */}
+      <div style={{
+        position: "relative", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden",
+        ...(headsOpen
+          ? { position: "fixed", inset: 0, zIndex: 40, background: "#ECEDEF", paddingTop: "env(safe-area-inset-top)" }
+          : { flex: "1 1 auto", minHeight: 0, width: "100%" }),
+      }}>
+        {!headsOpen && (
+          <button onClick={() => setHeadsOpen(true)} aria-label="Open guitar heads full page" title="Full page"
+            style={{ position: "absolute", top: 2, right: 4, zIndex: 5, width: 34, height: 34, borderRadius: 10, background: "rgba(255,255,255,.78)", border: "1px solid rgba(15,23,42,.08)", color: "#4B5563", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
+          </button>
+        )}
+        {headsOpen && (
+          <button onClick={() => setHeadsOpen(false)} aria-label="Back to tuner" title="Back"
+            style={{ position: "absolute", top: "calc(8px + env(safe-area-inset-top))", left: 10, zIndex: 41, width: 40, height: 40, borderRadius: 12, background: "rgba(255,255,255,.92)", border: "1px solid rgba(15,23,42,.08)", color: "#111827", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", boxShadow: "0 2px 8px rgba(15,23,42,.14)" }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></svg>
+          </button>
+        )}
         <div ref={imgsRef} className="gt-imgs" style={{ position: "relative", height: artH ? `${artH}px` : "min(100%,540px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
           {gi ? (
             <>
@@ -459,7 +519,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
             </>
           ) : artSrc ? (
             <img className="gtoth" src={artSrc} alt={`${TUNER_INSTR[instKey]?.name || instKey} headstock`} decoding="async"
-              style={{ height: "100%", maxHeight: "100%", width: "auto", maxWidth: "min(56vw,340px)", objectFit: "contain", display: "block" }} />
+              style={{ height: "100%", maxHeight: "100%", width: "auto", maxWidth: headsOpen ? "min(72vw,420px)" : "min(56vw,340px)", objectFit: "contain", display: "block" }} />
           ) : (
             // headstockSVG returns an HTML string AND requires the instrument
             // key — the old no-arg call crashed on violin/cello/mandolin/banjo
@@ -471,9 +531,10 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
         </div>
       </div>
 
-      {/* segmented Manual | Auto pill — single container like the reference */}
-      <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", padding: "2px 0 12px" }}>
-        <div style={{ display: "flex", background: "#242427", borderRadius: 9999, padding: 3, gap: 2, boxShadow: "0 1px 4px rgba(15,23,42,.14)" }}>
+      {/* segmented Manual | Auto pill — single container like the reference;
+          floats at the bottom while the heads section is its own full page */}
+      <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", padding: "2px 0 12px", ...(headsOpen ? { position: "fixed", bottom: "calc(68px + env(safe-area-inset-bottom))", left: 0, right: 0, zIndex: 41 } : {}) }}>
+        <div style={{ display: "flex", background: "#AFB4BB", borderRadius: 9999, padding: 3, gap: 2, boxShadow: "0 1px 4px rgba(15,23,42,.14)" }}>
           <button
             onClick={() => {
               if (manualIdx == null) {
@@ -484,24 +545,25 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
               }
             }}
             style={{
-              padding: "9px 24px", borderRadius: 9999, border: "none", background: manualIdx != null ? "#F4F4F5" : "transparent",
-              color: manualIdx != null ? "#111118" : "#A6AAB2", fontSize: 12, fontWeight: 700, letterSpacing: 2.5, cursor: "pointer",
+              padding: "8px 22px", borderRadius: 9999, border: "none", background: manualIdx != null ? "#F7F7F8" : "transparent",
+              color: manualIdx != null ? "#111118" : "#3F444B", fontSize: 13, fontWeight: 600, letterSpacing: 0.4, cursor: "pointer",
             }}>
-            MANUAL
+            Manual
           </button>
           <button onClick={() => setManualIdx(null)}
             style={{
-              padding: "9px 24px", borderRadius: 9999, border: "none", background: manualIdx == null ? "#F4F4F5" : "transparent",
-              color: manualIdx == null ? "#111118" : "#A6AAB2", fontSize: 12, fontWeight: 700, letterSpacing: 2.5, cursor: "pointer",
+              padding: "8px 22px", borderRadius: 9999, border: "none", background: manualIdx == null ? "#F7F7F8" : "transparent",
+              color: manualIdx == null ? "#111118" : "#3F444B", fontSize: 13, fontWeight: 600, letterSpacing: 0.4, cursor: "pointer",
             }}>
-            AUTO
+            Auto
           </button>
         </div>
       </div>
 
-      {/* instrument picker — FULL PAGE (guitar heads), not the old bottom box */}
+      {/* instrument picker — FULL PAGE (guitar heads), not the old bottom box;
+          z-index sits above the full-page heads view (40) and its pill (41) */}
       {sheetOpen && (
-        <div style={{ position: "absolute", inset: 0, zIndex: 30, background: "#101013", color: "#E4E4E7", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+        <div style={{ position: "fixed", inset: 0, zIndex: 50, background: "#101013", color: "#E4E4E7", display: "flex", flexDirection: "column", overflow: "hidden" }}>
           {/* header — back · title */}
           <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 10, padding: "12px 14px 10px", borderBottom: "1px solid rgba(255,255,255,.08)" }}>
             <button onClick={() => setSheetOpen(false)} aria-label="Back"
@@ -580,10 +642,11 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
       )}
 
       <style>{`
-        .gt-peg{position:absolute;transform:translateY(-50%);border-radius:50%;background:rgba(24,24,27,.92);
-          border:1.5px solid #52525B;color:#E4E4E7;font-weight:700;display:flex;align-items:center;justify-content:center;
-          padding:0;cursor:pointer;transition:background .12s,color .12s,border-color .12s}
-        .gt-pegOn{background:#E4E4E7;border-color:#E4E4E7;color:#18181B}
+        .gt-peg{position:absolute;transform:translateY(-50%);border-radius:14px;background:#FFFFFF;border:1px solid rgba(15,23,42,.07);
+          color:#1B1F24;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;
+          box-shadow:0 2px 5px rgba(15,23,42,.16),0 8px 18px rgba(15,23,42,.10);
+          transition:background .12s,color .12s,border-color .12s,box-shadow .12s}
+        .gt-pegOn{background:#F05A3C;border-color:#F05A3C;color:#FFFFFF;box-shadow:0 4px 12px rgba(240,90,60,.42),0 2px 5px rgba(240,90,60,.30)}
         @keyframes gtpulse{0%,100%{box-shadow:0 0 0 0 rgba(236,191,97,.42)}50%{box-shadow:0 0 0 10px rgba(236,191,97,0)}}
       `}</style>
     </div>
