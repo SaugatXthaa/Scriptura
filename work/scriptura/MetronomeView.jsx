@@ -9,8 +9,8 @@ import { toast } from "@/components/ui/use-toast";
    feeding mpHit() through a 3-band EQ chain (lowshelf 320 → peaking 1200 →
    highshelf 4200). Knob = drag to set BPM, quick tap = tap tempo. */
 
-const TS_LIST = ["2/4", "3/4", "4/4", "5/4", "6/4", "6/8"];
-const TS_BEATS = { "2/4": 2, "3/4": 3, "4/4": 4, "5/4": 5, "6/4": 6, "6/8": 6 };
+const TS_LIST = ["1/4", "2/4", "3/4", "4/4", "5/4", "6/4", "7/4", "5/8", "6/8", "7/8", "9/8", "12/8"];
+const TS_BEATS = { "1/4": 1, "2/4": 2, "3/4": 3, "4/4": 4, "5/4": 5, "6/4": 6, "7/4": 7, "5/8": 5, "6/8": 6, "7/8": 7, "9/8": 9, "12/8": 12 };
 
 const MP_SOUNDS = [
   { id: "click", label: "CLICK", f: 1900, type: "square", d: 0.03, g: 0.32 },
@@ -80,7 +80,7 @@ const EQ_DEFS = [
   { k: "high", label: "HIGH", min: -20, max: 20, step: 1, dec: 0 },
 ];
 
-export default function MetronomeView() {
+export default function MetronomeView({ onBack }) {
   const [saved] = useState(loadSaved);
 
   const [bpm, setBpm] = useState(saved.bpm);
@@ -457,14 +457,22 @@ export default function MetronomeView() {
       className="relative flex flex-col items-center overflow-hidden"
       style={{ ...t, height: "100%", background: "var(--bg)", color: "var(--ink)", userSelect: "none", WebkitUserSelect: "none" }}
     >
-      {/* ── top bar ── */}
+      {/* ── top bar (back chevron like the chord library) ── */}
       <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", padding: "12px 14px 2px" }}>
-        <button aria-label="Modify sound" onClick={() => setModOpen(true)}
-          style={{ width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--dim)", borderRadius: 10, background: "none", border: "none", cursor: "pointer" }}>
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-            <path d="M4 8h9M19.5 8H20" /><circle cx="16" cy="8" r="2.4" /><path d="M4 16h.5M11 16h9" /><circle cx="8" cy="16" r="2.4" />
-          </svg>
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+          <button aria-label="Back" onClick={() => (typeof onBack === "function" ? onBack() : window.history.back())}
+            style={{ width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--dim)", borderRadius: 10, background: "none", border: "none", cursor: "pointer" }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M19 12H5" /><path d="m12 19-7-7 7-7" />
+            </svg>
+          </button>
+          <button aria-label="Modify sound" onClick={() => setModOpen(true)}
+            style={{ width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--dim)", borderRadius: 10, background: "none", border: "none", cursor: "pointer" }}>
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <path d="M4 8h9M19.5 8H20" /><circle cx="16" cy="8" r="2.4" /><path d="M4 16h.5M11 16h9" /><circle cx="8" cy="16" r="2.4" />
+            </svg>
+          </button>
+        </div>
         <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 10.5, fontWeight: 600, letterSpacing: 3.5, color: "var(--dim)" }}>
           <svg width="17" height="12" viewBox="0 0 20 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
             <path d="M1 8.5 4 3l3 7 3-9 3 9 3-7 3 5.5" />

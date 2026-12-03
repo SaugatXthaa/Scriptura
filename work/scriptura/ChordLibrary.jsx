@@ -20,6 +20,39 @@ export default function ChordLibrary({ instrument = "guitar", onBack, isNe }) {
   const [pos, setPos] = useState(0);
   const [showFingers, setShowFingers] = useState(true);
 
+  // swipeable carousels: selected chip centres itself, swiping picks the nearest centre
+  const rootRowRef = useRef(null);
+  const typeRowRef = useRef(null);
+  const centerChip = (car, idx, smooth) => {
+    if (!car) return;
+    const btn = car.querySelectorAll("button")[idx];
+    if (!btn) return;
+    car.scrollTo({ left: btn.offsetLeft - (car.clientWidth - btn.offsetWidth) / 2, behavior: smooth ? "smooth" : "auto" });
+  };
+  useEffect(() => { centerChip(rootRowRef.current, rootIdx, false); }, [rootIdx, flat]);
+  useEffect(() => { centerChip(typeRowRef.current, typeIdx, false); }, [typeIdx]);
+  const nearestIdx = (car) => {
+    if (!car) return 0;
+    const mid = car.getBoundingClientRect().left + car.clientWidth / 2;
+    let best = 0, bd = Infinity;
+    [...car.querySelectorAll("button")].forEach((b, i) => {
+      const r = b.getBoundingClientRect();
+      const d = Math.abs((r.left + r.width / 2) - mid);
+      if (d < bd) { bd = d; best = i; }
+    });
+    return best;
+  };
+  const onRootScroll = () => {
+    clearTimeout(onRootScroll._t);
+    onRootScroll._t = setTimeout(() => setRootIdx(nearestIdx(rootRowRef.current)), 90);
+  };
+  const onTypeScroll = () => {
+    clearTimeout(onTypeScroll._t);
+    onTypeScroll._t = setTimeout(() => setTypeIdx(nearestIdx(typeRowRef.current)), 90);
+  };
+  const onRootPick = (i) => { setRootIdx(i); centerChip(rootRowRef.current, i, true); };
+  const onTypePick = (i) => { setTypeIdx(i); centerChip(typeRowRef.current, i, true); };
+
   const root = flat ? ROOT_FLATS[rootIdx] : ROOT_SHARPS[rootIdx];
   const type = CHORD_TYPE_LIST[typeIdx];
   const voicings = useMemo(
@@ -88,37 +121,50 @@ export default function ChordLibrary({ instrument = "guitar", onBack, isNe }) {
         })}
       </div>
 
-      {/* Root letters — one compact row */}
-      <div className="flex items-baseline gap-x-3.5 overflow-x-auto px-3 pt-1 pb-1 shrink-0 scrollbar-none border-b border-border/25">
+      {/* Root letters — swipeable snap carousel, selected note centres itself */}
+      <div
+        ref={rootRowRef} onScroll={onRootScroll}
+        className="flex items-baseline gap-x-3.5 overflow-x-auto pt-1 pb-1 shrink-0 scrollbar-none border-b border-border/25"
+        style={{ scrollSnapType: "x mandatory", WebkitOverflowScrolling: "touch", overscrollBehaviorX: "contain" }}
+      >
+        <div className="shrink-0" style={{ width: "calc(50% - 40px)" }} />
         {ROOT_SHARPS.map((r, i) => (
           <button
             key={r}
-            onClick={() => setRootIdx(i)}
+            onClick={() => onRootPick(i)}
             className={cn(
-              "shrink-0 font-serif leading-none font-semibold transition-colors",
+              "shrink-0 font-serif leading-none font-semibold transition-all",
               i === rootIdx ? "text-foreground font-bold" : "text-muted-foreground/55"
             )}
-            style={{ fontSize: "clamp(23px, 7.4vw, 33px)" }}
+            style={{ fontSize: i === rootIdx ? "clamp(25px, 7.6vw, 34px)" : "clamp(19px, 5.8vw, 26px)", scrollSnapAlign: "center" }}
           >
             {flat ? ROOT_FLATS[i] : r}
           </button>
         ))}
+        <div className="shrink-0" style={{ width: "calc(50% - 40px)" }} />
       </div>
 
-      {/* Type chips — one compact row */}
-      <div className="flex items-center gap-1.5 overflow-x-auto px-3 py-1.5 shrink-0 scrollbar-none border-b border-border/25">
+      {/* Type row — same swipeable carousel */}
+      <div
+        ref={typeRowRef} onScroll={onTypeScroll}
+        className="flex items-center gap-x-3.5 overflow-x-auto py-1.5 shrink-0 scrollbar-none border-b border-border/25"
+        style={{ scrollSnapType: "x mandatory", WebkitOverflowScrolling: "touch", overscrollBehaviorX: "contain" }}
+      >
+        <div className="shrink-0" style={{ width: "calc(50% - 44px)" }} />
         {CHORD_TYPE_LIST.map((t, i) => (
           <button
             key={t.id}
-            onClick={() => setTypeIdx(i)}
+            onClick={() => onTypePick(i)}
             className={cn(
-              "shrink-0 px-2.5 py-1 rounded-lg text-[12px] font-body font-semibold transition-all",
-              i === typeIdx ? "bg-primary text-primary-foreground" : "bg-muted/35 text-muted-foreground"
+              "shrink-0 font-body font-semibold transition-all",
+              i === typeIdx ? "text-foreground font-bold" : "text-muted-foreground"
             )}
+            style={{ fontSize: i === typeIdx ? "clamp(15px, 4.4vw, 19px)" : "clamp(13px, 3.7vw, 15px)", scrollSnapAlign: "center" }}
           >
             {t.label}
           </button>
         ))}
+        <div className="shrink-0" style={{ width: "calc(50% - 44px)" }} />
       </div>
 
       {/* One big diagram, centered — never scrolls */}

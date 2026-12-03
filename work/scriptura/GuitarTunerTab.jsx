@@ -14,8 +14,8 @@ export default function GuitarTunerTab({ view = "tuner", onBack, isNe, onOpenMet
   }
   if (view === "metronome") {
     return (
-      <div className="h-[calc(100dvh-121px)] overflow-hidden bg-background">
-        <MetronomeView />
+      <div className="h-[calc(100dvh-121px)] overflow-hidden" style={{ background: "var(--bg, #59699A)" }}>
+        <MetronomeView onBack={onBack} />
       </div>
     );
   }

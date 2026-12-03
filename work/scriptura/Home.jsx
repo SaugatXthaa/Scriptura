@@ -297,7 +297,7 @@ export default function Home() {
           />
         )}
 
-        <main className={cn("flex-1 flex flex-col", showHeader ? "min-h-[calc(100vh-57px)]" : "min-h-screen")}>
+        <main className={cn("flex-1 flex flex-col min-w-0", showHeader ? "min-h-[calc(100vh-57px)]" : "min-h-screen")}>
           {/* Tab bar + controls */}
           <div className={cn("sticky z-30 bg-background/90 backdrop-blur-sm border-b border-border/30", showHeader ? "top-[57px]" : "top-0")}>
             <div className="flex items-center justify-between px-4 gap-2">

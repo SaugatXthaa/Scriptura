@@ -2,26 +2,31 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { autoCorrelate } from "@/lib/pitchDetect";
 import { noteToFrequency } from "@/lib/chordData";
 import { playReferenceTone } from "@/lib/chordAudio";
-import { TUNING_FAMILIES, splitNote, prettyNote } from "./tunerData";
+import { TUNER_INSTR, TUNING_FAMILIES, splitNote, prettyNote } from "./tunerData";
 import GIBSON_IMAGES from "./gibsonTunerImages";
+import HEADSTOCK_IMAGES from "./headstockImages";
+import { headstockSVG } from "./headstockSvg";
 
 /* Gibson free online tuner — same-to-same port of gibson.app/guitar-tuner &
-   gibson.app/bass-tuner: full-screen black page, gold "Start Tuning" button,
-   ±50-cent needle gauge (left = flat → tune up, right = sharp → tune down,
-   needle centres and turns green when in tune), the Gibson headstock artwork
-   with per-string highlight overlays (the string being tuned lights up its
-   tuner and string; plain artwork when idle), round string pegs that lock the
-   target on tap (tap again to unlock) and a Guitar/Bass instrument switch.
+   gibson.app/bass-tuner with the reference round-2 tweaks:
+   full-screen black page, gold "Start Tuning" button, ±50-cent needle gauge
+   (left = flat → tune up, right = sharp → tune down, needle centres and turns
+   green when in tune), Gibson headstock artwork with per-string highlight
+   overlays for guitar/bass and photo/drawn artwork for the other instruments,
+   round string pegs placed exactly at the artwork's tuner positions (peg size
+   follows the artwork height so they never overlap), AUTO/LOCK chips at the
+   bottom (auto detects the string you play, lock shows pitch data for the
+   selected string only) and the instrument selector in the top-right corner.
    The mic/pitch engine (getUserMedia → analyser → autoCorrelate, smoothing +
    streak lock) is unchanged. Fits one screen — no scrolling. */
 
-// Only the two instruments the Gibson tuner offers
-const INSTRUMENTS = {
-  guitar6: { chip: "GUITAR", imgKey: "guitar", tuningId: "g6std",
-    cols: { left: [2, 1, 0], right: [3, 4, 5] }, tops: [17.5, 29.5, 43.5] },
-  bass4: { chip: "BASS", imgKey: "bass", tuningId: "b4std",
-    cols: { left: [1, 0], right: [2, 3] }, tops: [17.5, 41] },
+// peg columns / vertical positions per artwork (fractions of artwork height)
+const LAYOUTS = {
+  guitar6: { cols: { left: [2, 1, 0], right: [3, 4, 5] }, tops: [18, 30, 44] },
+  bass4: { cols: { left: [1, 0], right: [2, 3] }, tops: [18, 41] },
 };
+// photo artwork key per instrument head (fallback = drawn SVG)
+const ART_KEY = { acoustic: "guitar6", ukulele: "uke", jbass: "bass4", electric7: "guitar7", black12: "guitar12", modern5: "bass5" };
 
 // gauge polar helper (cx 180, cy 146, sweep ±55° = ±50 cents)
 const gPol = (a, r) => {
@@ -30,17 +35,17 @@ const gPol = (a, r) => {
 };
 
 export default function TunerView({ instrument = "guitar", compact = false }) {
-  const [instKey, setInstKey] = useState(
-    instrument === "bass" ? "bass4" : "guitar6"
-  );
+  const [instKey, setInstKey] = useState(instrument === "bass" ? "bass4" : "guitar6");
 
   const [listening, setListening] = useState(false);
   const [targetNote, setTargetNote] = useState(null); // { note, octave } of current target
   const [cents, setCents] = useState(null);           // smoothed deviation from target
   const [detectedFreq, setDetectedFreq] = useState(null);
   const [inTune, setInTune] = useState(false);
-  const [manualIdx, setManualIdx] = useState(null);   // locked string (peg tap)
+  const [manualIdx, setManualIdx] = useState(null);   // locked string (peg tap / LOCK)
   const [error, setError] = useState(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [pegSz, setPegSz] = useState(50);
 
   const audioCtxRef = useRef(null);
   const analyserRef = useRef(null);
@@ -52,14 +57,19 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
   const streakRef = useRef(0);
   const manualIdxRef = useRef(manualIdx);
   useEffect(() => { manualIdxRef.current = manualIdx; }, [manualIdx]);
+  const imgsRef = useRef(null);
 
-  const inst = INSTRUMENTS[instKey];
+  const head = useMemo(
+    () => TUNING_FAMILIES.flatMap((f) => f.heads).find((h) => h.inst === instKey),
+    [instKey]
+  );
+  const [tuningId, setTuningId] = useState(null);
+  const tuning = useMemo(() => {
+    const t = head?.tunings.find((x) => x.id === tuningId);
+    return t || head?.tunings[0];
+  }, [head, tuningId]);
 
-  const targets = useMemo(() => {
-    const head = TUNING_FAMILIES.flatMap((f) => f.heads).find((h) => h.inst === instKey);
-    const tun = head?.tunings.find((t) => t.id === inst.tuningId) || head?.tunings[0];
-    return (tun?.notes || []).map((n) => splitNote(n));
-  }, [instKey, inst]);
+  const targets = useMemo(() => (tuning?.notes || []).map((n) => splitNote(n)), [tuning]);
 
   const targetFreqs = useMemo(
     () => targets.map((n) => noteToFrequency(n.note, n.octave, 440)),
@@ -86,8 +96,8 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
     const freq = autoCorrelate(bufRef.current, audioCtxRef.current.sampleRate);
     if (freq > 0 && freq < 2000) {
       setDetectedFreq(freq);
-      // resolve target: nearest (auto) or the locked string
-      const idx = manualIdxRef.current ?? findNearestTarget(freq);
+      // resolve target: the locked string wins, else nearest (auto)
+      const idx = manualIdxRef.current != null && targets[manualIdxRef.current] ? manualIdxRef.current : findNearestTarget(freq);
       const tf = targetFreqs[idx];
       if (tf) {
         const rawCents = Math.round(1200 * Math.log2(freq / tf));
@@ -170,10 +180,11 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
     playTarget(idx);
   };
 
-  const switchInst = (key) => {
-    if (key === instKey) return;
+  const switchTuning = (hd, tn) => {
     stop();
-    setInstKey(key);
+    setSheetOpen(false);
+    setInstKey(hd.inst);
+    setTuningId(tn.id);
     setManualIdx(null);
     setTargetNote(null);
     setCents(null);
@@ -209,24 +220,64 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
   const arc0 = gPol(-55, 112);
   const arc1 = gPol(55, 112);
 
-  const imgs = GIBSON_IMAGES[inst.imgKey];
+  // peg layout for this instrument
+  const layout = LAYOUTS[instKey];
+  const cols = useMemo(() => {
+    if (layout) return layout.cols;
+    const n = targets.length, mid = Math.ceil(n / 2);
+    const left = [], right = [];
+    for (let i = mid - 1; i >= 0; i--) left.push(i);
+    for (let i = mid; i < n; i++) right.push(i);
+    return { left, right };
+  }, [layout, targets.length]);
+  const tops = layout?.tops || null;
+  const pegTop = (k, j) => (k > 1 ? 12 + (40 * j) / (k - 1) : 30);
+
+  const gi = instKey === "bass4" ? GIBSON_IMAGES.bass : instKey === "guitar6" ? GIBSON_IMAGES.guitar : null;
+  const artKey = ART_KEY[TUNER_INSTR[instKey]?.head];
+  const artSrc = !gi && artKey ? HEADSTOCK_IMAGES[artKey] : null;
+
+  // peg size follows the artwork height so pegs never overlap and stay on the tuners
+  useEffect(() => {
+    const fit = () => {
+      const h = imgsRef.current?.clientHeight || 420;
+      const perSide = Math.max(cols.left.length, cols.right.length);
+      let s = Math.min(58, Math.max(30, Math.round(h * 0.115)));
+      if (perSide > 1) s = Math.min(s, Math.max(22, Math.round((h * 0.40) / (perSide - 1) * 0.9)));
+      setPegSz(s);
+    };
+    fit();
+    const t = setTimeout(fit, 120);
+    let ro;
+    if (window.ResizeObserver && imgsRef.current) {
+      ro = new ResizeObserver(fit);
+      ro.observe(imgsRef.current);
+    }
+    return () => { clearTimeout(t); if (ro) ro.disconnect(); };
+  }, [instKey, cols.left.length, cols.right.length]);
 
   // pre-decode every frame on mount / instrument change → first live swap is instant
   useEffect(() => {
-    const imEls = document.querySelectorAll(".gt-imgs img");
+    const imEls = imgsRef.current?.querySelectorAll("img") || [];
     imEls.forEach((im) => { if (im.decode) im.decode().catch(() => {}); });
-  }, [instKey]);
+  }, [instKey, tuningId]);
 
   const pegBtn = (idx, side) => {
     const t = targets[idx];
     if (!t) return null;
     const on = showIdx === idx;
-    const col = side === "L" ? inst.cols.left : inst.cols.right;
+    const col = side === "L" ? cols.left : cols.right;
+    const j = col.indexOf(idx);
+    const sideStyle = side === "L" ? { left: -(pegSz + 9) } : { right: -(pegSz + 9) };
     return (
       <button
         key={`${side}-${idx}`} onClick={() => tapPeg(idx)}
-        className={`gt-peg ${side === "L" ? "gt-pegL" : "gt-pegR"}${on ? " gt-pegOn" : ""}`}
-        style={{ top: `${inst.tops[col.indexOf(idx)] ?? 30}%` }}
+        className={`gt-peg${on ? " gt-pegOn" : ""}`}
+        style={{
+          top: `${(tops ? tops[j] : pegTop(col.length, j)) ?? 30}%`,
+          width: pegSz, height: pegSz, fontSize: Math.round(pegSz * 0.35),
+          ...sideStyle,
+        }}
         title={`${prettyNote(t.note)}${t.octave}`}
       >
         {prettyNote(t.note)}
@@ -237,20 +288,29 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
   return (
     <div className="relative w-full h-full flex flex-col overflow-hidden select-none"
       style={{ background: "#000", color: "#E4E4E7", WebkitUserSelect: "none" }}>
+      {/* top bar — instrument selector in the top-right corner */}
+      <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "flex-end", position: "relative", minHeight: 48, padding: "10px 12px 0" }}>
+        <span style={{ position: "absolute", left: 16, top: 18, fontSize: 14, fontWeight: 600, color: "#A1A1AA", letterSpacing: 0.4 }}>Tuner</span>
+        <button onClick={() => setSheetOpen(true)} title="Select instrument"
+          style={{ width: 38, height: 38, borderRadius: "50%", border: "1.5px solid #3F3F46", background: "#18181B", color: "#E4E4E7", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </button>
+      </div>
       {/* gold Start Tuning button + message line */}
-      <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", padding: "16px 12px 0" }}>
+      <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", padding: "12px 12px 0" }}>
         <button onClick={() => (listening ? stop() : start())}
           style={{
             height: "clamp(46px,11.5vw,54px)", padding: "0 clamp(24px,7vw,36px)", border: "none",
             borderRadius: 10, background: "#ECBF61", color: "#18181B", fontSize: 16.5, fontWeight: 700,
             display: "flex", alignItems: "center", justifyContent: "center", letterSpacing: 0.2, cursor: "pointer",
+            animation: listening ? "gtpulse 1.6s ease-in-out infinite" : "none",
           }}>
           {listening ? "Stop Tuning" : "Start Tuning"}
         </button>
       </div>
       <div style={{
         flex: "0 0 auto", minHeight: 18, textAlign: "center", fontSize: 12, fontWeight: 500,
-        color: "#ECBF61", padding: "9px 18px 0", lineHeight: 1.45,
+        color: "#ECBF61", padding: "8px 18px 0", lineHeight: 1.45,
       }}>
         {error || ""}
       </div>
@@ -258,7 +318,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
       {/* needle gauge */}
       <div style={{ flex: "0 0 auto", margin: "0 10px" }}>
         <svg viewBox="0 0 360 158" preserveAspectRatio="xMidYMid meet"
-          style={{ display: "block", width: "min(96vw,420px)", height: "auto", margin: "0 auto" }}>
+          style={{ display: "block", width: "min(88vw,400px)", height: "auto", margin: "0 auto" }}>
           <path d={`M ${arc0.x.toFixed(1)} ${arc0.y.toFixed(1)} A 112 112 0 0 1 ${arc1.x.toFixed(1)} ${arc1.y.toFixed(1)}`}
             fill="none" stroke="#27272A" strokeWidth="2.5" />
           {gaugeTicks.map((tk) => (
@@ -273,7 +333,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
               )}
             </g>
           ))}
-          <g style={{ transform: `rotate(${needleDeg}deg)`, transformOrigin: "180px 146px", transition: "transform .12s cubic-bezier(.2,.7,.3,1)" }}>
+          <g style={{ transform: `rotate(${needleDeg}deg)`, transformOrigin: "180px 146px", transition: "transform .25s cubic-bezier(.3,1.25,.4,1)" }}>
             <line x1="180" y1="146" x2="180" y2="40" stroke={needleCol} strokeWidth="2.6" strokeLinecap="round" />
           </g>
           <circle cx="180" cy="146" r="4" fill="#3F3F46" />
@@ -288,47 +348,102 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
         </svg>
       </div>
 
-      {/* headstock stage: plain base + per-string overlays; swapping opacity only */}
+      {/* headstock stage: plain base + per-string overlays (guitar/bass), artwork for the rest */}
       <div style={{ flex: "1 1 auto", minHeight: 0, position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <div className="gt-imgs" style={{ position: "relative", height: "min(100%,540px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <img src={imgs.base} alt={`${inst.chip.toLowerCase()} headstock`} decoding="async"
-            style={{ height: "100%", width: "auto", display: "block", position: "relative" }} />
-          {targets.map((_, i) => imgs[String(i)] ? (
-            <img key={i} src={imgs[String(i)]} alt="" decoding="async"
-              style={{
-                position: "absolute", inset: 0, height: "100%", width: "auto",
-                opacity: showIdx === i ? 1 : 0, transition: "opacity .09s linear", willChange: "opacity",
-              }} />
-          ) : null)}
-          {inst.cols.left.map((i) => pegBtn(i, "L"))}
-          {inst.cols.right.map((i) => pegBtn(i, "R"))}
+        <div ref={imgsRef} className="gt-imgs" style={{ position: "relative", height: "min(100%,540px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          {gi ? (
+            <>
+              <img src={gi.base} alt={`${instKey === "bass4" ? "bass" : "guitar"} headstock`} decoding="async"
+                style={{ height: "100%", width: "auto", display: "block", position: "relative" }} />
+              {targets.map((_, i) => gi[String(i)] ? (
+                <img key={i} src={gi[String(i)]} alt="" decoding="async"
+                  style={{
+                    position: "absolute", inset: 0, height: "100%", width: "auto",
+                    opacity: showIdx === i ? 1 : 0, transition: "opacity .09s linear", willChange: "opacity",
+                  }} />
+              ) : null)}
+            </>
+          ) : artSrc ? (
+            <img className="gtoth" src={artSrc} alt={`${TUNER_INSTR[instKey]?.name || instKey} headstock`} decoding="async"
+              style={{ height: "100%", maxHeight: "100%", width: "auto", maxWidth: "min(56vw,340px)", objectFit: "contain", display: "block" }} />
+          ) : (
+            <div className="gtsvg" style={{ height: "96%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              {headstockSVG()}
+            </div>
+          )}
+          {cols.left.map((i) => pegBtn(i, "L"))}
+          {cols.right.map((i) => pegBtn(i, "R"))}
         </div>
       </div>
 
-      {/* instrument select: guitar / bass */}
-      <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", gap: 10, padding: "4px 0 calc(12px + env(safe-area-inset-bottom))" }}>
-        {Object.entries(INSTRUMENTS).map(([key, v]) => (
-          <button key={key} onClick={() => switchInst(key)}
-            style={{
-              padding: "9px 28px", borderRadius: 9999, border: "1px solid",
-              borderColor: key === instKey ? "#E4E4E7" : "#3F3F46",
-              background: key === instKey ? "#E4E4E7" : "#18181B",
-              color: key === instKey ? "#18181B" : "#A1A1AA",
-              fontSize: 12, fontWeight: 700, letterSpacing: 2.5, cursor: "pointer",
-            }}>
-            {v.chip}
-          </button>
-        ))}
+      {/* AUTO / LOCK — auto detects the string you play, lock pins the selected string */}
+      <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", gap: 10, padding: "2px 0 calc(12px + env(safe-area-inset-bottom))" }}>
+        <button onClick={() => setManualIdx(null)}
+          style={{
+            padding: "10px 30px", borderRadius: 9999, border: "1px solid", fontSize: 12, fontWeight: 700, letterSpacing: 2.5, cursor: "pointer",
+            borderColor: manualIdx == null ? "#22C55E" : "#3F3F46", background: manualIdx == null ? "#22C55E" : "#18181B", color: manualIdx == null ? "#052E12" : "#A1A1AA",
+          }}>
+          AUTO
+        </button>
+        <button onClick={() => {
+          if (manualIdx == null) {
+            const idx = Math.max(0, Math.ceil(targets.length / 2) - 1);
+            setManualIdx(idx);
+            playTarget(idx);
+          } else setManualIdx(null);
+        }}
+          style={{
+            padding: "10px 30px", borderRadius: 9999, border: "1px solid", fontSize: 12, fontWeight: 700, letterSpacing: 2.5, cursor: "pointer",
+            borderColor: manualIdx != null ? "#E4E4E7" : "#3F3F46", background: manualIdx != null ? "#E4E4E7" : "#18181B", color: manualIdx != null ? "#18181B" : "#A1A1AA",
+          }}>
+          LOCK
+        </button>
       </div>
 
+      {/* instrument sheet (dark) — same UX as the earlier tuning picker */}
+      {sheetOpen && (
+        <div style={{ position: "absolute", inset: 0, zIndex: 20, background: "rgba(0,0,0,.45)" }} onClick={() => setSheetOpen(false)}>
+          <div onClick={(e) => e.stopPropagation()}
+            style={{
+              position: "absolute", left: 0, right: 0, bottom: 0, background: "#18181B", color: "#E4E4E7",
+              borderRadius: "22px 22px 0 0", boxShadow: "0 -14px 44px rgba(0,0,0,.5)", maxHeight: "74%",
+              display: "flex", flexDirection: "column",
+            }}>
+            <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 18px 8px" }}>
+              <b style={{ fontSize: 15, fontWeight: 700 }}>Select instrument</b>
+              <button onClick={() => setSheetOpen(false)} style={{ border: "none", background: "none", fontSize: 17, color: "#A1A1AA", cursor: "pointer" }}>✕</button>
+            </div>
+            <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: "0 10px 18px", scrollbarWidth: "thin" }}>
+              {TUNING_FAMILIES.filter((f) => f.key !== "chromatic").map((f) => (
+                <div key={f.key}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 8px", fontSize: 14, fontWeight: 600, color: "#E4E4E7" }}>
+                    {f.label}
+                  </div>
+                  {f.heads.map((hd) => hd.tunings.map((tn) => {
+                    const cur = hd.inst === instKey && tn.id === (tuning?.id);
+                    return (
+                      <button key={hd.inst + tn.id} onClick={() => switchTuning(hd, tn)}
+                        style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 8px 10px 30px", border: "none", background: "none", textAlign: "left", cursor: "pointer" }}>
+                        <b style={{ fontSize: 13.5, fontWeight: 600, color: cur ? "#ECBF61" : "#E4E4E7", flex: "0 0 auto" }}>{hd.fam}</b>
+                        <i style={{ fontSize: 11.5, fontStyle: "normal", color: "#A1A1AA", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {tn.name} · {tn.notes.map(prettyNote).join(" ")}
+                        </i>
+                      </button>
+                    );
+                  }))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       <style>{`
-        .gt-peg{position:absolute;transform:translateY(-50%);width:clamp(44px,12.6vw,58px);height:clamp(44px,12.6vw,58px);
-          border-radius:50%;background:#18181B;border:1.5px solid #52525B;color:#E4E4E7;
-          font-size:clamp(15px,4.2vw,19px);font-weight:700;display:flex;align-items:center;justify-content:center;
+        .gt-peg{position:absolute;transform:translateY(-50%);border-radius:50%;background:rgba(24,24,27,.92);
+          border:1.5px solid #52525B;color:#E4E4E7;font-weight:700;display:flex;align-items:center;justify-content:center;
           padding:0;cursor:pointer;transition:background .12s,color .12s,border-color .12s}
         .gt-pegOn{background:#E4E4E7;border-color:#E4E4E7;color:#18181B}
-        .gt-pegL{left:calc(-1 * clamp(54px,15vw,72px))}
-        .gt-pegR{right:calc(-1 * clamp(54px,15vw,72px))}
+        @keyframes gtpulse{0%,100%{box-shadow:0 0 0 0 rgba(236,191,97,.42)}50%{box-shadow:0 0 0 10px rgba(236,191,97,0)}}
       `}</style>
     </div>
   );
