@@ -19,6 +19,7 @@ import FriendsTab from "@/components/bible/FriendsTab";
 import StudyDashboard from "@/components/bible/StudyDashboard";
 import PrayerListTab from "@/components/bible/PrayerListTab";
 import SongsTab from "@/components/bible/SongsTab";
+import NotesPage from "@/components/bible/NotesPage";
 import GuitarTunerTab from "@/components/guitar/GuitarTunerTab";
 import SuperbookTab from "@/components/bible/SuperbookTab";
 import ChildrensBibleTab from "@/components/bible/ChildrensBibleTab";
@@ -437,6 +438,8 @@ export default function Home() {
               <PrayerListTab language={language} onNavigateTo={handleNavigateTo} />
             ) : activeTab === "songs" ? (
               <SongsTab language={language} />
+            ) : activeTab === "notes" ? (
+              <NotesPage onBack={() => setActiveTab("daily")} language={language} />
             ) : activeTab === "daily" ? (
               <DailyVerseTab
                 language={language}

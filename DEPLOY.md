@@ -14,7 +14,7 @@ has no `package.json`, which is what caused the
    `scriptura` with the right root directory, build command, publish
    directory, SPA rewrite and caching. Click **Apply**.
 4. First build runs `npm ci && npm run build` (~2–3 min) and publishes
-   `work/scriptura/dist` on `https://scriptura-<hash>.onrender.com`.
+   `work/scriptura/dist` on **https://scriptura-app-d6dd.onrender.com**.
 
 ## Option B — Manual (same settings)
 

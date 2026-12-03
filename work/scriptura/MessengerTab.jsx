@@ -28,7 +28,7 @@ export default function MessengerTab({ currentUser, language, initialChat, onGoT
   const [prog, setProg] = useState({});           // mid -> {got, size, outgoing}
   const [editProfile, setEditProfile] = useState(false);
   const fitRef = useRef(null);
-  const fitH = useFitHeight(fitRef, active || "list");
+  useFitHeight(fitRef, active || "list");
   const profile = getProfile();
   const friends = getFriends();
   const reqCount = getRequests().length;
@@ -130,8 +130,7 @@ export default function MessengerTab({ currentUser, language, initialChat, onGoT
     return (
       <div
         ref={fitRef}
-        className="max-w-2xl mx-auto flex flex-col min-h-0"
-        style={fitH ? { height: `${fitH}px` } : { height: "calc(100dvh - 105px)" }}
+        className="fit-h max-w-2xl mx-auto flex flex-col min-h-0"
       >
         {/* Header — avatar, name, presence, call buttons (mockup style) */}
         <div className="flex items-center gap-2 px-2 py-2.5 border-b border-border/50 bg-background/95">

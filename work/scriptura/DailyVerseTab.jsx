@@ -12,7 +12,6 @@ const PRAYER_TIMES = ["06:00", "09:00", "12:00", "15:00", "18:00", "21:00"];
 
 export default function DailyVerseTab({ language, onNavigateTo, onNavigateTab, onGuitarTool, bookmarksCount = 0 }) {
   const { getAllNotes, setVerseNote } = useAppContext();
-  const [showNotes, setShowNotes] = useState(false);
 
   const [reminders, setReminders] = useState(() => {
     try { return JSON.parse(localStorage.getItem("prayer_reminders") || "[]"); } catch { return []; }
@@ -135,7 +134,7 @@ export default function DailyVerseTab({ language, onNavigateTo, onNavigateTab, o
   const QUICK_ACCESS = [
     { id: "prayer", icon: Hand, label: isNe ? "प्रार्थना" : "Prayer", color: "text-blue-500", bg: "bg-blue-500/10", onClick: () => onNavigateTab?.("prayer") },
     { id: "bookmarks", icon: Bookmark, label: isNe ? "बुकमार्क" : "Bookmarks", color: "text-red-500", bg: "bg-red-500/10", badge: bookmarksCount, onClick: () => onNavigateTab?.("favorites") },
-    { id: "notes", icon: StickyNote, label: isNe ? "नोटहरू" : "Notes", color: "text-amber-500", bg: "bg-amber-500/10", badge: notes.length, onClick: () => setShowNotes(!showNotes) },
+    { id: "notes", icon: StickyNote, label: isNe ? "नोटहरू" : "Notes", color: "text-amber-500", bg: "bg-amber-500/10", badge: notes.length, onClick: () => onNavigateTab?.("notes") },
     { id: "chords", icon: Guitar, label: isNe ? "कॉर्ड लाइब्रेरी" : "Chords Library", color: "text-purple-500", bg: "bg-purple-500/10", onClick: () => onGuitarTool?.("chords") },
     { id: "metronome", icon: Timer, label: isNe ? "मेट्रोनोम" : "Metronome", color: "text-indigo-500", bg: "bg-indigo-500/10", onClick: () => onGuitarTool?.("metronome") },
   ];
@@ -196,34 +195,6 @@ export default function DailyVerseTab({ language, onNavigateTo, onNavigateTab, o
           ))}
         </div>
 
-        {/* Inline notes list */}
-        {showNotes && (
-          <div className="mt-3 space-y-2">
-            {notes.length === 0 ? (
-              <p className="text-xs text-muted-foreground font-body py-2 text-center">
-                {isNe ? "कुनै नोट छैन। वचन थिचेर नोट थप्नुहोस्।" : "No notes yet. Tap a verse to add notes."}
-              </p>
-            ) : (
-              notes.sort((a, b) => b.updatedAt - a.updatedAt).map((note) => (
-                <div key={`${note.bookId}_${note.chapter}_${note.verse}`} className="rounded-lg bg-muted/30 p-3 border border-border/30">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] font-body font-semibold text-accent uppercase tracking-wide">
-                      {note.bookId?.toUpperCase()} {note.chapter}:{note.verse}
-                    </span>
-                    <button
-                      onClick={() => setVerseNote(note.bookId, note.chapter, note.verse, "")}
-                      className="p-0.5 text-muted-foreground hover:text-destructive transition-colors"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                  <p className="text-xs font-body text-foreground/80 leading-relaxed line-clamp-3">{note.text}</p>
-                  <p className="text-[10px] text-muted-foreground mt-1">{new Date(note.updatedAt).toLocaleDateString()}</p>
-                </div>
-              ))
-            )}
-          </div>
-        )}
       </section>
 
       {/* Prayer Reminders */}

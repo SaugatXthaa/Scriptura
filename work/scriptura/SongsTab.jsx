@@ -71,7 +71,7 @@ export default function SongsTab({ language }) {
   const fitRef = useRef(null);
   // fixed-fit: measured viewport minus top bar / bottom nav (the old
   // calc(100dvh-64px) let the list run ~41px behind the bottom nav on phones)
-  const fitH = useFitHeight(fitRef, "songs");
+  useFitHeight(fitRef, "songs");
   const [view, setView] = useState("category");
   const [activeCategory, setActiveCategory] = useState("bhajan");
   const [allSongs, setAllSongs] = useState([]);
@@ -215,8 +215,7 @@ export default function SongsTab({ language }) {
     <div className="bg-background">
       <div
         ref={fitRef}
-        className="max-w-2xl mx-auto px-3 sm:px-4 pt-3 flex flex-col"
-        style={fitH ? { height: `${fitH}px` } : { height: "calc(100dvh - 105px)" }}
+        className="fit-h max-w-2xl mx-auto px-3 sm:px-4 pt-3 flex flex-col"
       >
         {/* Header row */}
         <div className="flex items-center justify-between mb-3 shrink-0">

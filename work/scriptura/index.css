@@ -135,3 +135,16 @@
 @keyframes chInR{from{opacity:.2;transform:translateX(-30px)}to{opacity:1;transform:none}}
 .cl-slide-l{animation:chInL .22s cubic-bezier(.2,.7,.3,1)}
 .cl-slide-r{animation:chInR .22s cubic-bezier(.2,.7,.3,1)}
+
+/* Fixed-fit views: viewport minus measured chrome (see use-fit-height.js).
+ * Two declarations — browsers without dvh keep the 100vh one, modern ones
+ * (iOS ≥15.4, Chrome ≥108) use the dynamic unit so Safari's collapsing URL
+ * bar never leaves a dead band above the bottom nav. */
+.fit-h {
+  height: calc(100vh - var(--fit-top, 45px) - var(--fit-bottom, 60px));
+}
+@supports (height: 1dvh) {
+  .fit-h {
+    height: calc(100dvh - var(--fit-top, 45px) - var(--fit-bottom, 60px));
+  }
+}

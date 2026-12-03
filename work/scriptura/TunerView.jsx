@@ -270,18 +270,30 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
   const artKey = ART_KEY[TUNER_INSTR[instKey]?.head];
   const artSrc = !gi && artKey ? HEADSTOCK_IMAGES[artKey] : null;
 
-  // peg size + artwork height follow the stage so pegs never overlap, stay on
+  // peg size + artwork height follow the STAGE so pegs never overlap, stay on
   // the tuners AND never leave the panel: the wide bass/12-string artwork is
   // capped by the stage WIDTH (artwork + both peg columns must fit), the tall
-  // guitar one by the stage height
+  // guitar one by the stage height.
+  // The height is read from the stage element (the flex-1 box), never from
+  // .gt-imgs itself — .gt-imgs' height IS the previous artH, so measuring it
+  // self-referentially locked in a stale size when iOS collapsed/expanded the
+  // URL bar (artwork then spilled over the gauge and the MANUAL/AUTO pill).
+  // ResizeObserver ticks are debounced and gated: nothing re-fits while the
+  // stage only wobbles by a few pixels (anti-glitch).
   useEffect(() => {
+    let raf = 0;
+    let ro = null;
+    let lastH = 0;
+    let lastS = 0;
+
     const fit = () => {
+      raf = 0;
       const stage = imgsRef.current?.parentElement;
       const sw = stage?.clientWidth || 360;
-      const sh = imgsRef.current?.clientHeight || stage?.clientHeight || 420;
+      const sh = stage?.clientHeight || 420;
+      if (!stage || sh < 80) return;
       const img = imgsRef.current?.querySelector("img");
       const aspect = img && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 0.55;
-      let s = Math.min(58, Math.max(30, Math.round(sh * 0.115)));
       const pegSzFor = (hh) => {
         let ss = Math.min(58, Math.max(30, Math.round(hh * 0.115)));
         ["left", "right"].forEach((side) => {
@@ -295,26 +307,30 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
         });
         return ss;
       };
-      s = pegSzFor(sh);
       // two passes: artwork height depends on peg width, peg width on artwork height
+      let s = pegSzFor(sh);
       let h = sh;
       for (let pass = 0; pass < 2; pass++) {
         const maxH = Math.max(120, Math.round((sw - 2 * (s + 9) - 8) / aspect));
         h = Math.min(sh, 540, maxH);
         s = pegSzFor(h);
       }
-      setArtH(h);
-      setPegSz(s);
+      // hysteresis: only apply real changes — kills resize jitter on iOS
+      if (Math.abs(h - lastH) > 6 || lastH === 0) setArtH(h);
+      if (Math.abs(s - lastS) > 3 || lastS === 0) setPegSz(s);
+      lastH = h;
+      lastS = s;
+    };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(() => setTimeout(fit, 90));
     };
     fit();
-    const t = setTimeout(fit, 120);
-    let ro;
-    if (window.ResizeObserver && imgsRef.current) {
-      ro = new ResizeObserver(fit);
-      ro.observe(imgsRef.current);
-      if (imgsRef.current.parentElement) ro.observe(imgsRef.current.parentElement);
+    const t = setTimeout(fit, 160);
+    if (window.ResizeObserver && imgsRef.current?.parentElement) {
+      ro = new ResizeObserver(schedule);
+      ro.observe(imgsRef.current.parentElement); // the stage — never .gt-imgs itself
     }
-    return () => { clearTimeout(t); if (ro) ro.disconnect(); };
+    return () => { clearTimeout(t); cancelAnimationFrame(raf); if (ro) ro.disconnect(); };
   }, [instKey, layout, cols.left.length, cols.right.length]);
 
   // pre-decode every frame on mount / instrument change → first live swap is instant
@@ -348,7 +364,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
 
   return (
     <div className="relative w-full h-full flex flex-col overflow-hidden select-none"
-      style={{ background: "#ECEDEF", color: "#1B1F24", WebkitUserSelect: "none", minHeight: 540 }}>
+      style={{ background: "#ECEDEF", color: "#1B1F24", WebkitUserSelect: "none", minHeight: 420 }}>
       {/* top bar — Tuner title + instrument pill (reference) + top-right menu */}
       <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "flex-end", position: "relative", minHeight: 48, padding: "10px 12px 0" }}>
         <span style={{ position: "absolute", left: 18, top: 13, fontSize: 20, fontWeight: 800, color: "#111827", letterSpacing: 0.2 }}>Tuner</span>
@@ -384,7 +400,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
           off-target and green on PERFECT, with a black rim on the light page */}
       <div style={{ flex: "0 0 auto", margin: "0 10px" }}>
         <svg viewBox="0 0 360 174" preserveAspectRatio="xMidYMid meet"
-          style={{ display: "block", width: "min(94vw,406px)", height: "auto", margin: "0 auto" }}>
+          style={{ display: "block", width: "min(100%, 406px)", height: "auto", margin: "0 auto" }}>
           <defs>
             <radialGradient id="gpgBase" cx="50%" cy="18%" r="95%"><stop offset="0" stopColor="#2A2E2C" /><stop offset=".45" stopColor="#171A18" /><stop offset="1" stopColor="#0B0D0C" /></radialGradient>
             <radialGradient id="gpgRed" cx="50%" cy="18%" r="95%"><stop offset="0" stopColor="#5C2A1C" /><stop offset=".45" stopColor="#34190F" /><stop offset="1" stopColor="#120806" /></radialGradient>
@@ -427,7 +443,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
       </div>
 
       {/* headstock stage: plain base + per-string overlays (guitar/bass), artwork for the rest */}
-      <div style={{ flex: "1 1 auto", minHeight: 0, position: "relative", display: "flex", alignItems: "center", justifyContent: "center", background: "#101013", borderRadius: 26, margin: "6px 12px 0" }}>
+      <div style={{ flex: "1 1 auto", minHeight: 0, position: "relative", display: "flex", alignItems: "center", justifyContent: "center", background: "#101013", borderRadius: 26, margin: "6px 12px 0", overflow: "hidden" }}>
         <div ref={imgsRef} className="gt-imgs" style={{ position: "relative", height: artH ? `${artH}px` : "min(100%,540px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
           {gi ? (
             <>

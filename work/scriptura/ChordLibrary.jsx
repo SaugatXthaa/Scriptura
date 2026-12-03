@@ -21,7 +21,7 @@ export default function ChordLibrary({ instrument = "guitar", onBack, isNe }) {
   const [pos, setPos] = useState(0);
   const [showFingers, setShowFingers] = useState(true);
   const fitRef = useRef(null);
-  const fitH = useFitHeight(fitRef, "chords");
+  useFitHeight(fitRef, "chords");
 
   // swipeable carousels: selected chip centres itself, swiping picks the nearest centre
   const rootRowRef = useRef(null);
@@ -103,8 +103,7 @@ export default function ChordLibrary({ instrument = "guitar", onBack, isNe }) {
   return (
     <div
       ref={fitRef}
-      className="flex flex-col overflow-hidden bg-background"
-      style={fitH ? { height: `${fitH}px` } : { height: "calc(100dvh - 105px)" }}
+      className="fit-h flex flex-col overflow-hidden bg-background"
     >
       {/* Header — back · title · ♭/♯ */}
       <div className="flex items-center gap-2 px-3 py-2 border-b border-border/40 shrink-0">
