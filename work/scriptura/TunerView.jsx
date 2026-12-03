@@ -61,6 +61,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
   const [error, setError] = useState(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [pegSz, setPegSz] = useState(50);
+  const [artH, setArtH] = useState(null); // measured artwork height (width-capped)
 
   const audioCtxRef = useRef(null);
   const analyserRef = useRef(null);
@@ -269,20 +270,40 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
   const artKey = ART_KEY[TUNER_INSTR[instKey]?.head];
   const artSrc = !gi && artKey ? HEADSTOCK_IMAGES[artKey] : null;
 
-  // peg size follows the artwork height so pegs never overlap and stay on the tuners
+  // peg size + artwork height follow the stage so pegs never overlap, stay on
+  // the tuners AND never leave the panel: the wide bass/12-string artwork is
+  // capped by the stage WIDTH (artwork + both peg columns must fit), the tall
+  // guitar one by the stage height
   useEffect(() => {
     const fit = () => {
-      const h = imgsRef.current?.clientHeight || 420;
-      let s = Math.min(58, Math.max(30, Math.round(h * 0.115)));
-      ["left", "right"].forEach((side) => {
-        const t = layout?.tops
-          ? (Array.isArray(layout.tops) ? layout.tops : layout.tops[side])
-          : cols[side].map((_, j) => pegTop(cols[side].length, j));
-        for (let j = 1; j < t.length; j++) {
-          const gap = Math.abs(t[j] - t[j - 1]) / 100 * h;
-          if (gap > 10) s = Math.min(s, Math.max(22, Math.round(gap * 0.9)));
-        }
-      });
+      const stage = imgsRef.current?.parentElement;
+      const sw = stage?.clientWidth || 360;
+      const sh = imgsRef.current?.clientHeight || stage?.clientHeight || 420;
+      const img = imgsRef.current?.querySelector("img");
+      const aspect = img && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 0.55;
+      let s = Math.min(58, Math.max(30, Math.round(sh * 0.115)));
+      const pegSzFor = (hh) => {
+        let ss = Math.min(58, Math.max(30, Math.round(hh * 0.115)));
+        ["left", "right"].forEach((side) => {
+          const t = layout?.tops
+            ? (Array.isArray(layout.tops) ? layout.tops : layout.tops[side])
+            : cols[side].map((_, j) => pegTop(cols[side].length, j));
+          for (let j = 1; j < t.length; j++) {
+            const gap = Math.abs(t[j] - t[j - 1]) / 100 * hh;
+            if (gap > 10) ss = Math.min(ss, Math.max(22, Math.round(gap * 0.9)));
+          }
+        });
+        return ss;
+      };
+      s = pegSzFor(sh);
+      // two passes: artwork height depends on peg width, peg width on artwork height
+      let h = sh;
+      for (let pass = 0; pass < 2; pass++) {
+        const maxH = Math.max(120, Math.round((sw - 2 * (s + 9) - 8) / aspect));
+        h = Math.min(sh, 540, maxH);
+        s = pegSzFor(h);
+      }
+      setArtH(h);
       setPegSz(s);
     };
     fit();
@@ -291,6 +312,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
     if (window.ResizeObserver && imgsRef.current) {
       ro = new ResizeObserver(fit);
       ro.observe(imgsRef.current);
+      if (imgsRef.current.parentElement) ro.observe(imgsRef.current.parentElement);
     }
     return () => { clearTimeout(t); if (ro) ro.disconnect(); };
   }, [instKey, layout, cols.left.length, cols.right.length]);
@@ -406,7 +428,7 @@ export default function TunerView({ instrument = "guitar", compact = false }) {
 
       {/* headstock stage: plain base + per-string overlays (guitar/bass), artwork for the rest */}
       <div style={{ flex: "1 1 auto", minHeight: 0, position: "relative", display: "flex", alignItems: "center", justifyContent: "center", background: "#101013", borderRadius: 26, margin: "6px 12px 0" }}>
-        <div ref={imgsRef} className="gt-imgs" style={{ position: "relative", height: "min(100%,540px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div ref={imgsRef} className="gt-imgs" style={{ position: "relative", height: artH ? `${artH}px` : "min(100%,540px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
           {gi ? (
             <>
               <img src={gi.base} alt={`${instKey === "bass4" ? "bass" : "guitar"} headstock`} decoding="async"
