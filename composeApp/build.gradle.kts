@@ -1,5 +1,4 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import java.util.concurrent.TimeUnit
 
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
@@ -8,27 +7,8 @@ plugins {
     id("com.android.application")
 }
 
-/* Regenerate HeadData.kt (guitar-heads artwork, exact web app image data)
- * before compiling. Node.js is available on CI runners and most dev boxes;
- * without it the committed placeholder compiles and the heads fall back to
- * the drawn headstock. */
-val hasNode = try {
-    val p = ProcessBuilder("node", "--version").start()
-    p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0
-} catch (_: Exception) {
-    false
-}
-if (hasNode) {
-    val generateHeadAssets = tasks.register<Exec>("generateHeadAssets") {
-        workingDir(rootDir)
-        commandLine("node", "tools/generate-head-assets.mjs")
-    }
-    tasks.configureEach {
-        if (name == "preBuild" || name.startsWith("compileKotlin") || name.startsWith("link")) {
-            dependsOn(generateHeadAssets)
-        }
-    }
-}
+/* Guitar-heads artwork (HeadData.kt) is committed with the exact same base64
+ * image data the web app used, so no code generation is needed at build time. */
 
 
 kotlin {

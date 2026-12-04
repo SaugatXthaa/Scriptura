@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -22,8 +23,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -40,6 +43,16 @@ import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.core.MetroPalette
 
 val SheetEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
+
+/* clickable without the Material ripple — the web app has no press bounce,
+ * so taps select instantly with no visual pumping */
+fun Modifier.noRippleClickable(onClick: () -> Unit): Modifier = composed {
+    clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = null,
+        onClick = onClick,
+    )
+}
 
 /* ── bottom sheet host (CLICK SOUND / TIME SIGNATURE / VOLUME) ────────────── */
 
@@ -198,7 +211,7 @@ fun MPPillChip(
     }
 }
 
-/* ── simple numeric stepper used by BPM +/- ───────────────── */
+/* ── simple numeric stepper used by BPM +/- ───────── */
 
 @Composable
 fun StepButton(symbol: String, palette: MetroPalette, onClick: () -> Unit) {

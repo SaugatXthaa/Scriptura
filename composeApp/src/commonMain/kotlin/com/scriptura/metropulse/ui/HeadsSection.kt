@@ -3,7 +3,6 @@ package com.scriptura.metropulse.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -228,7 +227,7 @@ fun HeadsSection(
                     .size(34.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color.White.copy(alpha = 0.78f))
-                    .clickable { onOpenFull() },
+                    .noRippleClickable { onOpenFull() },
                 contentAlignment = Alignment.Center,
             ) { ExpandIcon(Modifier.size(17.dp), Color(0xFF4B5563)) }
         } else {
@@ -239,7 +238,7 @@ fun HeadsSection(
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.White.copy(alpha = 0.92f))
-                    .clickable { onBackFromFull() },
+                    .noRippleClickable { onBackFromFull() },
                 contentAlignment = Alignment.Center,
             ) { BackArrowIcon(Modifier.size(20.dp), TunerColors.titleInk) }
         }
@@ -309,7 +308,7 @@ fun HeadsSection(
                         .size(effPeg.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (on) TunerColors.pegOn else TunerColors.pegBg)
-                        .clickable { onPegTap(idx) },
+                        .noRippleClickable { onPegTap(idx) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
