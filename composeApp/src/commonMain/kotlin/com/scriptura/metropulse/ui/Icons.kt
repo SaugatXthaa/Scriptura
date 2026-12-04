@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import kotlin.math.PI
 
 /* Hand-drawn vector icons matching the METROPULSE reference artwork
  * (the web app's inline SVGs, ported to Canvas paths). Every icon is drawn
@@ -62,7 +63,7 @@ fun GearIcon(modifier: Modifier, tint: Color) {
         scale(size.width / 24f, size.height / 24f, Offset.Zero) {
             drawCircle(tint, 6.6f, Offset(12f, 12f), style = stroke(1.5f))
             for (i in 0 until 8) {
-                val a = Math.toRadians((i * 45).toDouble()).toFloat()
+                val a = ((i * 45) * PI / 180.0).toFloat()
                 drawLine(tint,
                     Offset(12f + 6.6f * cos(a), 12f + 6.6f * sin(a)),
                     Offset(12f + 9.4f * cos(a), 12f + 9.4f * sin(a)),

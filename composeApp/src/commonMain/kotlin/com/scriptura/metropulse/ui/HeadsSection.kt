@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -244,8 +245,8 @@ fun HeadsSection(
         }
 
         // fit artwork + pegs into the stage (same two-pass fitting as the web)
-        val stageH = maxHeight.value
-        val stageW = maxWidth.value
+        val stageH = maxHeight.value.toDouble()
+        val stageW = maxWidth.value.toDouble()
         val layout = pegLayout(instKey, targets.size)
         fun pegSzFor(hh: Double): Double {
             var ss = (hh * 0.115).coerceIn(30.0, 58.0)
@@ -291,7 +292,7 @@ fun HeadsSection(
             }
 
             // side string pegs — white rounded squares, orange when active
-            fun pegButton(idx: Int, isLeft: Boolean) {
+            @Composable fun pegButton(idx: Int, isLeft: Boolean) {
                 val note = targets.getOrNull(idx) ?: return
                 val col = if (isLeft) layout.left else layout.right
                 val j = col.indexOf(idx)

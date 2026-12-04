@@ -86,8 +86,8 @@ fun VerticalEqSlider(
     min: Double,
     max: Double,
     palette: MetroPalette,
-    onChange: (Double) -> Unit,
     modifier: Modifier = Modifier,
+    onChange: (Double) -> Unit,
 ) {
     val p = ((value - min) / (max - min)).toFloat().coerceIn(0f, 1f)
     val c = ((0.0 - min) / (max - min)).toFloat().coerceIn(0f, 1f)
@@ -139,10 +139,10 @@ fun VerticalEqSlider(
     }
 }
 
-/* ── toggle switch (OFF/ON, ACCENT FIRST BEAT) ─────────────────────────── */
+/* ── toggle switch (OFF/ON, ACCENT FIRST BEAT) ─────────────────────── */
 
 @Composable
-fun ToggleSwitch(on: Boolean, accent: Color, faint: Color, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+fun ToggleSwitch(on: Boolean, accent: Color, faint: Color, modifier: Modifier = Modifier, onToggle: () -> Unit) {
     Box(
         modifier
             .width(52.dp)
@@ -170,8 +170,8 @@ fun MPPillChip(
     selected: Boolean,
     palette: MetroPalette,
     dot: Color? = null,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
     Row(
         modifier
@@ -198,7 +198,7 @@ fun MPPillChip(
     }
 }
 
-/* ── simple numeric stepper used by BPM +/- ───────────────────────────── */
+/* ── simple numeric stepper used by BPM +/- ───────────────── */
 
 @Composable
 fun StepButton(symbol: String, palette: MetroPalette, onClick: () -> Unit) {
