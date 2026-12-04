@@ -77,6 +77,8 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.pow
+import kotlin.time.TimeSource
 
 /* MetroPulse — the metronome home screen + its sheets, ported from the
  * reference design (MetronomeView.jsx). Same layout, same palette, same
@@ -96,10 +98,10 @@ private fun bpmFromAngle(a: Double): Int =
 /* formats an EQ value like the web app: 0.3 → "+0.3", -20 → "-20" */
 private fun fmtEq(x: Double, dec: Int): String {
     val sign = if (x > 0) "+" else ""
-    val scaled = (x * Math.pow(10.0, dec.toDouble())).roundToInt()
+    val scaled = (x * 10.0.pow(dec.toDouble())).roundToInt()
     val absScaled = kotlin.math.abs(scaled)
-    val whole = absScaled / Math.pow(10.0, dec.toDouble()).toInt()
-    val frac = absScaled % Math.pow(10.0, dec.toDouble()).toInt()
+    val whole = absScaled / 10.0.pow(dec.toDouble()).toInt()
+    val frac = absScaled % 10.0.pow(dec.toDouble()).toInt()
     return if (dec == 0) "$sign$whole" else "$sign$whole.$frac"
 }
 
@@ -116,7 +118,7 @@ data class MetroState(
     val accent: Boolean = true,
 )
 
-private val tapTimes = mutableListOf<Long>()
+private val tapTimes = mutableListOf<kotlin.time.TimeMark>()
 
 @Composable
 fun MetronomeScreen(engine: MetronomeEngine, settings: SettingsStore) {
@@ -193,12 +195,12 @@ fun MetronomeScreen(engine: MetronomeEngine, settings: SettingsStore) {
                     onBpm = { nb -> st = st.copy(bpm = nb); persist() },
                     onTap = {
                         // tap tempo
-                        val now = System.nanoTime() / 1_000_000
-                        val taps = tapTimes.filter { now - it < 2000 }.toMutableList()
+                        val now = TimeSource.Monotonic.markNow()
+                        val taps = tapTimes.filter { it.elapsedNow().inWholeMilliseconds < 2000 }.toMutableList()
                         taps.add(now)
                         tapTimes.clear(); tapTimes.addAll(taps)
                         if (taps.size >= 2) {
-                            val gaps = taps.zipWithNext { a, b -> b - a }
+                            val gaps = taps.zipWithNext { a, b -> a.elapsedNow().inWholeMilliseconds - b.elapsedNow().inWholeMilliseconds }
                             val avg = gaps.average()
                             st = st.copy(bpm = (60000.0 / avg).roundToInt().coerceIn(30, 240)); persist()
                         }
@@ -284,7 +286,7 @@ private fun saveMetroState(settings: SettingsStore, st: MetroState) {
     settings.putString("accent", st.accent.toString())
 }
 
-/* ── top bar ─────────────────────────────────────────────────────────────── */
+/* ── top bar ─────────────────────────────────────────────────────── */
 
 @Composable
 private fun MetroTopBar(palette: MetroPalette, onOptions: () -> Unit) {
@@ -308,7 +310,7 @@ private fun MetroTopBar(palette: MetroPalette, onOptions: () -> Unit) {
     }
 }
 
-/* ── notch divider with the gear in its dip ──────────────────────────── */
+/* ── notch divider with the gear in its dip ──────────────────────── */
 
 @Composable
 private fun NotchDivider(palette: MetroPalette, onGear: () -> Unit) {
@@ -338,7 +340,7 @@ private fun NotchDivider(palette: MetroPalette, onGear: () -> Unit) {
     }
 }
 
-/* ── the TAP dial ────────────────────────────────────────────────────── */
+/* ── the TAP dial ────────────────────────────────────────────── */
 
 @Composable
 private fun TapDial(
@@ -350,7 +352,7 @@ private fun TapDial(
     onTap: () -> Unit,
 ) {
     val textMeasurer = rememberTextMeasurer()
-    var downAt by remember { mutableStateOf(0L) }
+    var downAt by remember { mutableStateOf<TimeSource.Monotonic.ValueTimeMark?>(null) }
     var moved by remember { mutableStateOf(false) }
     val knobAngle = angleOf(bpm)
 
@@ -359,9 +361,11 @@ private fun TapDial(
             .size(diameterDp)
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragStart = { moved = false; downAt = System.nanoTime() },
+                    onDragStart = { moved = false; downAt = TimeSource.Monotonic.markNow() },
                     onDragEnd = {
-                        if (!moved && (System.nanoTime() - downAt) / 1_000_000 < 300) onTap()
+                        downAt?.let { t0 ->
+                            if (!moved && t0.elapsedNow().inWholeMilliseconds < 300) onTap()
+                        }
                     },
                 ) { change, _ ->
                     change.consume()
@@ -370,7 +374,7 @@ private fun TapDial(
                     val dy = change.position.y - c.y
                     if (hypot(dx, dy) > 7.dp.toPx()) moved = true
                     if (moved) {
-                        val a = Math.toDegrees(atan2(dx.toDouble(), -dy.toDouble())).coerceIn(-125.0, 125.0)
+                        val a = (atan2(dx.toDouble(), -dy.toDouble()) * 180.0 / PI).coerceIn(-125.0, 125.0)
                         onBpm(bpmFromAngle(a))
                     }
                 }
@@ -491,13 +495,13 @@ private fun ClickSoundSheet(
                                     detectDragGestures { change, _ ->
                                         change.consume()
                                         val t = (change.position.x / size.width).coerceIn(0f, 1f)
-                                        onUpdate(st.copy(stickF = 1200 + t * 2400))
+                                        onUpdate(st.copy(stickF = 1200.0 + t.toDouble() * 2400.0))
                                     }
                                 }
                                 .pointerInput(Unit) {
                                     detectTapGestures { pos ->
                                         val t = (pos.x / size.width).coerceIn(0f, 1f)
-                                        onUpdate(st.copy(stickF = 1200 + t * 2400))
+                                        onUpdate(st.copy(stickF = 1200.0 + t.toDouble() * 2400.0))
                                     }
                                 },
                             contentAlignment = Alignment.CenterStart,
@@ -534,7 +538,7 @@ private fun ClickSoundSheet(
     }
 }
 
-/* ── TIME SIGNATURE + THEME sheet ────────────────────────────────────────── */
+/* ── TIME SIGNATURE + THEME sheet ────────────────────────────────────── */
 
 @Composable
 private fun SigSheet(palette: MetroPalette, st: MetroState, onUpdate: (MetroState) -> Unit, onClose: () -> Unit) {
