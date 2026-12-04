@@ -1,6 +1,5 @@
-package com.scriptura.metropulse
+package com.scriptura.metropulse.core
 
-import com.scriptura.metropulse.core.SettingsStore
 import platform.Foundation.NSUserDefaults
 
 /* NSUserDefaults-backed settings (same keys as the web "sc_mp1"). */

@@ -1,5 +1,7 @@
 package com.scriptura.metropulse.core
 
+import kotlin.math.pow
+
 /* MetroPulse + Tuner shared model data — ported 1:1 from the web app
  * (work/scriptura MetronomeView.jsx + tunerData.js) so the native app is
  * the same design and the same behaviour. */
@@ -49,7 +51,7 @@ fun noteToFrequency(note: String, octave: Int, a4: Double = 440.0): Double {
         "F#" to 6, "G" to 7, "G#" to 8, "A" to 9, "A#" to 10, "B" to 11)
     val idx = base[note] ?: 9
     val midi = (octave + 1) * 12 + idx
-    return a4 * Math.pow(2.0, (midi - 69) / 12.0)
+    return a4 * 2.0.pow((midi - 69) / 12.0)
 }
 
 data class Tuning(val id: String, val name: String, val notes: List<String>)

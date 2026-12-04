@@ -1,18 +1,18 @@
-package com.scriptura.metropulse
+package com.scriptura.metropulse.audio
 
 import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import androidx.core.content.ContextCompat
-import com.scriptura.metropulse.audio.MicSource
+import com.scriptura.metropulse.AppContext
 import kotlin.concurrent.thread
 
 /* Android mic source — AudioRecord streaming mono PCM, delivered as float
  * frames on a background thread (drives the tuner's pitch detector). */
 actual class MicSource actual constructor() {
 
-    override var onFrame: ((FloatArray, Int) -> Unit)? = null
+    actual var onFrame: ((FloatArray, Int) -> Unit)? = null
 
     @Volatile private var record: AudioRecord? = null
     @Volatile private var worker: Thread? = null

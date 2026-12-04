@@ -9,6 +9,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.random.Random
 
 /* Common PCM synthesis — the same five MetroPulse click sounds and the same
  * 3-band EQ chain as the web app (lowshelf 320 → peaking 1200 → highshelf 4200),
@@ -53,7 +54,7 @@ internal class Biquad(fs: Double, f0: Double, gainDb: Double, q: Double, kind: I
                 val sq = 2.0 * sqrt(A) * alpha
                 b0 = A * ((A + 1) - (A - 1) * cw + sq)
                 b1 = 2.0 * A * ((A - 1) - (A + 1) * cw)
-                b2 = A * ((A + 1) - (A - 1) * cw - sq)
+                b2 = A * ((A + 1) + (A - 1) * cw - sq)
                 a0 = (A + 1) + (A - 1) * cw + sq
                 a1 = -2.0 * ((A - 1) + (A + 1) * cw)
                 a2 = (A + 1) + (A - 1) * cw - sq
@@ -104,7 +105,7 @@ fun renderHitRaw(type: ClickType, accent: Boolean, pitchMul: Double, stickF: Dou
     val total = (dur * SAMPLE_RATE).toInt()
     if (s == ClickType.STICK) {
         // band-passed noise burst, pitch set by the little stick slider
-        val noise = FloatArray(total) { (Math.random() * 2 - 1).toFloat() }
+        val noise = FloatArray(total) { (Random.nextDouble() * 2 - 1).toFloat() }
         val bp = Biquad(SAMPLE_RATE.toDouble(), (stickF * pitchMul * (if (accent) 1.25 else 1.0)).coerceIn(400.0, 6000.0), 0.0, 1.4, 3)
         val filtered = bp.process(noise)
         val env = envelope(total, 0.001, 0.05, vol)

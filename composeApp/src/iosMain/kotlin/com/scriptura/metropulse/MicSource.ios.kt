@@ -1,6 +1,5 @@
-package com.scriptura.metropulse
+package com.scriptura.metropulse.audio
 
-import com.scriptura.metropulse.audio.MicSource
 import kotlin.concurrent.Volatile
 import platform.AVFAudio.AVAudioEngine
 import platform.AVFAudio.AVAudioSession
@@ -14,7 +13,7 @@ import platform.AVFAudio.AVAudioSessionRecordPermission
  * sample rate to the tuner's pitch detector. */
 actual class MicSource actual constructor() {
 
-    override var onFrame: ((FloatArray, Int) -> Unit)? = null
+    actual var onFrame: ((FloatArray, Int) -> Unit)? = null
 
     private val engine = AVAudioEngine()
     @Volatile private var tapped = false
@@ -43,7 +42,7 @@ actual class MicSource actual constructor() {
                     val b = buf ?: return@installTapOnBus
                     val frames = b.frameLength.toInt()
                     if (frames <= 0) return@installTapOnBus
-                    val ch = b.floatChannelData?.get(0)?.value ?: return@installTapOnBus
+                    val ch = b.floatChannelData?.get(0) ?: return@installTapOnBus
                     val out = FloatArray(frames)
                     for (i in 0 until frames) out[i] = ch[i]
                     try { onFrame?.invoke(out, rate) } catch (_: Exception) {}

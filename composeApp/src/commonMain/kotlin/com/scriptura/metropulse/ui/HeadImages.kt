@@ -2,12 +2,13 @@ package com.scriptura.metropulse.ui
 
 import androidx.compose.ui.graphics.ImageBitmap
 import com.scriptura.metropulse.headdata.HeadData
-import org.jetbrains.skia.Image
-import org.jetbrains.skia.toComposeImageBitmap
 
-/* Guitar-heads artwork loader — decodes the exact same base64 PNG data the
- * web app uses (see tools/generate-head-assets.mjs) into ImageBitmaps.
- * Keys: gibson_guitar_{0..5,base}, gibson_bass_{0..3,base}, head_<inst>. */
+/* Guitar-heads artwork loader — decodes the exact same base64 image data the
+ * web app uses (work/scriptura/gibsonTunerImages.js + headstockImages.js,
+ * carried verbatim in HeadData.kt) into ImageBitmaps.
+ * Keys: gibson_guitar_{0..5,base}, gibson_bass_{0..3,base}, head_<inst>.
+ * Decoding itself is platform-specific (BitmapFactory on Android, Skia on
+ * iOS) because skiko is not on the Android classpath in Compose Multiplatform. */
 
 object HeadImages {
     private val cache = mutableMapOf<String, ImageBitmap>()
@@ -18,8 +19,7 @@ object HeadImages {
         cache[key]?.let { return it }
         val b64 = HeadData.data[key] ?: return null
         return try {
-            val bytes = decodeBase64(b64)
-            val bmp = Image.makeFromEncoded(bytes).toComposeImageBitmap()
+            val bmp = decodeImageBytes(decodeBase64(b64)) ?: return null
             cache[key] = bmp
             bmp
         } catch (_: Exception) {
@@ -32,6 +32,9 @@ object HeadImages {
         return bmp.width.toDouble() / bmp.height.toDouble()
     }
 }
+
+/* Platform image decoder: WebP (and PNG/JPEG) bytes → ImageBitmap. */
+expect fun decodeImageBytes(bytes: ByteArray): ImageBitmap?
 
 /* Small, dependency-free base64 decoder (avoids platform API differences). */
 internal fun decodeBase64(input: String): ByteArray {

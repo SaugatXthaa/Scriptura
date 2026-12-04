@@ -1,7 +1,7 @@
-package com.scriptura.metropulse
+package com.scriptura.metropulse.core
 
 import android.content.Context
-import com.scriptura.metropulse.core.SettingsStore
+import com.scriptura.metropulse.AppContext
 
 /* SharedPreferences-backed settings (same keys as the web "sc_mp1"). */
 actual class SettingsStore actual constructor() {

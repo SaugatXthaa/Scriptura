@@ -1,12 +1,8 @@
-package com.scriptura.metropulse
+package com.scriptura.metropulse.audio
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import com.scriptura.metropulse.audio.MetronomeConfig
-import com.scriptura.metropulse.audio.MetronomeEngine
-import com.scriptura.metropulse.audio.SAMPLE_RATE
-import com.scriptura.metropulse.audio.renderBeatPcm16
 import com.scriptura.metropulse.core.ClickType
 import kotlin.concurrent.thread
 import kotlin.math.min

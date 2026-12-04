@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.time.TimeSource
 
 /* Tuner brain — the same detection pipeline as the web TunerView: 30 Hz
  * detection (not every frame), 70/30 cents smoothing, ±5-cent streak lock,
@@ -34,10 +35,10 @@ class TunerController(private val mic: MicSource) {
     private var smoothCents: Double? = null
     private var prevTarget: Int? = null
     private var streak = 0
-    private var lastDetectMs = 0L
+    private var lastDetect = TimeSource.Monotonic.markNow()
+    private var lastUi = TimeSource.Monotonic.markNow()
     private var hadFreq = false
     private var running = false
-    private var lastUiMs = 0L
 
     init {
         mic.onFrame = { frame, rate -> onMicFrame(frame, rate) }
@@ -73,9 +74,8 @@ class TunerController(private val mic: MicSource) {
     }
 
     private fun onMicFrame(frame: FloatArray, rate: Int) {
-        val now = System.nanoTime() / 1_000_000
-        if (now - lastDetectMs < 33) return
-        lastDetectMs = now
+        if (lastDetect.elapsedNow().inWholeMilliseconds < 33) return
+        lastDetect = TimeSource.Monotonic.markNow()
 
         var rms = 0.0
         for (i in frame.indices) {
@@ -107,8 +107,8 @@ class TunerController(private val mic: MicSource) {
             }
             streak = if (abs(rawCents) <= 5 && rms > 0.02) streak + 1 else 0
 
-            if (now - lastUiMs >= 66) {
-                lastUiMs = now
+            if (lastUi.elapsedNow().inWholeMilliseconds >= 66) {
+                lastUi = TimeSource.Monotonic.markNow()
                 val s = _state.value
                 val centsUi = smoothCents!!.roundToInt()
                 val inTuneUi = streak > 8
@@ -121,8 +121,8 @@ class TunerController(private val mic: MicSource) {
             }
         } else {
             streak = 0
-            if (now - lastUiMs >= 66) {
-                lastUiMs = now
+            if (lastUi.elapsedNow().inWholeMilliseconds >= 66) {
+                lastUi = TimeSource.Monotonic.markNow()
                 val s = _state.value
                 _state.value = s.copy(
                     inTune = false,
