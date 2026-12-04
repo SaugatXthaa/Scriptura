@@ -1,0 +1,232 @@
+package com.scriptura.metropulse.audio
+
+import com.scriptura.metropulse.core.ClickType
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCObjectVar
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import platform.AVFAudio.AVAudioEngine
+import platform.AVFAudio.AVAudioFormat
+import platform.AVFAudio.AVAudioPCMBuffer
+import platform.AVFAudio.AVAudioPCMFormatFloat32
+import platform.AVFAudio.AVAudioPlayerNode
+import platform.AVFAudio.AVAudioPlayerNodeBufferInterrupts
+import platform.AVFAudio.AVAudioSession
+import platform.AVFAudio.AVAudioSessionCategoryOptionDefaultToSpeaker
+import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
+import platform.AVFAudio.setActive
+import platform.Foundation.NSError
+import kotlin.concurrent.Volatile
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
+
+/* iOS metronome — AVAudioEngine + a queued AVAudioPlayerNode. A wall-clock
+ * corrected coroutine renders the common synth hits into PCM buffers and
+ * schedules them ~60 ms ahead of each beat boundary (the AVAudioPlayerNode
+ * Interrupts option cuts only silence), so timing tracks the audio clock and
+ * stays completely decoupled from the UI frame rate (60/120/144 Hz alike). */
+@OptIn(ExperimentalForeignApi::class)
+actual class MetronomeEngine actual constructor() {
+
+    private val _playing = MutableStateFlow(false)
+    actual val playing: StateFlow<Boolean> = _playing
+
+    private val _beat = MutableStateFlow(-1)
+    actual val beat: StateFlow<Int> = _beat
+
+    @Volatile private var config = MetronomeConfig()
+    @Volatile private var stopped = true
+    private var job: Job? = null
+    private var sessionReady = false
+    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+
+    private val engine = AVAudioEngine()
+    private val player = AVAudioPlayerNode()
+    private val format = AVAudioFormat(
+        commonFormat = AVAudioPCMFormatFloat32,
+        sampleRate = SAMPLE_RATE.toDouble(),
+        channels = 1u,
+        interleaved = false,
+    )!!
+
+    init {
+        engine.attachNode(player)
+        engine.connect(player, engine.mainMixerNode, format)
+    }
+
+    private fun pcmToBuffer(pcm: ShortArray): AVAudioPCMBuffer? {
+        val frames = pcm.size
+        if (frames <= 0) return null
+        val buf = AVAudioPCMBuffer(format, frames.toUInt()) ?: return null
+        buf.frameLength = frames.toUInt()
+        val channels = buf.floatChannelData ?: return null
+        val samples = channels[0] ?: return null
+        for (i in 0 until frames) samples[i] = pcm[i] / 32768f
+        return buf
+    }
+
+    private fun activateSession() {
+        if (sessionReady) return
+        try {
+            memScoped {
+                val err = alloc<ObjCObjectVar<NSError?>>()
+                val session = AVAudioSession.sharedInstance()
+                session.setCategory(
+                    AVAudioSessionCategoryPlayAndRecord,
+                    withOptions = AVAudioSessionCategoryOptionDefaultToSpeaker,
+                    error = err.ptr,
+                )
+                session.setActive(true, error = err.ptr)
+            }
+            sessionReady = true
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun startEngine(): Boolean = memScoped {
+        val err = alloc<ObjCObjectVar<NSError?>>()
+        engine.startAndReturnError(err.ptr)
+    }
+
+    private fun ensureRunning(): Boolean {
+        activateSession()
+        if (!engine.running && !startEngine()) return false
+        if (!player.playing) player.play()
+        return true
+    }
+
+    actual fun start(config: MetronomeConfig) {
+        stop()
+        this.config = config
+        if (!ensureRunning()) {
+            _playing.value = false
+            return
+        }
+        stopped = false
+        _playing.value = true
+        _beat.value = 0
+
+        job = scope.launch { runScheduler() }
+    }
+
+    private fun CoroutineScope.runScheduler() {
+        val clock = TimeSource.Monotonic
+        val lead = 60.milliseconds
+        var boundary = clock.markNow() + (60_000.0 / config.bpm).milliseconds
+        var beatIndex = 0
+
+        // the first hit sounds immediately
+        scheduleBeat(config, beatIndex, 0)
+        beatIndex++
+
+        while (isActive) {
+            val wait = (boundary - lead) - clock.markNow()
+            if (wait > Duration.ZERO) delay(wait)
+            if (stopped) break
+
+            val cfg = config
+            val inBar = beatIndex % cfg.beats
+            if (scheduleBeat(cfg, beatIndex, inBar)) {
+                // visual lands when the buffer actually starts sounding
+                scope.launch {
+                    delay(lead)
+                    if (!stopped) _beat.value = inBar
+                }
+            } else {
+                delay(20)
+            }
+            beatIndex++
+            boundary += (60_000.0 / cfg.bpm).milliseconds
+        }
+    }
+
+    private fun scheduleBeat(cfg: MetronomeConfig, index: Int, inBar: Int): Boolean {
+        val intervalSamples = ((60_000.0 / cfg.bpm) * SAMPLE_RATE / 1000.0).toLong().coerceAtLeast(1L)
+        val accent = cfg.accentFirst && inBar == 0
+        val pcm = renderBeatPcm16(cfg.type, accent, cfg.volume, cfg.eqOn, cfg.eq, cfg.stickF)
+        // pad the buffer to exactly one beat so back-to-back scheduling self-paces
+        val padded = if (pcm.size < intervalSamples) {
+            val p = ShortArray(intervalSamples.toInt())
+            pcm.copyInto(p)
+            p
+        } else pcm
+        val buf = pcmToBuffer(padded) ?: return false
+        return try {
+            player.scheduleBuffer(
+                buf,
+                atTime = null,
+                options = AVAudioPlayerNodeBufferInterrupts,
+                completionHandler = null,
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    actual fun stop() {
+        stopped = true
+        job?.cancel()
+        job = null
+        try { player.stop() } catch (_: Exception) {}
+        try { engine.stop() } catch (_: Exception) {}
+        _playing.value = false
+        _beat.value = -1
+    }
+
+    actual fun update(config: MetronomeConfig) {
+        this.config = config
+    }
+
+    actual fun preview(type: ClickType, config: MetronomeConfig) {
+        val buf = pcmToBuffer(
+            renderBeatPcm16(type, false, config.volume, config.eqOn, config.eq, config.stickF),
+        ) ?: return
+        if (!ensureRunning()) return
+        try {
+            player.scheduleBuffer(
+                buf,
+                atTime = null,
+                options = AVAudioPlayerNodeBufferInterrupts,
+                completionHandler = null,
+            )
+        } catch (_: Exception) {}
+    }
+
+    actual fun playReferenceTone(freqHz: Double) {
+        val durS = 1.8
+        val n = (SAMPLE_RATE * durS).toInt()
+        val pcm = ShortArray(n)
+        for (i in 0 until n) {
+            val t = i / SAMPLE_RATE.toDouble()
+            val attack = if (t < 0.02) t / 0.02 else 1.0
+            val decay = if (t > durS - 0.1) (durS - t) / 0.1 else 1.0
+            val v = sin(2.0 * PI * freqHz * t) * 0.35 +
+                sin(2.0 * PI * freqHz * 2 * t) * 0.18
+            pcm[i] = (v * attack * decay * 32767 * 0.8).toInt().toShort()
+        }
+        val buf = pcmToBuffer(pcm) ?: return
+        if (!ensureRunning()) return
+        try {
+            player.scheduleBuffer(
+                buf,
+                atTime = null,
+                options = AVAudioPlayerNodeBufferInterrupts,
+                completionHandler = null,
+            )
+        } catch (_: Exception) {}
+    }
+}
