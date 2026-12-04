@@ -1,8 +1,24 @@
-skills/
+# KMP build outputs
+composeApp/build/
+build/
+.gradle/
+.kotlin/
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# legacy/session artifacts
 node_modules/
 __pycache__/
 *.pyc
-scripts/songs_extract/
 upload/
+download/
+tool-results/
+skills/
 .secrets/
 scripts/*.log
+Payload/
+*.ipa
