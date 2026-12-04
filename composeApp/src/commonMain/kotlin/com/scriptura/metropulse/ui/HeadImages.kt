@@ -4,8 +4,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.scriptura.metropulse.headdata.HeadData
 
 /* Guitar-heads artwork loader — decodes the exact same base64 image data the
- * web app uses (work/scriptura/gibsonTunerImages.js + headstockImages.js,
- * carried verbatim in HeadData.kt) into ImageBitmaps.
+ * original web app uses (gibsonTunerImages.js + headstockImages.js, carried
+ * verbatim in HeadData.kt) into ImageBitmaps.
  * Keys: gibson_guitar_{0..5,base}, gibson_bass_{0..3,base}, head_<inst>.
  * Decoding itself is platform-specific (BitmapFactory on Android, Skia on
  * iOS) because skiko is not on the Android classpath in Compose Multiplatform. */

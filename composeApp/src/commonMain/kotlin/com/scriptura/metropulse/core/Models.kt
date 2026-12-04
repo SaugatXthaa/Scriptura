@@ -2,9 +2,9 @@ package com.scriptura.metropulse.core
 
 import kotlin.math.pow
 
-/* MetroPulse + Tuner shared model data — ported 1:1 from the web app
- * (work/scriptura MetronomeView.jsx + tunerData.js) so the native app is
- * the same design and the same behaviour. */
+/* MetroPulse + Tuner shared model data — ported 1:1 from the original web
+ * app (MetronomeView.jsx + tunerData.js) so the native app is the same
+ * design and the same behaviour. */
 
 enum class ClickType(val id: String, val label: String, val f: Double, val d: Double, val g: Double) {
     CLICK("click", "CLICK", 1900.0, 0.03, 0.32),

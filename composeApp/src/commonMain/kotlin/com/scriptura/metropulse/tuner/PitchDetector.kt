@@ -5,7 +5,7 @@ import kotlin.math.log2
 import kotlin.math.sqrt
 
 /* Autocorrelation pitch detection with parabolic interpolation — the same
- * algorithm the web tuner uses (work/scriptura/pitchDetect.js). */
+ * algorithm the original web tuner uses (pitchDetect.js). */
 
 fun autoCorrelate(buf: FloatArray, sampleRate: Int): Double {
     val size = buf.size

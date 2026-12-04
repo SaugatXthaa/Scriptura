@@ -10,15 +10,19 @@ captures/
 .externalNativeBuild/
 .cxx/
 
-# legacy/session artifacts
+# legacy/session artifacts (accidental workspace files — never commit)
 node_modules/
 __pycache__/
 *.pyc
 upload/
 download/
 tool-results/
+work/
+scripts/
+tools/
+github/
 skills/
 .secrets/
-scripts/*.log
 Payload/
 *.ipa
+*.zip
