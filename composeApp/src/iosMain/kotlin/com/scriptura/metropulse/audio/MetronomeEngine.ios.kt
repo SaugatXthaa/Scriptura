@@ -4,8 +4,10 @@ import com.scriptura.metropulse.core.ClickType
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.set
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -122,7 +124,7 @@ actual class MetronomeEngine actual constructor() {
         job = scope.launch { runScheduler() }
     }
 
-    private fun CoroutineScope.runScheduler() {
+    private suspend fun CoroutineScope.runScheduler() {
         val clock = TimeSource.Monotonic
         val lead = 60.milliseconds
         var boundary = clock.markNow() + (60_000.0 / config.bpm).milliseconds
