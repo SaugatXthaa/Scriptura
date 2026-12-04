@@ -80,17 +80,19 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
     val showIdx = if (detIdx != null) detIdx else manualIdx
     val stringLabel = showIdx?.let { idx -> targets.getOrNull(idx)?.let { n -> "STRING: " + prettyNote(n.note) } } ?: ""
     val devIdx = detIdx ?: manualIdx
+    val detected = tunerState.detectedFreq
+    val centsNow = tunerState.cents
     val freqText = when {
         !tunerState.listening -> ""
-        tunerState.detectedFreq != null -> fmtHz(tunerState.detectedFreq - (devIdx?.let { targetFreqs.getOrNull(it) } ?: 0.0))
+        detected != null -> fmtHz(detected - (devIdx?.let { targetFreqs.getOrNull(it) } ?: 0.0))
         else -> "-- Hz"
     }
     val statusText = when {
         !tunerState.listening -> ""
-        tunerState.cents == null ->
+        centsNow == null ->
             manualIdx?.let { idx -> targets.getOrNull(idx)?.let { "Play string " + prettyNote(it.note) } } ?: "Listening…"
         tunerState.inTune -> "PERFECT"
-        tunerState.cents < 0 -> "PULL UP"
+        centsNow < 0 -> "PULL UP"
         else -> "TUNE DOWN"
     }
     val statusFill = when {
