@@ -1,0 +1,49 @@
+{
+  "name": "Bookmark",
+  "type": "object",
+  "properties": {
+    "book_id": {
+      "type": "string",
+      "description": "Bible book ID (e.g. GEN, JHN, PSA)"
+    },
+    "book_name": {
+      "type": "string",
+      "description": "Display name of the book"
+    },
+    "chapter": {
+      "type": "number",
+      "description": "Chapter number"
+    },
+    "verse": {
+      "type": "number",
+      "description": "Verse number"
+    },
+    "verse_text": {
+      "type": "string",
+      "description": "The actual text of the verse"
+    },
+    "translation": {
+      "type": "string",
+      "description": "Translation ID (e.g. BSB, WEB, NRV)"
+    },
+    "note": {
+      "type": "string",
+      "description": "Personal note or reflection by the user"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "User-defined tags for organization"
+    }
+  },
+  "required": [
+    "book_id",
+    "book_name",
+    "chapter",
+    "verse",
+    "verse_text",
+    "translation"
+  ]
+}

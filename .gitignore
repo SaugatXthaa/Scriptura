@@ -10,14 +10,14 @@ captures/
 .externalNativeBuild/
 .cxx/
 
-# legacy/session artifacts (accidental workspace files — never commit)
+# node / build outputs (work/scriptura is the deployed web app source)
 node_modules/
+dist/
 __pycache__/
 *.pyc
-upload/
-download/
+
+# legacy/session artifacts (accidental workspace files — never commit)
 tool-results/
-work/
 scripts/
 tools/
 github/
@@ -26,3 +26,5 @@ skills/
 Payload/
 *.ipa
 *.zip
+upload/
+download/
