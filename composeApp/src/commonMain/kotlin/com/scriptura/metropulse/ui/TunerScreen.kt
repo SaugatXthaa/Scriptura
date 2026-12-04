@@ -116,7 +116,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                         .widthIn(max = 240.dp)
                         .clip(RoundedCornerShape(50))
                         .background(TunerColors.pillBg)
-                        .clickable { pickerOpen = true }
+                        .noRippleClickable { pickerOpen = true }
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -131,7 +131,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                Box(Modifier.size(38.dp).clickable { pickerOpen = true }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(38.dp).noRippleClickable { pickerOpen = true }, contentAlignment = Alignment.Center) {
                     HamburgerIcon(Modifier.size(22.dp), TunerColors.titleInk)
                 }
             }
@@ -281,7 +281,7 @@ private fun PillChip(text: String, active: Boolean, onClick: () -> Unit) {
         Modifier
             .clip(RoundedCornerShape(50))
             .background(if (active) TunerColors.pillChip else Color.Transparent)
-            .clickable { onClick() }
+            .noRippleClickable { onClick() }
             .padding(horizontal = 22.dp, vertical = 8.dp),
     ) {
         Text(
