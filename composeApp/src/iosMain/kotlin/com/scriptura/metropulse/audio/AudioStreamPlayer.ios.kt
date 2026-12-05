@@ -37,7 +37,7 @@ class IosAudioStreamPlayer : AudioStreamPlayer {
         val item = NSURL.URLWithString(url)?.let { AVPlayerItem.playerItemWithURL(it) } ?: return
         player.replaceCurrentItemWithPlayerItem(item)
         player.play()
-        player.rate = speed.toDouble()
+        player.rate = speed
         playing = true
     }
 
@@ -48,7 +48,7 @@ class IosAudioStreamPlayer : AudioStreamPlayer {
 
     override fun resume() {
         player.play()
-        player.rate = speed.toDouble()
+        player.rate = speed
         playing = true
     }
 
@@ -61,7 +61,7 @@ class IosAudioStreamPlayer : AudioStreamPlayer {
 
     override fun setSpeed(rate: Float) {
         speed = rate
-        if (playing) player.rate = rate.toDouble()
+        if (playing) player.rate = rate
     }
 
     override fun seekTo(seconds: Float) {
