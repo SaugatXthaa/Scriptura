@@ -79,7 +79,7 @@ object UpdateCenter {
             return
         }
         // pick the release carrying the highest version number
-        val best = rels.maxByOrNull { parseVersion(it.version) ?: Triple(-1, -1, -1) }
+        val best = rels.maxByOrNull { parseVersion(it.version) ?: -1 }
         release = best
         val latest = best?.version?.let(::parseVersion)
         val current = parseVersion(BuildInfo.VERSION_NAME)
@@ -91,14 +91,15 @@ object UpdateCenter {
         }
     }
 
-    /** Semantic "major.minor.patch" comparison. Unknown formats sort lowest. */
-    private fun parseVersion(raw: String?): Triple<Int, Int, Int>? {
+    /** Numeric encoding of "major.minor.patch" for ordering; null when
+     *  unparseable. Encoded as major*1e6 + minor*1e3 + patch. */
+    private fun parseVersion(raw: String?): Int? {
         if (raw.isNullOrBlank()) return null
         val clean = raw.trim().removePrefix("v").removePrefix("V")
         val parts = clean.split(".")
         if (parts.isEmpty() || parts.any { it.toIntOrNull() == null }) return null
         fun p(i: Int) = parts.getOrNull(i)?.toIntOrNull() ?: 0
-        return Triple(p(0), p(1), p(2))
+        return p(0) * 1_000_000 + p(1) * 1_000 + p(2)
     }
 
     /** Android: downloads the APK and hands it to the system installer.
