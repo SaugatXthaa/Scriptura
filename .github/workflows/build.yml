@@ -51,9 +51,9 @@ jobs:
       - name: Collect APKs
         run: |
           mkdir -p out
-          cp composeApp/build/outputs/apk/debug/*.apk out/MetroPulse-1.1.0-debug.apk
+          cp composeApp/build/outputs/apk/debug/*.apk out/MetroPulse-1.2.0-debug.apk
           if ls composeApp/build/outputs/apk/release/*.apk >/dev/null 2>&1; then
-            cp composeApp/build/outputs/apk/release/*.apk out/MetroPulse-1.1.0.apk
+            cp composeApp/build/outputs/apk/release/*.apk out/MetroPulse-1.2.0.apk
           fi
           ls -la out
 
@@ -86,7 +86,7 @@ jobs:
         run: gradle :composeApp:linkReleaseFrameworkIosArm64 --stacktrace
 
       # ── Fully signed IPA ────────────────────────────────────────────────
-      # Set these repository secrets to get MetroPulse-1.1.0-signed.ipa that
+      # Set these repository secrets to get MetroPulse-1.2.0-signed.ipa that
       # installs directly on the profile's devices:
       #   APPLE_P12_BASE64         — Apple distribution certificate (.p12, base64)
       #   APPLE_P12_PASSWORD       — the .p12 export password
@@ -143,22 +143,22 @@ jobs:
           chmod +x iosApp/build-ipa.sh
           ./iosApp/build-ipa.sh \
             composeApp/build/bin/iosArm64/releaseFramework \
-            MetroPulse-1.1.0-unsigned.ipa
+            MetroPulse-1.2.0-unsigned.ipa
 
       - name: Pack fully signed IPA
         if: steps.signcheck.outputs.available == 'true'
         run: |
           ./iosApp/build-ipa.sh \
             composeApp/build/bin/iosArm64/releaseFramework \
-            MetroPulse-1.1.0-signed.ipa \
+            MetroPulse-1.2.0-signed.ipa \
             --sign "$APPLE_IDENTITY" \
             --profile app.mobileprovision
 
       - name: Collect IPAs
         run: |
           mkdir -p out
-          cp MetroPulse-1.1.0-unsigned.ipa out/
-          if [ -f MetroPulse-1.1.0-signed.ipa ]; then cp MetroPulse-1.1.0-signed.ipa out/; fi
+          cp MetroPulse-1.2.0-unsigned.ipa out/
+          if [ -f MetroPulse-1.2.0-signed.ipa ]; then cp MetroPulse-1.2.0-signed.ipa out/; fi
           ls -la out
 
       - uses: actions/upload-artifact@v4
@@ -189,12 +189,12 @@ jobs:
           Install it once, then the app offers newer builds in-app (gear icon -> APP UPDATES).
 
           Build ID: ${BUILD_ID}
-          Version: 1.1.0 (build ${GITHUB_RUN_NUMBER})
+          Version: 1.2.0 (build ${GITHUB_RUN_NUMBER})
 
-          * MetroPulse-1.1.0.apk — signed Android release (recommended; in-app OTA updates work with this)
-          * MetroPulse-1.1.0-debug.apk — Android debug build
-          * MetroPulse-1.1.0-signed.ipa — fully signed iOS build (present when Apple signing secrets are configured; installs directly on the profile's devices)
-          * MetroPulse-1.1.0-unsigned.ipa — iOS build, sideload via AltStore/Sideloadly/Xcode
+          * MetroPulse-1.2.0.apk — signed Android release (recommended; in-app OTA updates work with this)
+          * MetroPulse-1.2.0-debug.apk — Android debug build
+          * MetroPulse-1.2.0-signed.ipa — fully signed iOS build (present when Apple signing secrets are configured; installs directly on the profile's devices)
+          * MetroPulse-1.2.0-unsigned.ipa — iOS build, sideload via AltStore/Sideloadly/Xcode
           NOTE
           )
           gh release view dev-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
@@ -203,10 +203,10 @@ jobs:
           gh release edit dev-build --repo "$GITHUB_REPOSITORY" \
             --title "MetroPulse — latest dev build" --notes "$NOTES"
           # old asset name from before OTA was introduced; drop it to avoid confusion
-          gh release delete-asset dev-build MetroPulse-1.1.0-release-unsigned.apk --repo "$GITHUB_REPOSITORY" --yes >/dev/null 2>&1 || true
+          gh release delete-asset dev-build MetroPulse-1.2.0-release-unsigned.apk --repo "$GITHUB_REPOSITORY" --yes >/dev/null 2>&1 || true
           gh release upload dev-build --repo "$GITHUB_REPOSITORY" --clobber download/*.apk download/*.ipa
 
-  # Tagged releases: push a tag like v1.1.0 to publish a proper release.
+  # Tagged releases: push a tag like v1.2.0 to publish a proper release.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [android, ios]

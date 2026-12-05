@@ -55,7 +55,7 @@ android {
         targetSdk = 35
         // CI passes -PappVersionCode=<run number> so every OTA build outranks the last.
         versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = "1.1.0"
+        versionName = "1.2.0"
     }
 
     signingConfigs {
