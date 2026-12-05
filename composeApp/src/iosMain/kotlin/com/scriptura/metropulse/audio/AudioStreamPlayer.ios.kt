@@ -3,10 +3,13 @@ package com.scriptura.metropulse.audio
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
 import platform.AVFoundation.AVPlayer
-import platform.Foundation.NSURL
+import platform.AVFoundation.AVPlayerItem
 import platform.CoreMedia.CMTimeMake
+import platform.Foundation.NSURL
 
-/* iOS Audio Bible player — AVPlayer streaming from HTTPS. */
+/* iOS Audio Bible player — AVPlayer streaming from HTTPS.
+ * Note: several AVPlayer instance methods surface in Kotlin/Native cinterop
+ * as extension functions, so the module symbols are wildcard-imported. */
 @OptIn(ExperimentalForeignApi::class)
 class IosAudioStreamPlayer : AudioStreamPlayer {
 
@@ -23,9 +26,7 @@ class IosAudioStreamPlayer : AudioStreamPlayer {
             return
         }
         currentUrl = url
-        val item = NSURL.URLWithString(url)?.let {
-            platform.AVFoundation.AVPlayerItem.playerItemWithURL(it)
-        } ?: return
+        val item = NSURL.URLWithString(url)?.let { AVPlayerItem.playerItemWithURL(it) } ?: return
         player.replaceCurrentItemWithPlayerItem(item)
         player.play()
         player.rate = speed.toDouble()
