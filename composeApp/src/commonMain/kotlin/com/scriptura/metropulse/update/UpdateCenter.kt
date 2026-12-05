@@ -109,14 +109,12 @@ object UpdateCenter {
     /* ── release JSON parsing (kept dependency-free on purpose) ── */
 
     private fun parseLatestDevBuild(json: String): AppRelease? {
-        val tagMarker = Regex("\"tag_name\"\\s*:\\s*\"dev-build\"").find(json)
-        val obj = if (tagMarker != null) {
-            enclosingObject(json, tagMarker.range.first)
-        } else {
-            // fallback: the first release that ships an APK
-            val apkMarker = Regex("\"browser_download_url\"\\s*:\\s*\"[^\"]+\\.apk\"").find(json)
-            apkMarker?.let { enclosingObject(json, it.range.first) }
-        } ?: return null
+        val tagRe = Regex("\"tag_name\"\\s*:\\s*\"dev-build\"")
+        val apkRe = Regex("\"browser_download_url\"\\s*:\\s*\"[^\"]+\\.apk\"")
+        val objs = releaseObjects(json)
+        val obj = objs.firstOrNull { tagRe.containsMatchIn(it) }
+            ?: objs.firstOrNull { apkRe.containsMatchIn(it) } // fallback: first release with an APK
+            ?: return null
         return parseReleaseObject(obj)
     }
 
@@ -148,27 +146,35 @@ object UpdateCenter {
             .replace("\\n", "\n")
     }
 
-    /** Extracts the {...} object that encloses the character at [idx]. */
-    private fun enclosingObject(s: String, idx: Int): String? {
-        val start = s.lastIndexOf('{', idx)
-        if (start < 0) return null
+    /** Slices the top-level objects out of a JSON array. String-aware: GitHub
+     *  embeds literal {/...} URL templates inside strings, so a naive backward
+     *  brace scan would start mid-string and slice garbage. */
+    private fun releaseObjects(json: String): List<String> {
+        val out = mutableListOf<String>()
         var depth = 0
-        var i = start
+        var objStart = -1
         var inString = false
-        while (i < s.length) {
-            val c = s[i]
+        var i = 0
+        while (i < json.length) {
+            val c = json[i]
             if (inString) {
                 if (c == '\\') i++ else if (c == '"') inString = false
             } else when (c) {
                 '"' -> inString = true
-                '{' -> depth++
+                '{' -> {
+                    if (depth == 0) objStart = i
+                    depth++
+                }
                 '}' -> {
                     depth--
-                    if (depth == 0) return s.substring(start, i + 1)
+                    if (depth == 0 && objStart >= 0) {
+                        out.add(json.substring(objStart, i + 1))
+                        objStart = -1
+                    }
                 }
             }
             i++
         }
-        return null
+        return out
     }
 }
