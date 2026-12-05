@@ -1,8 +1,8 @@
 package com.scriptura.metropulse.core
 
+import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSArray
 import platform.Foundation.NSDictionary
-import platform.Foundation.NSJSONReadingOptions
 import platform.Foundation.NSJSONSerialization
 import platform.Foundation.NSNull
 import platform.Foundation.NSNumber
@@ -13,9 +13,10 @@ import platform.Foundation.dataUsingEncoding
 
 /* iOS JSON parsing via NSJSONSerialization (Foundation). */
 
+@OptIn(ExperimentalForeignApi::class)
 actual fun parseJson(text: String): JsonNode? = try {
     val data = NSString.create(string = text).dataUsingEncoding(NSUTF8StringEncoding) ?: return null
-    val obj = NSJSONSerialization.JSONObjectWithData(data, options = NSJSONReadingOptions(0), error = null) ?: return null
+    val obj = NSJSONSerialization.JSONObjectWithData(data, options = 0uL, error = null) ?: return null
     convert(obj)
 } catch (_: Exception) {
     null
