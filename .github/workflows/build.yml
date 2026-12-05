@@ -85,6 +85,59 @@ jobs:
       - name: Build Kotlin/Native framework (iOS device, arm64)
         run: gradle :composeApp:linkReleaseFrameworkIosArm64 --stacktrace
 
+      # ── Fully signed IPA ────────────────────────────────────────────────
+      # Set these repository secrets to get MetroPulse-1.0.0-signed.ipa that
+      # installs directly on the profile's devices:
+      #   APPLE_P12_BASE64         — Apple distribution certificate (.p12, base64)
+      #   APPLE_P12_PASSWORD       — the .p12 export password
+      #   APPLE_PROFILE_BASE64     — provisioning profile (.mobileprovision, base64)
+      # Without them the job still ships an unsigned IPA (AltStore/Sideloadly).
+      - name: Check Apple signing secrets
+        id: signcheck
+        env:
+          APPLE_P12_BASE64: ${{ secrets.APPLE_P12_BASE64 }}
+          APPLE_PROFILE_BASE64: ${{ secrets.APPLE_PROFILE_BASE64 }}
+        run: |
+          if [ -n "$APPLE_P12_BASE64" ] && [ -n "$APPLE_PROFILE_BASE64" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Apple signing secrets not set — shipping unsigned IPA (sideload with AltStore/Sideloadly, or add APPLE_P12_BASE64 / APPLE_P12_PASSWORD / APPLE_PROFILE_BASE64)."
+          fi
+
+      - name: Import signing certificate and profile
+        if: steps.signcheck.outputs.available == 'true'
+        env:
+          APPLE_P12_BASE64: ${{ secrets.APPLE_P12_BASE64 }}
+          APPLE_P12_PASSWORD: ${{ secrets.APPLE_P12_PASSWORD }}
+          APPLE_PROFILE_BASE64: ${{ secrets.APPLE_PROFILE_BASE64 }}
+        run: |
+          echo "$APPLE_P12_BASE64" | base64 --decode > cert.p12
+          echo "$APPLE_PROFILE_BASE64" | base64 --decode > app.mobileprovision
+
+          KEYCHAIN=metropulse.keychain-db
+          KC_PWD="${KEYCHAIN_PASSWORD:-metropulse-ci-keychain}"
+          security create-keychain -p "$KC_PWD" "$KEYCHAIN" 2>/dev/null || true
+          security default-keychain -s "$KEYCHAIN"
+          security unlock-keychain -p "$KC_PWD" "$KEYCHAIN"
+          security set-keychain-settings -t 3600 -u "$KEYCHAIN"
+          security import cert.p12 -k "$KEYCHAIN" -P "${APPLE_P12_PASSWORD:-}" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PWD" "$KEYCHAIN" >/dev/null
+
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | awk -F'"' '/valid/{print $2; exit}')
+          if [ -z "$IDENTITY" ]; then
+            echo "!! No valid codesigning identity found in the uploaded P12" >&2
+            security find-identity -v -p codesigning "$KEYCHAIN" >&2 || true
+            exit 1
+          fi
+
+          UUID=$(security cms -D -i app.mobileprovision | plutil -extract UUID raw -o - -)
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp app.mobileprovision "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+
+          echo "APPLE_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "Imported identity: $IDENTITY"
+
       - name: Pack unsigned IPA
         run: |
           chmod +x iosApp/build-ipa.sh
@@ -92,10 +145,26 @@ jobs:
             composeApp/build/bin/iosArm64/releaseFramework \
             MetroPulse-1.0.0-unsigned.ipa
 
+      - name: Pack fully signed IPA
+        if: steps.signcheck.outputs.available == 'true'
+        run: |
+          ./iosApp/build-ipa.sh \
+            composeApp/build/bin/iosArm64/releaseFramework \
+            MetroPulse-1.0.0-signed.ipa \
+            --sign "$APPLE_IDENTITY" \
+            --profile app.mobileprovision
+
+      - name: Collect IPAs
+        run: |
+          mkdir -p out
+          cp MetroPulse-1.0.0-unsigned.ipa out/
+          if [ -f MetroPulse-1.0.0-signed.ipa ]; then cp MetroPulse-1.0.0-signed.ipa out/; fi
+          ls -la out
+
       - uses: actions/upload-artifact@v4
         with:
           name: ios-ipa
-          path: MetroPulse-1.0.0-unsigned.ipa
+          path: out/*.ipa
 
   # Rolling preview: every push to main updates the "dev-build" prerelease
   # with the fresh APK + IPA so they can be downloaded and installed.
@@ -122,6 +191,7 @@ jobs:
 
           * MetroPulse-1.0.0.apk — signed Android release (recommended; in-app OTA updates work with this)
           * MetroPulse-1.0.0-debug.apk — Android debug build
+          * MetroPulse-1.0.0-signed.ipa — fully signed iOS build (present when Apple signing secrets are configured; installs directly on the profile's devices)
           * MetroPulse-1.0.0-unsigned.ipa — iOS build, sideload via AltStore/Sideloadly/Xcode
           NOTE
           )

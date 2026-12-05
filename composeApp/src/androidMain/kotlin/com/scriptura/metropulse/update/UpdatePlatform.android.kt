@@ -35,11 +35,27 @@ actual suspend fun performUpdateInstall(releaseUrl: String, apkUrl: String): Str
             c.connectTimeout = 15_000
             c.readTimeout = 120_000
             c.instanceFollowRedirects = true
+            // Release assets redirect to objects.githubusercontent.com
             c.setRequestProperty("User-Agent", "MetroPulse-OTA/1.0")
+            val code = c.responseCode
+            if (code !in 200..299) {
+                return@runCatching "Update server returned HTTP $code — try again later."
+            }
+            val expectedBytes = c.contentLengthLong // -1 when unknown
             c.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
+            // A truncated or error-page download would fail the installer
+            // cryptically; guard against the obvious cases.
+            if (out.length() < 1_000_000L) {
+                out.delete()
+                return@runCatching "Downloaded update looks incomplete — try again."
+            }
+            if (expectedBytes > 0 && out.length() != expectedBytes) {
+                out.delete()
+                return@runCatching "Download interrupted — try again."
+            }
             val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.updateprovider", out)
             ctx.startActivity(
-                Intent(Intent.ACTION_VIEW).apply {
+                Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
                     setDataAndType(uri, "application/vnd.android.package-archive")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                 },

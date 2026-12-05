@@ -55,12 +55,38 @@ microphone permission on first launch.
 
 Every push to `main` triggers `.github/workflows/build.yml`:
 
-1. builds **debug + release APK** (ubuntu) and an **unsigned IPA** (macos),
+1. builds **debug + release APK** (ubuntu) and **unsigned + (optionally) fully
+   signed IPA** (macos),
 2. uploads both as workflow artifacts,
 3. refreshes the rolling **`dev-build` prerelease** on the Releases page with
    the fresh APK + IPA — the APK there is a real, installable preview.
 
 Tagging (e.g. `v1.0.0`) publishes a proper GitHub Release with both binaries.
+
+### Fully signed IPA (Apple distribution)
+
+The `ios` job signs the IPA when these **repository secrets** are set:
+
+| Secret | Content |
+| --- | --- |
+| `APPLE_P12_BASE64` | Apple distribution certificate exported as `.p12`, base64-encoded (`base64 -i cert.p12`) |
+| `APPLE_P12_PASSWORD` | the password the `.p12` was exported with |
+| `APPLE_PROFILE_BASE64` | provisioning profile (`.mobileprovision`) for bundle id `com.scriptura.metropulse`, base64-encoded |
+
+With the secrets present the release gains `MetroPulse-1.0.0-signed.ipa`,
+which installs directly on the devices listed in the profile (ad-hoc /
+enterprise distribution). Without them the job still ships the unsigned IPA
+that installs via AltStore, Sideloadly or Xcode. The build fails loudly if
+the profile's bundle id doesn't match `com.scriptura.metropulse`.
+
+### In-app OTA updates
+
+The Android/iOS app checks its own GitHub releases for a newer build (gear
+icon → APP UPDATES; automatic check on launch, toggleable). Android downloads
+the signed release APK and hands it to the system installer (the release APK
+is signed with the committed `metropulse-release.keystore` so updates install
+over the top of the previous build). iOS opens the release page — unsigned
+dev IPAs must be sideloaded, so no silent self-replacement is possible there.
 
 ## Artwork provenance
 

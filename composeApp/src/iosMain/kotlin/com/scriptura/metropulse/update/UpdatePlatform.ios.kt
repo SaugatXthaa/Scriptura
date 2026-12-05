@@ -8,6 +8,8 @@ import platform.Foundation.NSURL
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.create
 import platform.UIKit.UIApplication
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 
 /* iOS OTA plumbing: HTTPS fetch + Safari hand-off. Unsigned dev IPAs cannot
  * be installed in-app, so "install" opens the GitHub release page where the
@@ -29,6 +31,14 @@ actual suspend fun performUpdateInstall(releaseUrl: String, apkUrl: String): Str
 actual fun openInBrowser(url: String) {
     runCatching {
         val nsUrl = NSURL.URLWithString(url) ?: return
-        UIApplication.sharedApplication.openURL(nsUrl)
+        // openURL must be called on the main thread; dispatch when we're not
+        // (e.g. after a background download coroutine resumes on Default).
+        dispatch_async(dispatch_get_main_queue()) {
+            UIApplication.sharedApplication.openURL(
+                nsUrl,
+                options = emptyMap<Any?, Any?>(),
+                completionHandler = null,
+            )
+        }
     }
 }
