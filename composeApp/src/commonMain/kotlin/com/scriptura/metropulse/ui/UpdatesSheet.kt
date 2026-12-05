@@ -65,7 +65,7 @@ fun UpdatesSheet(palette: MetroPalette, onClose: () -> Unit) {
                     style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = palette.dim),
                 )
                 ToggleSwitch(UpdateCenter.autoCheck, palette.acc, palette.faint) {
-                    UpdateCenter.setAutoCheck(!UpdateCenter.autoCheck)
+                    UpdateCenter.toggleAutoCheck()
                 }
             }
             Text(

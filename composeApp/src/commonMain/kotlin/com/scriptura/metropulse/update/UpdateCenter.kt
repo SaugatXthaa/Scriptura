@@ -51,9 +51,10 @@ object UpdateCenter {
         autoCheck = settings.getString("updAuto")?.toBooleanStrictOrNull() ?: true
     }
 
-    fun setAutoCheck(on: Boolean) {
-        autoCheck = on
-        settings?.putString("updAuto", on.toString())
+    /** Toggles the persisted automatic-check preference. */
+    fun toggleAutoCheck() {
+        autoCheck = !autoCheck
+        settings?.putString("updAuto", autoCheck.toString())
     }
 
     fun dismissPrompt() {

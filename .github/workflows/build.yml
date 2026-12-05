@@ -42,7 +42,7 @@ jobs:
       - name: Stamp build ID (OTA fingerprint)
         run: |
           FILE=composeApp/src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt
-          sed -i "s/const val BUILD_ID = \"local\"/const val BUILD_ID = \"dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}\"/" "$FILE"
+          sed -i.bak "s/const val BUILD_ID = \"local\"/const val BUILD_ID = \"dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}\"/" "$FILE" && rm -f "$FILE.bak"
           grep -n "BUILD_ID" "$FILE"
 
       - name: Build debug + release APK
@@ -79,7 +79,7 @@ jobs:
       - name: Stamp build ID (OTA fingerprint)
         run: |
           FILE=composeApp/src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt
-          sed -i "s/const val BUILD_ID = \"local\"/const val BUILD_ID = \"dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}\"/" "$FILE"
+          sed -i.bak "s/const val BUILD_ID = \"local\"/const val BUILD_ID = \"dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}\"/" "$FILE" && rm -f "$FILE.bak"
           grep -n "BUILD_ID" "$FILE"
 
       - name: Build Kotlin/Native framework (iOS device, arm64)
