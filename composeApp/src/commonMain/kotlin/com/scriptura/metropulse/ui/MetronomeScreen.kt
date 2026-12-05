@@ -22,11 +22,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -144,7 +142,9 @@ fun MetronomeScreen(engine: MetronomeEngine, settings: SettingsStore) {
     fun persist() = saveMetroState(settings, st)
 
     Box(Modifier.fillMaxSize().background(palette.bg)) {
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+        // status bar is padded at the App root; the tab bar below handles the
+        // navigation bar inset — no systemBarsPadding here
+        Column(Modifier.fillMaxSize()) {
             MetroTopBar(palette, onOptions = { sheet = "sig" })
             // time signature
             Text(
@@ -466,8 +466,7 @@ private fun ClickSoundSheet(
         Modifier
             .fillMaxWidth()
             .height(400.dp)
-            .background(palette.sheet)
-            .navigationBarsPadding(),
+            .background(palette.sheet),
     ) {
         SheetTitle("CLICK SOUND", palette)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
@@ -555,8 +554,7 @@ private fun SigSheet(
         Modifier
             .fillMaxWidth()
             .height(430.dp)
-            .background(palette.sheet)
-            .navigationBarsPadding(),
+            .background(palette.sheet),
     ) {
         SheetTitle("TIME SIGNATURE", palette)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
@@ -620,7 +618,6 @@ private fun VolumeSheet(palette: MetroPalette, volume: Double, onVolume: (Double
             .fillMaxWidth()
             .height(180.dp)
             .background(palette.sheet)
-            .navigationBarsPadding()
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -649,7 +646,7 @@ private fun ModifySoundScreen(
     onClose: () -> Unit,
     engine: MetronomeEngine,
 ) {
-    Column(Modifier.fillMaxSize().background(palette.bg).systemBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(palette.bg)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

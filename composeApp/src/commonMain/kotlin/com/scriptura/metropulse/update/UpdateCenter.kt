@@ -22,6 +22,7 @@ sealed interface UpdateStatus {
 
 data class AppRelease(
     val tag: String,
+    val version: String?,
     val buildId: String?,
     val releaseUrl: String,
     val apkUrl: String?,
@@ -65,21 +66,39 @@ object UpdateCenter {
         if (status is UpdateStatus.Available) showPrompt = true
     }
 
-    /** Queries GitHub for the rolling dev-build release and compares fingerprints. */
+    /** Queries GitHub for all releases and compares VERSION NUMBERS.
+     *  The prompt must only fire when the newest published version is
+     *  strictly greater than the installed one — same-version builds
+     *  (dev-build refreshes) never nag. */
     suspend fun check() = mutex.withLock {
         status = UpdateStatus.Checking
-        val json = httpGetString(RELEASES_API)
-        val rel = json?.let(::parseLatestDevBuild)
-        if (rel == null) {
+        val json = httpGetString("$RELEASES_API?per_page=30")
+        val rels = json?.let(::parseAllReleases).orEmpty()
+        if (rels.isEmpty()) {
             status = UpdateStatus.Failed("Couldn't reach GitHub releases — check your connection.")
             return
         }
-        release = rel
-        status = if (rel.buildId != null && rel.buildId != BuildInfo.BUILD_ID) {
+        // pick the release carrying the highest version number
+        val best = rels.maxByOrNull { parseVersion(it.version) ?: Triple(-1, -1, -1) }
+        release = best
+        val latest = best?.version?.let(::parseVersion)
+        val current = parseVersion(BuildInfo.VERSION_NAME)
+        status = if (latest != null && current != null && latest > current) {
             UpdateStatus.Available
         } else {
+            release = null // nothing actionable — hide the INSTALL affordances too
             UpdateStatus.UpToDate
         }
+    }
+
+    /** Semantic "major.minor.patch" comparison. Unknown formats sort lowest. */
+    private fun parseVersion(raw: String?): Triple<Int, Int, Int>? {
+        if (raw.isNullOrBlank()) return null
+        val clean = raw.trim().removePrefix("v").removePrefix("V")
+        val parts = clean.split(".")
+        if (parts.isEmpty() || parts.any { it.toIntOrNull() == null }) return null
+        fun p(i: Int) = parts.getOrNull(i)?.toIntOrNull() ?: 0
+        return Triple(p(0), p(1), p(2))
     }
 
     /** Android: downloads the APK and hands it to the system installer.
@@ -100,37 +119,53 @@ object UpdateCenter {
     fun statusLine(): String = when (val s = status) {
         UpdateStatus.Idle -> "Tap CHECK NOW to look for a newer build."
         UpdateStatus.Checking -> "Checking for updates…"
-        UpdateStatus.UpToDate -> "You're on the latest build."
-        UpdateStatus.Available -> "New build ready: ${release?.buildId ?: "unknown"}"
+        UpdateStatus.UpToDate -> "You're on the latest build (v${BuildInfo.VERSION_NAME})."
+        UpdateStatus.Available -> "Version ${release?.version ?: "unknown"} is ready to install"
         UpdateStatus.Downloading -> "Downloading update…"
         is UpdateStatus.Failed -> s.message
     }
 
     /* ── release JSON parsing (kept dependency-free on purpose) ── */
 
-    private fun parseLatestDevBuild(json: String): AppRelease? {
-        val tagRe = Regex("\"tag_name\"\\s*:\\s*\"dev-build\"")
-        val apkRe = Regex("\"browser_download_url\"\\s*:\\s*\"[^\"]+\\.apk\"")
-        val objs = releaseObjects(json)
-        val obj = objs.firstOrNull { tagRe.containsMatchIn(it) }
-            ?: objs.firstOrNull { apkRe.containsMatchIn(it) } // fallback: first release with an APK
-            ?: return null
-        return parseReleaseObject(obj)
-    }
+    private fun parseAllReleases(json: String): List<AppRelease> =
+        releaseObjects(json).mapNotNull(::releaseFromObject)
 
-    private fun parseReleaseObject(obj: String): AppRelease {
-        val releaseUrl = jsonStringField(obj, "html_url") ?: "https://github.com/$REPO/releases"
+    private fun releaseFromObject(obj: String): AppRelease? {
+        val tag = jsonStringField(obj, "tag_name") ?: return null
+        if (jsonStringField(obj, "draft") == "true") return null
         val body = jsonStringField(obj, "body")
+        val releaseUrl = jsonStringField(obj, "html_url") ?: "https://github.com/$REPO/releases"
+        // tagged releases (v1.2.1) carry the version in the tag itself;
+        // the rolling dev-build prerelease carries it in the notes body.
+        val version = if (tag.matches(Regex("v?[0-9]+(\\.[0-9]+)+"))) {
+            tag.removePrefix("v").removePrefix("V")
+        } else {
+            body?.let { Regex("Version:\\s*v?([0-9]+(\\.[0-9]+)+)").find(it)?.groupValues?.get(1) }
+        }
         val buildId = body?.let { Regex("Build ID:\\s*([A-Za-z0-9._-]+)").find(it)?.groupValues?.get(1) }
         val apkUrls = Regex("\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.apk)\"")
             .findAll(obj).map { it.groupValues[1] }.toList()
-        val ipaUrl = Regex("\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.ipa)\"")
-            .find(obj)?.groupValues?.get(1)
-        // Prefer the signed release APK for OTA (stable signature across builds).
-        val apkUrl = apkUrls.firstOrNull { !it.contains("unsigned") && !it.contains("debug") }
-            ?: apkUrls.firstOrNull()
+        val ipaUrls = Regex("\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.ipa)\"")
+            .findAll(obj).map { it.groupValues[1] }.toList()
+        // Prefer the matching signed release APK for OTA (stable signature across
+        // builds; the dev-build can carry stale assets from older versions).
+        fun pick(urls: List<String>, signedHint: String?) =
+            urls.firstOrNull { u ->
+                version != null && u.contains(version) &&
+                    !u.contains("unsigned") && !u.contains("debug") &&
+                    (signedHint == null || (u.contains(signedHint) && !u.contains("unsigned")))
+            }
+            ?: urls.firstOrNull { u -> version != null && u.contains(version) && !u.contains("debug") }
+            ?: urls.firstOrNull { !it.contains("unsigned") && !it.contains("debug") }
+            ?: urls.firstOrNull()
+        val apkUrl = pick(apkUrls, null)
+        // Prefer the fully signed IPA when present.
+        val ipaUrl = ipaUrls.firstOrNull { u ->
+            version != null && u.contains(version) && u.contains("signed") && !u.contains("unsigned")
+        } ?: pick(ipaUrls, null)
         return AppRelease(
-            tag = jsonStringField(obj, "tag_name") ?: "dev-build",
+            tag = tag,
+            version = version,
             buildId = buildId,
             releaseUrl = releaseUrl,
             apkUrl = apkUrl,

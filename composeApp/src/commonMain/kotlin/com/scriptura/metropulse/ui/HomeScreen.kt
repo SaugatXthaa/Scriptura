@@ -67,7 +67,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(20.dp))
                 ReadingProgressSection(store, onReadChapter)
                 Spacer(Modifier.height(28.dp))
-                VerseOfTheDaySection(store, onReadChapter)
+                VerseOfTheDaySection(store)
                 Spacer(Modifier.height(28.dp))
                 QuickAccessSection(store, onOpenTab, onOpenGuitarTool)
                 Spacer(Modifier.height(28.dp))
@@ -202,10 +202,9 @@ private fun ReadingProgressSection(store: ScripturaStore, onReadChapter: (String
 /* ── Verse of the Day (web: Home section + zB card) ────────────────────── */
 
 @Composable
-private fun VerseOfTheDaySection(store: ScripturaStore, onReadChapter: (String, Int) -> Unit) {
+private fun VerseOfTheDaySection(store: ScripturaStore) {
     val day = remember { dayOfYearUtc() }
     val v = DAILY_VERSES[day % DAILY_VERSES.size]
-    var saved by remember(v.bookId) { mutableStateOf(store.isBookmarked(v.bookId, v.chapter, v.verse)) }
 
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -214,16 +213,15 @@ private fun VerseOfTheDaySection(store: ScripturaStore, onReadChapter: (String, 
             Text("Verse of the Day", fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
         }
         Spacer(Modifier.height(12.dp))
+        // web YB section 2: quote + ref, divider, Nepali quote + ref — no action footer
         ScCard {
             Column(Modifier.padding(20.dp)) {
-                ScGoldLabel("Verse of the Day")
-                Spacer(Modifier.height(12.dp))
                 Text(
                     "\u201C${v.text}\u201D",
                     fontFamily = ScDisplay, fontSize = 16.sp, fontStyle = FontStyle.Italic, lineHeight = 26.sp,
                     color = scColors().foreground.copy(alpha = 0.9f),
                 )
-                Text("— ${v.ref} (KJV)", fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg, modifier = Modifier.padding(top = 10.dp))
+                Text("— ${v.ref}", fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg, modifier = Modifier.padding(top = 10.dp))
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -238,42 +236,6 @@ private fun VerseOfTheDaySection(store: ScripturaStore, onReadChapter: (String, 
                     color = scColors().foreground.copy(alpha = 0.85f),
                 )
                 Text("— ${v.refNe}", fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg, modifier = Modifier.padding(top = 8.dp))
-            }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(scColors().muted.copy(alpha = 0.2f))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    Modifier.clickable { onReadChapter(v.bookId, v.chapter) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ScBibleIcon(Modifier.size(14.dp), scColors().mutedFg)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Read Chapter", fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
-                }
-                Row(
-                    Modifier
-                        .clickable {
-                            saved = store.toggleBookmark(
-                                com.scriptura.metropulse.core.Bookmark(v.bookId, v.chapter, v.verse, v.bookName, v.text, "BSB"),
-                            )
-                        }
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (saved) Color(0x14EF4444) else Color.Transparent)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ScBookmarkIcon(
-                        Modifier.size(14.dp),
-                        if (saved) Color(0xFFEF4444) else scColors().mutedFg,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (saved) "Saved" else "Save Verse", fontFamily = ScBody, fontSize = 12.sp, color = if (saved) Color(0xFFEF4444) else scColors().mutedFg)
-                }
             }
         }
     }

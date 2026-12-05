@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -213,7 +212,8 @@ fun HeadsSection(
 
     BoxWithConstraints(
         modifier.then(
-            if (fullPage) Modifier.fillMaxSize().background(TunerColors.pageBg).statusBarsPadding()
+            // status bar is padded at the App root — no extra inset here
+            if (fullPage) Modifier.fillMaxSize().background(TunerColors.pageBg)
             else Modifier.fillMaxWidth()
         ),
         contentAlignment = Alignment.Center,

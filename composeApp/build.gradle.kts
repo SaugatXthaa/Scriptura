@@ -55,7 +55,10 @@ android {
         targetSdk = 35
         // CI passes -PappVersionCode=<run number> so every OTA build outranks the last.
         versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = "1.2.0"
+        // single source of truth: BuildInfo.VERSION_NAME (read from the source file)
+        versionName = Regex("VERSION_NAME = \"([0-9.]+)\"")
+            .find(file("src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt").readText())
+            ?.groupValues?.get(1) ?: "1.2.1"
     }
 
     signingConfigs {

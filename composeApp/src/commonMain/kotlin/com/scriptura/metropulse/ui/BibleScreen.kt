@@ -11,14 +11,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.scriptura.metropulse.audio.AudioStreamPlayer
 import com.scriptura.metropulse.audio.createAudioStreamPlayer
 import com.scriptura.metropulse.bible.BIBLE_TRANSLATIONS
@@ -97,12 +99,22 @@ fun BibleScreen(
     var transId by remember { mutableStateOf("BSB") }
     var trans2Id by remember { mutableStateOf("NNRV") }
     var sideBySide by remember { mutableStateOf(false) }
+    // WH dropdown visibility (web: one open at a time)
     var showBooks by remember { mutableStateOf(false) }
+    var showChapters by remember { mutableStateOf(false) }
+    var showVerses by remember { mutableStateOf(false) }
     var showTrans by remember { mutableStateOf(false) }
+    var showTrans2 by remember { mutableStateOf(false) }
+    var focusVerse by remember { mutableIntStateOf(0) } // selected verse for the "v. N" button
     var verses by remember { mutableStateOf<List<BibleVerse>>(emptyList()) }
     var verses2 by remember { mutableStateOf<List<BibleVerse>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableIntStateOf(0) }
+    // audio state lives at screen level so playback keeps going while the
+    // LazyColumn virtualizes the Audio Bible bar away on long chapters
+    val audio = remember { AudioState() }
+    val audioPlayer = remember { createAudioStreamPlayer() }
+    DisposableEffect(Unit) { onDispose { audioPlayer.stop() } }
 
     // external navigation (Home "Read Chapter") re-opens the sheet target
     LaunchedEffect(initialBook, initialChapter) {
@@ -127,6 +139,7 @@ fun BibleScreen(
         if (got.isNotEmpty()) store.markChapterRead(b.id, chapter)
         if (sideBySide) verses2 = BibleRepo.chapter(b.id, chapter, trans2Id) else verses2 = emptyList()
         loading = false
+        focusVerse = 0
     }
 
     val bk = book
@@ -135,33 +148,118 @@ fun BibleScreen(
     val isNe = tr.nepali
 
     Column(Modifier.fillMaxSize().background(scColors().background)) {
-        // ── top bar (web: sticky header) ──────────────────────────────────
+        // ── top bar (web: WH book/chapter/verse dropdowns + SBS + M2) ──────
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(scColors().muted.copy(alpha = 0.4f))
-                    .clickable { showBooks = true }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                ScBibleIcon(Modifier.size(14.dp), scColors().mutedFg)
-                Text(
-                    if (bk != null) "${bk.name} $chapter" else "Select book",
-                    fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                    color = scColors().foreground, maxLines = 1,
-                )
-                ScChevronDown(Modifier.size(12.dp), scColors().mutedFg)
+            // Book dropdown button (web WH: icon + name + chevron, bordered)
+            Box {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, if (showBooks) scColors().primary else scColors().border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                        .background(if (showBooks) scColors().primary.copy(alpha = 0.1f) else Color.Transparent)
+                        .clickable {
+                            showBooks = !showBooks
+                            showChapters = false; showVerses = false; showTrans = false; showTrans2 = false
+                        }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ScBibleIcon(Modifier.size(13.dp), scColors().mutedFg)
+                    Text(
+                        bk?.name ?: "Book",
+                        fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                        color = scColors().foreground, maxLines = 1,
+                        modifier = Modifier.widthIn(max = 90.dp),
+                    )
+                    ScChevronDown(Modifier.size(12.dp), scColors().mutedFg)
+                }
+                if (showBooks) {
+                    DropdownPopup(onDismiss = { showBooks = false }) {
+                        BooksDropdown(bk?.id) { b ->
+                            showBooks = false
+                            book = b
+                            chapter = 1
+                            // web WH: picking a book auto-opens the chapter grid
+                            showChapters = b.chapters > 1
+                            reloadKey++
+                        }
+                    }
+                }
+            }
+            // Chapter dropdown (web: "Ch. N" — only once a book is picked)
+            if (bk != null) {
+                Box {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, if (showChapters) scColors().primary else scColors().border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                            .background(if (showChapters) scColors().primary.copy(alpha = 0.1f) else Color.Transparent)
+                            .clickable {
+                                showChapters = !showChapters
+                                showBooks = false; showVerses = false; showTrans = false; showTrans2 = false
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Ch. $chapter",
+                            fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                            color = scColors().foreground,
+                        )
+                        ScChevronDown(Modifier.size(12.dp), scColors().mutedFg)
+                    }
+                    if (showChapters) {
+                        DropdownPopup(onDismiss = { showChapters = false }) {
+                            GridDropdown("Select Chapter", (1..bk.chapters).toList(), chapter) { c ->
+                                showChapters = false
+                                chapter = c
+                                reloadKey++
+                            }
+                        }
+                    }
+                }
+            }
+            // Verse dropdown (web: "v. N" — once the chapter has verses)
+            if (verses.isNotEmpty()) {
+                Box {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, if (showVerses) scColors().primary else scColors().border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                            .background(if (showVerses) scColors().primary.copy(alpha = 0.1f) else Color.Transparent)
+                            .clickable {
+                                showVerses = !showVerses
+                                showBooks = false; showChapters = false; showTrans = false; showTrans2 = false
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (focusVerse > 0) "v. $focusVerse" else "Verse",
+                            fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                            color = scColors().foreground,
+                        )
+                        ScChevronDown(Modifier.size(12.dp), scColors().mutedFg)
+                    }
+                    if (showVerses) {
+                        DropdownPopup(onDismiss = { showVerses = false }) {
+                            GridDropdown("Select Verse", verses.map { it.verse }, focusVerse) { v ->
+                                showVerses = false
+                                focusVerse = v
+                            }
+                        }
+                    }
+                }
             }
             Spacer(Modifier.weight(1f))
-            // single / side-by-side toggle
+            // single / side-by-side toggle (web: ghost icon button)
             ScIconButton(
                 { m2, c2 -> if (sideBySide) ScLyricsIcon(m2, c2) else ScBibleIcon(m2, c2) },
                 {
@@ -170,115 +268,170 @@ fun BibleScreen(
                 },
                 tint = if (sideBySide) scColors().primary else scColors().mutedFg,
             )
-            // translation button
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, scColors().border, RoundedCornerShape(10.dp))
-                    .clickable { showTrans = true }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                ScSearchIcon(Modifier.size(13.dp), scColors().mutedFg)
-                Text(tr.name, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
-            }
-        }
-        // breadcrumb (web: px-4 pb-2 text-xs muted)
-        Text(
-            if (bk != null) {
-                val name = if (isNe) bk.nepali else bk.name
-                "$name · ${if (isNe) "अध्याय $chapter" else "Chapter $chapter"} · ${tr.name}"
-            } else "Select a book to begin",
-            fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-
-        Box(Modifier.weight(1f)) {
-            if (bk == null) {
-                BibleHomeEmpty(store, onPick = { showBooks = true })
-            } else {
-                Column(
+            // translation dropdowns (web M2: search icon + name)
+            Box {
+                Row(
                     Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(bottom = 24.dp),
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, if (showTrans) scColors().primary else scColors().border, RoundedCornerShape(10.dp))
+                        .clickable {
+                            showTrans = !showTrans
+                            showBooks = false; showChapters = false; showVerses = false; showTrans2 = false
+                        }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    // chapter header (web: text-center py-8)
-                    Column(
-                        Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            (if (sideBySide) "${tr.name} · ${tr2.name}" else tr.name).uppercase(),
-                            fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 2.sp, color = scColors().accent,
-                        )
-                        Text(
-                            if (isNe) bk.nepali else bk.name,
-                            fontFamily = ScDisplay,
-                            fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
-                            color = scColors().foreground,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                            Box(Modifier.size(40.dp, 1.dp).background(scColors().border))
-                            Text(
-                                if (isNe) "अध्याय $chapter" else "Chapter $chapter",
-                                fontFamily = ScDisplay, fontSize = 17.sp, color = scColors().mutedFg,
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                            )
-                            Box(Modifier.size(40.dp, 1.dp).background(scColors().border))
+                    ScSearchIcon(Modifier.size(13.dp), scColors().mutedFg)
+                    Text(tr.name, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
+                }
+                if (showTrans) {
+                    DropdownPopup(onDismiss = { showTrans = false }, endAligned = true) {
+                        TranslationsDropdown(transId) {
+                            transId = it
+                            showTrans = false
+                            reloadKey++
                         }
                     }
-                    // Audio Bible (BSB/KJV only, like the web hasAudio flag)
-                    AudioBibleBar(bk.id, chapter, transId)
-                    if (loading && verses.isEmpty()) {
-                        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            repeat(6) {
-                                Box(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(6.dp)).background(scColors().muted))
+                }
+            }
+            if (sideBySide) {
+                Box {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, if (showTrans2) scColors().primary else scColors().border, RoundedCornerShape(10.dp))
+                            .clickable {
+                                showTrans2 = !showTrans2
+                                showBooks = false; showChapters = false; showVerses = false; showTrans = false
                             }
-                        }
-                    } else if (verses.isEmpty()) {
-                        ScEmptyState(
-                            { m2, c2 -> ScBibleIcon(m2, c2) },
-                            if (isNe) "अध्याय चयन गर्नुहोस्" else "Chapter unavailable",
-                            if (isNe) "पढ्न सुरु गर्न एउटा पुस्तक र अध्याय छान्नुहोस्।" else "This chapter could not be loaded — check your connection, or try another translation.",
-                        )
-                    } else {
-                        Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            verses.forEach { v ->
-                                VerseRow(
-                                    verse = v,
-                                    book = bk,
-                                    chapter = chapter,
-                                    translation = transId,
-                                    parallel = if (sideBySide) verses2.firstOrNull { it.verse == v.verse } else null,
-                                    store = store,
-                                    onNavigate = { bid, ch ->
-                                        BIBLE_ALL_BOOKS.firstOrNull { it.id == bid }?.let {
-                                            book = it; chapter = ch; reloadKey++
-                                        }
-                                    },
-                                )
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        ScSearchIcon(Modifier.size(13.dp), scColors().mutedFg)
+                        Text(tr2.name, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
+                    }
+                    if (showTrans2) {
+                        DropdownPopup(onDismiss = { showTrans2 = false }, endAligned = true) {
+                            TranslationsDropdown(trans2Id) {
+                                trans2Id = it
+                                showTrans2 = false
+                                reloadKey++
                             }
                         }
                     }
                 }
             }
         }
+        // breadcrumb (web: BookName bold · Chapter N · translation in accent)
+        if (bk != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val name = if (isNe) bk.nepali else bk.name
+                Text(name, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
+                Text("·", fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
+                Text(
+                    if (isNe) "अध्याय $chapter" else "Chapter $chapter",
+                    fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg,
+                )
+                Text("·", fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
+                Text(tr.name, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().accent)
+            }
+        } else {
+            Text(
+                "Select a book to begin",
+                fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+
+        Box(Modifier.weight(1f)) {
+            if (bk == null) {
+                BibleHomeEmpty(store, onPick = { showBooks = true })
+            } else {
+                val listState = rememberLazyListState()
+                // "v. N" jump — scroll the verse below the two header items
+                LaunchedEffect(focusVerse) {
+                    if (focusVerse > 0) {
+                        val idx = verses.indexOfFirst { it.verse == focusVerse }
+                        if (idx >= 0) listState.animateScrollToItem(idx + 2)
+                    }
+                }
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                    // chapter header (web: text-center py-8)
+                    item(key = "header") {
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                (if (sideBySide) "${tr.name} · ${tr2.name}" else tr.name).uppercase(),
+                                fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 2.sp, color = scColors().accent,
+                            )
+                            Text(
+                                if (isNe) bk.nepali else bk.name,
+                                fontFamily = ScDisplay,
+                                fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
+                                color = scColors().foreground,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                                Box(Modifier.size(40.dp, 1.dp).background(scColors().border))
+                                Text(
+                                    if (isNe) "अध्याय $chapter" else "Chapter $chapter",
+                                    fontFamily = ScDisplay, fontSize = 17.sp, color = scColors().mutedFg,
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                )
+                                Box(Modifier.size(40.dp, 1.dp).background(scColors().border))
+                            }
+                        }
+                    }
+                    // Audio Bible (BSB/KJV only, like the web hasAudio flag)
+                    item(key = "audio") { AudioBibleBar(bk.id, chapter, transId, audio, audioPlayer) }
+                    if (loading && verses.isEmpty()) {
+                        item(key = "loading") {
+                            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                repeat(6) {
+                                    Box(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(6.dp)).background(scColors().muted))
+                                }
+                            }
+                        }
+                    } else if (verses.isEmpty()) {
+                        item(key = "empty") {
+                            ScEmptyState(
+                                { m2, c2 -> ScBibleIcon(m2, c2) },
+                                if (isNe) "अध्याय चयन गर्नुहोस्" else "Chapter unavailable",
+                                if (isNe) "पढ्न सुरु गर्न एउटा पुस्तक र अध्याय छान्नुहोस्।" else "This chapter could not be loaded — check your connection, or try another translation.",
+                            )
+                        }
+                    } else {
+                        items(verses, key = { "${transId}-${it.verse}" }) { v ->
+                            VerseRow(
+                                verse = v,
+                                book = bk,
+                                chapter = chapter,
+                                translation = transId,
+                                parallel = if (sideBySide) verses2.firstOrNull { it.verse == v.verse } else null,
+                                store = store,
+                                onNavigate = { bid, ch ->
+                                    BIBLE_ALL_BOOKS.firstOrNull { it.id == bid }?.let {
+                                        book = it; chapter = ch; reloadKey++
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    item(key = "bottom") { Spacer(Modifier.height(24.dp)) }
+                }
+            }
+        }
     }
 
-    if (showBooks) {
-        BooksSheet(book?.id, onSelect = { b, ch ->
-            book = b; chapter = ch; showBooks = false; reloadKey++
-        }, onDismiss = { showBooks = false })
-    }
-    if (showTrans) {
-        TranslationsSheet(transId, onSelect = {
-            transId = it; showTrans = false; reloadKey++
-        }, onDismiss = { showTrans = false })
-    }
 }
 
 /* ── empty state when no book selected (web zB) ────────────────────────── */
@@ -332,11 +485,31 @@ private fun BibleHomeEmpty(store: ScripturaStore, onPick: () -> Unit) {
                     Spacer(Modifier.width(6.dp))
                     Text("Read Chapter", fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
                 }
+                var savedVod by remember { mutableStateOf(store.isBookmarked(v.bookId, v.chapter, v.verse)) }
+                Row(
+                    Modifier
+                        .clickable {
+                            savedVod = store.toggleBookmark(
+                                com.scriptura.metropulse.core.Bookmark(v.bookId, v.chapter, v.verse, v.bookName, v.text, "BSB"),
+                            )
+                        }
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (savedVod) Color(0x14EF4444) else Color.Transparent)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ScBookmarkIcon(
+                        Modifier.size(14.dp),
+                        if (savedVod) Color(0xFFEF4444) else scColors().mutedFg,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (savedVod) "Saved" else "Save Verse", fontFamily = ScBody, fontSize = 12.sp, color = if (savedVod) Color(0xFFEF4444) else scColors().mutedFg)
+                }
             }
         }
         Spacer(Modifier.height(20.dp))
         Text(
-            "Select a book to begin reading",
+            "Select a book from the sidebar to begin reading",
             fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg,
         )
     }
@@ -346,43 +519,44 @@ private fun BibleHomeEmpty(store: ScripturaStore, onPick: () -> Unit) {
 
 private const val AUDIO_SPEEDS = "0.75,1,1.25,1.5,2"
 
+/* Audio state hoisted to the screen so playback survives the LazyColumn
+ * virtualizing the bar away on long chapters (Psalms 119 etc.). */
+class AudioState {
+    var url by mutableStateOf<String?>(null)
+    var playing by mutableStateOf(false)
+    var pos by mutableStateOf(0f)
+    var dur by mutableStateOf(-1f)
+    var speed by mutableStateOf(1f)
+}
+
 @Composable
-private fun AudioBibleBar(bookId: String, chapter: Int, transId: String) {
+private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, audio: AudioState, player: AudioStreamPlayer) {
     val hasAudio = transId == "BSB" || transId == "KJV"
     if (!hasAudio) return
-    val player = remember { createAudioStreamPlayer() }
-    var playing by remember { mutableStateOf(false) }
-    var pos by remember { mutableStateOf(0f) }
-    var dur by remember { mutableStateOf(-1f) }
-    var speed by remember { mutableStateOf(1f) }
-    var url by remember { mutableStateOf<String?>(null) }
-    var loadingAudio by remember { mutableStateOf(true) }
 
     val upper = com.scriptura.metropulse.core.BIBLE_BOOK_ID_UPPER[bookId] ?: return
 
     LaunchedEffect(bookId, chapter, transId) {
-        url = when (transId) {
+        audio.url = when (transId) {
             "BSB" -> "https://audio.bible.helloao.org/api/BSB/$upper/$chapter/audio/david.mp3"
             else -> null // KJV audio resolved lazily on first play
         }
-        loadingAudio = false
         player.stop()
-        playing = false
-        pos = 0f
-        dur = -1f
+        audio.playing = false
+        audio.pos = 0f
+        audio.dur = -1f
     }
-    DisposableEffect(Unit) { onDispose { player.stop() } }
 
-    LaunchedEffect(playing) {
-        while (playing) {
+    LaunchedEffect(audio.playing) {
+        while (audio.playing) {
             val p = player.position()
-            pos = p.first
-            if (p.second > 0) dur = p.second
+            audio.pos = p.first
+            if (p.second > 0) audio.dur = p.second
             kotlinx.coroutines.delay(500)
         }
     }
 
-    val audioUrl = url
+    val audioUrl = audio.url
     Box(
         Modifier
             .fillMaxWidth()
@@ -411,24 +585,24 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String) {
                                 val resolved = audioUrl
                                     ?: if (transId == "KJV") "https://audio.bible.helloao.org/api/eng_kjv/$upper/$chapter/audio/wordproject.mp3" else null
                                 if (resolved != null) {
-                                    if (playing) {
-                                        player.pause(); playing = false
+                                    if (audio.playing) {
+                                        player.pause(); audio.playing = false
                                     } else {
-                                        url = resolved
-                                        player.play(resolved); playing = true
+                                        audio.url = resolved
+                                        player.play(resolved); audio.playing = true
                                     }
                                 }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (playing) {
+                        if (audio.playing) {
                             ScPauseIcon(Modifier.size(14.dp), scColors().primaryFg)
                         } else {
                             ScPlayIcon(Modifier.size(14.dp), scColors().primaryFg)
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    Text(fmtTime(pos), fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+                    Text(fmtTime(audio.pos), fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
                     // seekable progress bar
                     Box(
                         Modifier
@@ -437,21 +611,21 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String) {
                             .clip(RoundedCornerShape(50))
                             .background(scColors().border),
                     ) {
-                        val frac = if (dur > 0) (pos / dur).coerceIn(0f, 1f) else 0f
+                        val frac = if (audio.dur > 0) (audio.pos / audio.dur).coerceIn(0f, 1f) else 0f
                         Box(Modifier.fillMaxWidth(frac).height(6.dp).clip(RoundedCornerShape(50)).background(scColors().accent))
                     }
                     Spacer(Modifier.width(8.dp))
-                    Text(fmtTime(if (dur > 0) dur else 0f), fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg, modifier = Modifier.width(34.dp))
+                    Text(fmtTime(if (audio.dur > 0) audio.dur else 0f), fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg, modifier = Modifier.width(34.dp))
                     Spacer(Modifier.width(6.dp))
                     AUDIO_SPEEDS.split(",").forEach { s ->
                         val rate = s.toFloat()
-                        val active = speed == rate
+                        val active = audio.speed == rate
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(if (active) scColors().primary else scColors().muted)
                                 .clickable {
-                                    speed = rate
+                                    audio.speed = rate
                                     player.setSpeed(rate)
                                 }
                                 .padding(horizontal = 6.dp, vertical = 3.dp),
@@ -753,98 +927,146 @@ private fun NoteField(initial: String, onSave: (String) -> Unit) {
     }
 }
 
-/* ── books + chapters sheet (web S8) ───────────────────────────────────── */
+/* ── header dropdowns (web WH + M2) ────────────────────────────────────── */
 
+/* Popup anchored below a header button (web: absolute top-full left-0 mt-1).
+ * focusable=true makes an outside tap fire onDismissRequest. */
 @Composable
-private fun BooksSheet(selectedId: String?, onSelect: (BibleBook, Int) -> Unit, onDismiss: () -> Unit) {
-    var book by remember { mutableStateOf(selectedId) }
-    var section by remember { mutableStateOf("ot") }
-    ScSheet(open = true, onDismiss = onDismiss, title = "Bible") {
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ScChip("Old Testament", section == "ot") { section = "ot" }
-            ScChip("New Testament", section == "nt") { section = "nt" }
-        }
-        Spacer(Modifier.height(10.dp))
-        val list = if (section == "ot") BIBLE_OLD_TESTAMENT else BIBLE_NEW_TESTAMENT
-        Column(Modifier.height(440.dp)) {
-            LazyColumn {
-                items(list, key = { it.id }) { b ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                book = b.id
-                            }
-                            .background(if (book == b.id) scColors().primary.copy(alpha = 0.08f) else Color.Transparent)
-                            .padding(horizontal = 20.dp, vertical = 11.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(b.name, fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
-                            Spacer(Modifier.width(8.dp))
-                            Text(b.nepali, fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
-                        }
-                        Text("${b.chapters}", fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
-                    }
-                    ScDivider(alpha = 0.3f)
-                }
+private fun DropdownPopup(endAligned: Boolean = false, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Popup(
+        alignment = if (endAligned) Alignment.BottomEnd else Alignment.BottomStart,
+        offset = androidx.compose.ui.unit.IntOffset(0, 6),
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
+    ) { content() }
+}
+
+/* Book picker (web WH): single scrollable list with OLD/NEW TESTAMENT
+ * sections; rows show "Name (chapters)" and highlight the selection. */
+@Composable
+private fun BooksDropdown(selectedId: String?, onSelect: (BibleBook) -> Unit) {
+    Column(
+        Modifier
+            .width(256.dp)
+            .heightIn(max = 320.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(scColors().card)
+            .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 4.dp),
+    ) {
+        @Composable fun section(label: String, books: List<BibleBook>) {
+            Text(
+                label.uppercase(),
+                fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.2.sp, color = scColors().mutedFg,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(scColors().muted.copy(alpha = 0.4f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+            books.forEach { b ->
+                val active = b.id == selectedId
+                Text(
+                    "${b.name} (${b.chapters})",
+                    fontFamily = ScBody,
+                    fontSize = 12.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (active) scColors().primary else scColors().foreground,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (active) scColors().primary.copy(alpha = 0.1f) else Color.Transparent)
+                        .clickable { onSelect(b) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
             }
-            if (book != null) {
-                val b = BIBLE_ALL_BOOKS.first { it.id == book }
-                Row(
-                    Modifier.fillMaxWidth().background(scColors().card).padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        "${b.name} — select chapter",
-                        fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scColors().primary,
-                    )
-                }
-                LazyVerticalGrid(columns = GridCells.Fixed(6), modifier = Modifier.height(180.dp)) {
-                    items((1..b.chapters).toList()) { ch ->
+        }
+        section("Old Testament", BIBLE_OLD_TESTAMENT)
+        section("New Testament", BIBLE_NEW_TESTAMENT)
+    }
+}
+
+/* Chapter / verse picker (web WH): 5-column grid, selected cell filled. */
+@Composable
+private fun GridDropdown(title: String, values: List<Int>, selected: Int, onSelect: (Int) -> Unit) {
+    Column(
+        Modifier
+            .width(208.dp)
+            .heightIn(max = 288.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(scColors().card)
+            .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .padding(8.dp),
+    ) {
+        Text(
+            title.uppercase(),
+            fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp, color = scColors().mutedFg,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+        )
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            values.chunked(5).forEach { rowVals ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    rowVals.forEach { v ->
+                        val active = v == selected
                         Box(
                             Modifier
-                                .padding(3.dp)
+                                .weight(1f)
+                                .height(32.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(scColors().muted)
-                                .clickable { onSelect(b, ch) }
-                                .padding(vertical = 9.dp),
+                                .background(if (active) scColors().primary else scColors().muted.copy(alpha = 0.6f))
+                                .clickable { onSelect(v) },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("$ch", fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
+                            Text(
+                                "$v",
+                                fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                                color = if (active) scColors().primaryFg else scColors().foreground,
+                            )
                         }
                     }
                 }
+                Spacer(Modifier.height(4.dp))
             }
         }
     }
 }
 
-/* ── translations sheet (web M2 dropdown) ──────────────────────────────── */
-
+/* Translation picker (web M2): English group, then Nepali, with the
+ * audio badge and a check on the active row. */
 @Composable
-private fun TranslationsSheet(current: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
-    ScSheet(open = true, onDismiss = onDismiss, title = "Translation") {
-        Column(Modifier.padding(horizontal = 16.dp).height(430.dp)) {
-            LazyColumn {
-                val en = BIBLE_TRANSLATIONS.filter { !it.nepali }
-                val ne = BIBLE_TRANSLATIONS.filter { it.nepali }
-                item {
-                    Text("English", fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg, modifier = Modifier.padding(vertical = 6.dp))
-                }
-                items(en, key = { it.id }) { t ->
-                    TranslationRow(t.id, t.name, t.fullName, t.id == "BSB" || t.id == "KJV", current == t.id) { onSelect(t.id) }
-                    ScDivider(alpha = 0.3f)
-                }
-                item {
-                    Text("नेपाली (Nepali)", fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-                }
-                items(ne, key = { it.id }) { t ->
-                    TranslationRow(t.id, t.name, t.fullName, false, current == t.id) { onSelect(t.id) }
-                    ScDivider(alpha = 0.3f)
-                }
-            }
+private fun TranslationsDropdown(current: String, onSelect: (String) -> Unit) {
+    Column(
+        Modifier
+            .width(256.dp)
+            .heightIn(max = 360.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(scColors().card)
+            .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 4.dp),
+    ) {
+        val en = BIBLE_TRANSLATIONS.filter { !it.nepali }
+        val ne = BIBLE_TRANSLATIONS.filter { it.nepali }
+        Text(
+            "English",
+            fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp, color = scColors().mutedFg,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+        en.forEach { t ->
+            TranslationRow(t.id, t.name, t.fullName, t.id == "BSB" || t.id == "KJV", current == t.id) { onSelect(t.id) }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(scColors().border.copy(alpha = 0.4f)).padding(vertical = 2.dp))
+        Text(
+            "नेपाली (Nepali)",
+            fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp, color = scColors().mutedFg,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+        ne.forEach { t ->
+            TranslationRow(t.id, t.name, t.fullName, false, current == t.id) { onSelect(t.id) }
         }
     }
 }
@@ -856,12 +1078,12 @@ private fun TranslationRow(id: String, name: String, fullName: String, audio: Bo
             .fillMaxWidth()
             .clickable { onClick() }
             .background(if (active) scColors().accent.copy(alpha = 0.15f) else Color.Transparent)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(name, fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
+                Text(name, fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
                 if (audio) {
                     Spacer(Modifier.width(6.dp))
                     Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0x1422C55E)).padding(horizontal = 6.dp, vertical = 1.dp)) {
@@ -869,7 +1091,7 @@ private fun TranslationRow(id: String, name: String, fullName: String, audio: Bo
                     }
                 }
             }
-            Text(fullName, fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
+            Text(fullName, fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg)
         }
         if (active) Text("✓", fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = scColors().primary)
     }

@@ -15,10 +15,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -102,7 +100,8 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
     }
 
     Box(Modifier.fillMaxSize().background(TunerColors.pageBg)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        // status bar is padded at the App root — do NOT pad again here
+        Column(Modifier.fillMaxSize()) {
             // top bar — Tuner title + instrument pill (reference) + menu
             Row(
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp).height(42.dp),
@@ -191,7 +190,6 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
-                    .statusBarsPadding()
                     .padding(top = 56.dp)
                     .padding(horizontal = 24.dp)
                     .clip(RoundedCornerShape(12.dp))
@@ -226,7 +224,6 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                 Row(
                     Modifier
                         .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
                         .padding(bottom = 8.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
@@ -303,7 +300,7 @@ fun InstrumentPicker(
     onSelect: (com.scriptura.metropulse.core.HeadDef, com.scriptura.metropulse.core.Tuning) -> Unit,
     onClose: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().background(TunerColors.sheetBg).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(TunerColors.sheetBg)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -318,7 +315,7 @@ fun InstrumentPicker(
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 12.dp).navigationBarsPadding(),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
         ) {
             TUNING_FAMILIES.forEach { f ->
                 Text(

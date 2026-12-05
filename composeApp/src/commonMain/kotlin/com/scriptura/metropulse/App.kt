@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -119,7 +120,11 @@ fun App() {
     }
 
     androidx.compose.runtime.CompositionLocalProvider(LocalScriptura provides theme) {
-        Column(Modifier.fillMaxSize().background(theme.background)) {
+        // statusBarsPadding keeps ALL tab content (top bars, option pills,
+        // settings icons) below the phone's status bar — edge-to-edge is
+        // enforced on Android 15, so without this the header draws behind
+        // the clock/battery. Per-screen insets were removed accordingly.
+        Column(Modifier.fillMaxSize().background(theme.background).statusBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (overlay) {
                     Overlay.PRAYER -> PrayerScreen(store, dark) { overlay = Overlay.NONE }
@@ -211,7 +216,7 @@ fun App() {
                     style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = theme.accent),
                 )
                 Text(
-                    "Scriptura ${rel?.tag ?: ""} is ready to install (current build: ${BuildInfo.BUILD_ID}).",
+                    "Version ${rel?.version ?: ""} is ready to install (you have ${BuildInfo.VERSION_NAME}).",
                     style = TextStyle(fontSize = 14.sp, color = theme.foreground),
                     modifier = Modifier.padding(top = 10.dp),
                 )

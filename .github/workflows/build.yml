@@ -16,6 +16,9 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-latest
+    # preview job reads the app version from here
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -23,6 +26,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Compute app version
+        id: version
+        run: |
+          FILE=composeApp/src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt
+          VERSION=$(grep -oE 'VERSION_NAME = "[0-9.]+"' "$FILE" | cut -d '"' -f2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "App version: $VERSION"
 
       # The ubuntu-latest runner image ships a full Android SDK. The old
       # android-actions/setup-android@v3 crashes on current images (it tries to
@@ -50,10 +61,11 @@ jobs:
 
       - name: Collect APKs
         run: |
+          VERSION="${{ steps.version.outputs.version }}"
           mkdir -p out
-          cp composeApp/build/outputs/apk/debug/*.apk out/MetroPulse-1.2.0-debug.apk
+          cp composeApp/build/outputs/apk/debug/*.apk out/MetroPulse-$VERSION-debug.apk
           if ls composeApp/build/outputs/apk/release/*.apk >/dev/null 2>&1; then
-            cp composeApp/build/outputs/apk/release/*.apk out/MetroPulse-1.2.0.apk
+            cp composeApp/build/outputs/apk/release/*.apk out/MetroPulse-$VERSION.apk
           fi
           ls -la out
 
@@ -76,6 +88,14 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Compute app version
+        id: version
+        run: |
+          FILE=composeApp/src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt
+          VERSION=$(grep -oE 'VERSION_NAME = "[0-9.]+"' "$FILE" | cut -d '"' -f2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "App version: $VERSION"
+
       - name: Stamp build ID (OTA fingerprint)
         run: |
           FILE=composeApp/src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt
@@ -86,7 +106,7 @@ jobs:
         run: gradle :composeApp:linkReleaseFrameworkIosArm64 --stacktrace
 
       # ── Fully signed IPA ────────────────────────────────────────────────
-      # Set these repository secrets to get MetroPulse-1.2.0-signed.ipa that
+      # Set these repository secrets to get MetroPulse-<version>-signed.ipa that
       # installs directly on the profile's devices:
       #   APPLE_P12_BASE64         — Apple distribution certificate (.p12, base64)
       #   APPLE_P12_PASSWORD       — the .p12 export password
@@ -143,22 +163,22 @@ jobs:
           chmod +x iosApp/build-ipa.sh
           ./iosApp/build-ipa.sh \
             composeApp/build/bin/iosArm64/releaseFramework \
-            MetroPulse-1.2.0-unsigned.ipa
+            MetroPulse-${{ steps.version.outputs.version }}-unsigned.ipa
 
       - name: Pack fully signed IPA
         if: steps.signcheck.outputs.available == 'true'
         run: |
           ./iosApp/build-ipa.sh \
             composeApp/build/bin/iosArm64/releaseFramework \
-            MetroPulse-1.2.0-signed.ipa \
+            MetroPulse-${{ steps.version.outputs.version }}-signed.ipa \
             --sign "$APPLE_IDENTITY" \
             --profile app.mobileprovision
 
       - name: Collect IPAs
         run: |
           mkdir -p out
-          cp MetroPulse-1.2.0-unsigned.ipa out/
-          if [ -f MetroPulse-1.2.0-signed.ipa ]; then cp MetroPulse-1.2.0-signed.ipa out/; fi
+          cp MetroPulse-*-unsigned.ipa out/
+          if [ -f MetroPulse-*-signed.ipa ]; then cp MetroPulse-*-signed.ipa out/; fi
           ls -la out
 
       - uses: actions/upload-artifact@v4
@@ -181,6 +201,7 @@ jobs:
       - name: Update dev-build prerelease
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.android.outputs.version }}
         run: |
           BUILD_ID="dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
           NOTES=$(cat <<NOTE
@@ -189,12 +210,12 @@ jobs:
           Install it once, then the app offers newer builds in-app (gear icon -> APP UPDATES).
 
           Build ID: ${BUILD_ID}
-          Version: 1.2.0 (build ${GITHUB_RUN_NUMBER})
+          Version: ${VERSION} (build ${GITHUB_RUN_NUMBER})
 
-          * MetroPulse-1.2.0.apk — signed Android release (recommended; in-app OTA updates work with this)
-          * MetroPulse-1.2.0-debug.apk — Android debug build
-          * MetroPulse-1.2.0-signed.ipa — fully signed iOS build (present when Apple signing secrets are configured; installs directly on the profile's devices)
-          * MetroPulse-1.2.0-unsigned.ipa — iOS build, sideload via AltStore/Sideloadly/Xcode
+          * MetroPulse-${VERSION}.apk — signed Android release (recommended; in-app OTA updates work with this)
+          * MetroPulse-${VERSION}-debug.apk — Android debug build
+          * MetroPulse-${VERSION}-signed.ipa — fully signed iOS build (present when Apple signing secrets are configured; installs directly on the profile's devices)
+          * MetroPulse-${VERSION}-unsigned.ipa — iOS build, sideload via AltStore/Sideloadly/Xcode
           NOTE
           )
           gh release view dev-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
@@ -202,6 +223,15 @@ jobs:
               --prerelease --title "MetroPulse — latest dev build" --notes "$NOTES"
           gh release edit dev-build --repo "$GITHUB_REPOSITORY" \
             --title "MetroPulse — latest dev build" --notes "$NOTES"
+          # drop stale assets from older versions so the release only carries
+          # the current build (the in-app updater picks the version-matched APK)
+          gh release view dev-build --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | \
+            while IFS= read -r a; do
+              case "$a" in
+                MetroPulse-"$VERSION"-*) ;;
+                *.apk|*.ipa) gh release delete-asset dev-build "$a" --repo "$GITHUB_REPOSITORY" --yes >/dev/null 2>&1 || true ;;
+              esac
+            done
           # old asset name from before OTA was introduced; drop it to avoid confusion
           gh release delete-asset dev-build MetroPulse-1.2.0-release-unsigned.apk --repo "$GITHUB_REPOSITORY" --yes >/dev/null 2>&1 || true
           gh release upload dev-build --repo "$GITHUB_REPOSITORY" --clobber download/*.apk download/*.ipa
