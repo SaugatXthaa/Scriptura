@@ -19,7 +19,14 @@ object HeadImages {
         cache[key]?.let { return it }
         val b64 = HeadData.data[key] ?: return null
         return try {
-            val bmp = decodeImageBytes(decodeBase64(b64)) ?: return null
+            // HeadData values are full data: URIs ("data:image/webp;base64,....").
+            // Everything before the comma is NOT image data — and since letters
+            // like d/a/t/a/i/m/g/e/w/b/p are all legal base64 characters, the old
+            // decoder happily turned the URI prefix into 15 bytes of garbage that
+            // broke the WEBP magic header, so every head fell back to the drawn
+            // placeholder. Strip the prefix before decoding.
+            val raw = if (b64.contains(";base64,")) b64.substringAfter(";base64,") else b64
+            val bmp = decodeImageBytes(decodeBase64(raw)) ?: return null
             cache[key] = bmp
             bmp
         } catch (_: Exception) {

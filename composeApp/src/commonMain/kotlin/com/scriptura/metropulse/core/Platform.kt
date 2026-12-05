@@ -1,0 +1,27 @@
+package com.scriptura.metropulse.core
+
+import kotlin.math.floorDiv
+
+/* Wall-clock epoch milliseconds (needed for the daily-verse rotation).
+ * Kept as an expect/actual because commonMain has no clock API. */
+expect fun epochMillis(): Long
+
+/** Day of year (1..366) computed from the UTC epoch — pure Kotlin civil-date
+ *  algorithm (Howard Hinnant's civil_from_days), no platform calendar APIs. */
+fun dayOfYearUtc(): Int {
+    val days = epochMillis().floorDiv(86_400_000L)
+    val z = days + 719_468
+    val era = z.floorDiv(146_097)
+    val doe = z - era * 146_097
+    val yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    val y = yoe + era * 400
+    val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    val mp = (5 * doy + 2) / 153
+    val d = doy - (153 * mp + 2) / 5 + 1
+    val m = if (mp < 10) mp + 3 else mp - 9
+    val leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
+    val cum = intArrayOf(0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
+    var doyOfYear = cum[m - 1] + d
+    if (m > 2 && leap) doyOfYear += 1
+    return doyOfYear
+}

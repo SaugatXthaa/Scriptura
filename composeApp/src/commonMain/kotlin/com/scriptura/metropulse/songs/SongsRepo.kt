@@ -1,0 +1,201 @@
+package com.scriptura.metropulse.songs
+
+import com.scriptura.metropulse.core.JsonNode
+import com.scriptura.metropulse.core.arr
+import com.scriptura.metropulse.core.asArrItems
+import com.scriptura.metropulse.core.asObjMap
+import com.scriptura.metropulse.core.asStr
+import com.scriptura.metropulse.core.cacheReadFile
+import com.scriptura.metropulse.core.cacheWriteFile
+import com.scriptura.metropulse.core.int
+import com.scriptura.metropulse.core.parseJson
+import com.scriptura.metropulse.core.str
+import com.scriptura.metropulse.update.httpGetString
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/* Songbook data layer — the full 1,987-song Nepali worship songbook lives in
+ * this repo (work/scriptura/public/songs/*.json) and is fetched on demand from
+ * raw.githubusercontent.com, then cached on disk. When offline, the 5 embedded
+ * SEED_SONGS always work, plus anything already cached. */
+
+data class SongEntry(
+    val id: String,
+    val title: String,
+    val number: Int?,
+    val book: String,
+    val artists: List<String>,
+    val key: String?,
+    val beat: String?,
+    val youtube: String?,
+    val chords: List<String>,
+    val hasNepali: Boolean,
+    val hasRoman: Boolean,
+)
+
+/** One lyric line: text + chord placements (char index → chord). */
+data class LyricLine(val text: String, val chords: List<Pair<Int, String>>)
+
+data class SongLyrics(val nepali: List<LyricLine>, val roman: List<LyricLine>)
+
+/* 12 chromatic roots (sharp spelling, same as the web transposer) */
+private val NOTE_NAMES = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+private val FLAT_TO_SHARP = mapOf("Db" to "C#", "Eb" to "D#", "Gb" to "F#", "Ab" to "G#", "Bb" to "A#")
+
+/** Shifts a chord symbol ([chord] like "Am7", "Bb", "F#m") by [delta] semitones. */
+fun transposeChord(chord: String, delta: Int): String {
+    if (delta == 0) return chord
+    val m = Regex("^([A-G][#b]?)(.*)$").find(chord.trim()) ?: return chord
+    var base = FLAT_TO_SHARP[m.groupValues[1]] ?: m.groupValues[1]
+    val suffix = m.groupValues[2]
+    val idx = NOTE_NAMES.indexOf(base)
+    if (idx < 0) return chord
+    return NOTE_NAMES[(idx + delta % 12 + 12) % 12] + suffix
+}
+
+object SongsRepo {
+    private const val SONGS_BASE =
+        "https://raw.githubusercontent.com/SaugatXthaa/Scriptura/main/work/scriptura/public/songs"
+
+    /** Songbook names shown as filter chips (same order as the web app). */
+    val BOOKS = listOf("bhajan", "songs", "chorus", "kids")
+
+    private var index: List<SongEntry>? = null
+    private val lyricsMemo = mutableMapOf<String, SongLyrics?>()
+    private val mutex = Mutex()
+
+    /** Song entries: the embedded seed songs always come first (same as the
+     *  web app, where the built-in bhajans merge on top of the platform DB),
+     *  followed by the full remote songbook when fetchable/cached. */
+    suspend fun songIndex(): List<SongEntry> = mutex.withLock {
+        index?.let { return it }
+        val seed = seedEntries()
+        val remote: List<SongEntry> = run {
+            val cached = cacheReadFile("songs_index.json")
+            val json = cached ?: httpGetString("$SONGS_BASE/index.json")
+            if (json != null) {
+                parseJson(json)?.let { node ->
+                    val entries = parseIndex(node)
+                    if (entries.isNotEmpty()) {
+                        if (cached == null) cacheWriteFile("songs_index.json", json)
+                        entries
+                    } else emptyList()
+                } ?: emptyList()
+            } else emptyList()
+        }
+        val merged = seed + remote.filter { r -> seed.none { it.id == r.id } }
+        index = merged
+        merged
+    }
+
+    private fun parseIndex(node: JsonNode): List<SongEntry> =
+        (node.asArrItems() ?: emptyList()).mapNotNull { it ->
+            val id = it.str("id") ?: return@mapNotNull null
+            val title = it.str("t") ?: return@mapNotNull null
+            SongEntry(
+                id = id,
+                title = title,
+                number = it.int("n"),
+                book = it.str("b") ?: "songs",
+                artists = (it.arr("a") ?: emptyList()).mapNotNull { a -> a.asStr() },
+                key = it.str("k"),
+                beat = it.str("bt"),
+                youtube = it.str("v")?.takeUnless { v -> v.isBlank() },
+                chords = (it.arr("c") ?: emptyList()).mapNotNull { c -> c.asStr() },
+                hasNepali = (it.int("ne") ?: 0) != 0,
+                hasRoman = (it.int("ro") ?: 0) != 0,
+            )
+        }
+
+    private fun seedEntries(): List<SongEntry> = SEED_SONGS.map { s ->
+        SongEntry(
+            id = s.id,
+            title = s.title,
+            number = s.number,
+            book = s.book,
+            artists = emptyList(),
+            key = s.mainChords,
+            beat = s.beat,
+            youtube = null,
+            chords = s.mainChords.split(" ").filter { it.isNotBlank() },
+            hasNepali = s.nepaliLyrics != null,
+            hasRoman = s.romanizedLyrics != null,
+        )
+    }
+
+    /** Lyrics for one song; null when unavailable offline. */
+    suspend fun lyrics(song: SongEntry): SongLyrics? = mutex.withLock {
+        if (lyricsMemo.containsKey(song.id)) return lyricsMemo[song.id]
+        var out = lyricsFromBookCache(song)
+        if (out == null) {
+            out = fetchLyrics(song)
+        }
+        lyricsMemo[song.id] = out
+        out
+    }
+
+    private fun lyricsFromBookCache(song: SongEntry): SongLyrics? {
+        val json = cacheReadFile("songs_lyr_${song.book}.json") ?: return null
+        val node = parseJson(json) ?: return null
+        val entry = node[song.id] ?: return null
+        return parseLyrics(entry)
+    }
+
+    private suspend fun fetchLyrics(song: SongEntry): SongLyrics? {
+        val name = "songs_lyr_${song.book}.json"
+        // seed songs have inline lyrics and never exist in the remote books
+        val seed = SEED_SONGS.firstOrNull { it.id == song.id }
+        if (seed != null) return seedLyrics(seed)
+        val cached = cacheReadFile(name)
+        val json = cached ?: httpGetString("$SONGS_BASE/lyrics-${song.book}.json")
+        if (json == null) return null
+        val node = parseJson(json) ?: return null
+        if (node[song.id] == null) return null
+        if (cached == null) cacheWriteFile(name, json)
+        return parseLyrics(node[song.id]!!)
+    }
+
+    /* lyrics-<book>.json entry: {"ne": [[text, [[idx, "chord"], ...]], ...], "ro": [...]} */
+    private fun parseLyrics(entry: JsonNode): SongLyrics {
+        fun section(key: String): List<LyricLine> =
+            (entry.arr(key) ?: emptyList()).mapNotNull { lineNode ->
+                val items = lineNode.asArrItems() ?: return@mapNotNull null
+                val text = items.getOrNull(0).asStr() ?: return@mapNotNull null
+                val chords = (items.getOrNull(1)?.asArrItems() ?: emptyList()).mapNotNull { p ->
+                    val pv = p.asArrItems() ?: return@mapNotNull null
+                    val idx = (pv.getOrNull(0) as? JsonNode.Num)?.value?.toInt() ?: return@mapNotNull null
+                    val ch = pv.getOrNull(1).asStr() ?: return@mapNotNull null
+                    idx to ch
+                }
+                LyricLine(text, chords)
+            }
+        return SongLyrics(nepali = section("ne"), roman = section("ro"))
+    }
+
+    /* seed lyrics carry inline [G] / [D7] tokens — convert to positions */
+    private fun seedLyrics(s: SeedSong): SongLyrics {
+        fun parse(body: String?): List<LyricLine> {
+            if (body == null) return emptyList()
+            return body.split("\n").map { raw ->
+                val text = StringBuilder()
+                val chords = mutableListOf<Pair<Int, String>>()
+                var i = 0
+                while (i < raw.length) {
+                    val c = raw[i]
+                    if (c == '[') {
+                        val close = raw.indexOf(']', i)
+                        if (close > i) {
+                            chords.add(text.length to raw.substring(i + 1, close))
+                            i = close + 1
+                            continue
+                        }
+                    }
+                    text.append(c)
+                    i++
+                }
+                LyricLine(text.toString(), chords)
+            }
+        }
+        return SongLyrics(nepali = parse(s.nepaliLyrics), roman = parse(s.romanizedLyrics))
+    }
+}

@@ -1,33 +1,53 @@
-# MetroPulse — Scriptura music tools
+# Scriptura — full worship app (Bible · Songs · Chords · MetroPulse · Tuner)
 
-A native **Kotlin Multiplatform (KMP) + Compose Multiplatform (CMP)** music-tools app:
+A native **Kotlin Multiplatform (KMP) + Compose Multiplatform (CMP)** app built
+from one shared codebase for **Android and iOS**:
 
-* **Metronome (MetroPulse)** — BPM dial with tap tempo, time signatures, 5 click
-  sounds with pitch/EQ "Modify Sound", themes, accent-first-beat.
+* **Bible** — all 66 books (English + Nepali names), 6 translations
+  (KJV / ASV / DBY / BSB / WEB English + **NNRV Nepali**), verse-of-the-day,
+  verse bookmarks, continue-reading. Chapters are cached on disk, so read
+  chapters stay available offline.
+* **Songs** — the full **1,987-song** Nepali worship songbook
+  (bhajan / songs / chorus / kids) streamed from this repo and cached; the 5
+  built-in seed bhajans always work offline. Lyrics render with inline chord
+  tokens, romanized + Nepali toggle, key/beat metadata, YouTube links and a
+  ±semitone **transpose** control.
+* **Chords** — 12 roots × 14 chord types on Guitar / Ukulele / Bass / Piano
+  with fret-accurate diagrams (the same voicing-search engine as the web app:
+  ≤4 fingers, pitch-class mask, best shape first, 7 positions, barre-aware).
+* **Metronome (MetroPulse)** — BPM dial with tap tempo, time signatures, 5
+  click sounds with pitch/EQ "Modify Sound", themes, accent-first-beat.
 * **Guitar tuner** — live pitch detection (autocorrelation) against
   instrument/tuning targets: 6/7/12-string guitar, 4/5-string bass, ukulele;
-  standard + dropped/alternate tunings, Manual/Auto string lock, reference tone.
-* **Guitar heads** — the exact same guitar-headstock artwork and side string
-  names as the original web app (image data carried verbatim), inline and
-  full-page, no box outline.
+  standard + dropped/alternate tunings, Manual/Auto string lock, reference
+  tone.
+* **Guitar heads** — the exact same headstock artwork and side string names as
+  the original web app (Gibson base + per-string highlight overlays),
+  inline + full page, on all instruments.
+* **In-app OTA updates** — gear icon → APP UPDATES (Android installs the new
+  APK; iOS opens the release page).
 
-Native on **Android** and **iOS** from one shared codebase. The UI renders with
-Compose frames, so it runs at the display's native refresh rate — up to
-**144 Hz** — while the metronome audio stays sample-accurate on its own
-timeline (independent of frame rate).
+The UI renders with Compose frames, so it runs at the display's native refresh
+rate — up to **144 Hz** — while the metronome audio stays sample-accurate on
+its own timeline (independent of frame rate).
 
-This repo previously hosted a base44/Vite web app; all web remnants are being
-removed — it is now a pure KMP/CMP project.
+The repo also still hosts the original web app under `work/scriptura/` (it is
+deployed at scriptura-app.onrender.com); the app streams its songbook and the
+Nepali NNRV bible from those committed JSON files, so no backend is needed.
 
 ## Project layout
 
 ```
 composeApp/                 shared KMP module
-  src/commonMain/kotlin     UI (Metronome, Tuner, Heads), audio contract,
-                            pitch detector, models, settings, artwork data
-  src/androidMain           AudioTrack metronome, AudioRecord mic, 144 Hz activity
-  src/iosMain               AVAudioEngine metronome, input-tap mic
-iosApp/                     Swift shell (MetroPulseApp.swift) + unsigned-IPA script
+  src/commonMain/kotlin     UI (Bible, Songs, Chords, Metronome, Tuner, Heads),
+                            audio contract, pitch detector, models, settings,
+                            artwork data, JSON/file-cache plumbing
+  src/androidMain           AudioTrack metronome, AudioRecord mic, 144 Hz
+                            activity, org.json + filesDir cache actuals
+  src/iosMain               AVAudioEngine metronome, input-tap mic,
+                            NSJSONSerialization + NSCachesDirectory actuals
+iosApp/                     Swift shell (MetroPulseApp.swift) + IPA script
+work/scriptura/             original web app (songbook + NNRV data source)
 .github/workflows/build.yml CI: APK + IPA on every push; dev-build prerelease
 ```
 
@@ -61,7 +81,7 @@ Every push to `main` triggers `.github/workflows/build.yml`:
 3. refreshes the rolling **`dev-build` prerelease** on the Releases page with
    the fresh APK + IPA — the APK there is a real, installable preview.
 
-Tagging (e.g. `v1.0.0`) publishes a proper GitHub Release with both binaries.
+Tagging (e.g. `v1.1.0`) publishes a proper GitHub Release with both binaries.
 
 ### Fully signed IPA (Apple distribution)
 
@@ -73,7 +93,7 @@ The `ios` job signs the IPA when these **repository secrets** are set:
 | `APPLE_P12_PASSWORD` | the password the `.p12` was exported with |
 | `APPLE_PROFILE_BASE64` | provisioning profile (`.mobileprovision`) for bundle id `com.scriptura.metropulse`, base64-encoded |
 
-With the secrets present the release gains `MetroPulse-1.0.0-signed.ipa`,
+With the secrets present the release gains `MetroPulse-1.1.0-signed.ipa`,
 which installs directly on the devices listed in the profile (ad-hoc /
 enterprise distribution). Without them the job still ships the unsigned IPA
 that installs via AltStore, Sideloadly or Xcode. The build fails loudly if
@@ -94,3 +114,5 @@ dev IPAs must be sideloaded, so no silent self-replacement is possible there.
 (`gibsonTunerImages.js`, `headstockImages.js`) — Gibson base + per-string
 highlight overlays for guitar/bass, plus per-instrument headstocks — so the
 headstock images and side string names are unchanged from the original app.
+The loader strips the `data:image/webp;base64,` URI prefix before decoding
+(the prefix itself is not base64 image data).

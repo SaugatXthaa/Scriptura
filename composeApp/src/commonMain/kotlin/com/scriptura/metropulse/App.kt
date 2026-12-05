@@ -36,18 +36,25 @@ import com.scriptura.metropulse.audio.MicSource
 import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.metroPalette
 import com.scriptura.metropulse.tuner.TunerController
+import com.scriptura.metropulse.ui.BibleScreen
+import com.scriptura.metropulse.ui.ChordsScreen
 import com.scriptura.metropulse.ui.MetronomeScreen
+import com.scriptura.metropulse.ui.SongsScreen
 import com.scriptura.metropulse.ui.TunerScreen
 import com.scriptura.metropulse.update.BuildInfo
 import com.scriptura.metropulse.update.UpdateCenter
 import com.scriptura.metropulse.update.UpdateStatus
 import kotlinx.coroutines.launch
 
-/* Scriptura — MetroPulse + Tuner, native on Android & iOS (KMP/CMP).
+/* Scriptura — the full app: Bible reader, worship songbook, chord library,
+ * MetroPulse metronome + guitar tuner, native on Android & iOS (KMP/CMP).
  * Same design, same UI/UX as the web app; UI driven by Compose frames so it
  * runs at the display's native refresh rate (up to 144 Hz). */
 
 private enum class AppTab(val label: String) {
+    BIBLE("Bible"),
+    SONGS("Songs"),
+    CHORDS("Chords"),
     METRONOME("Metronome"),
     TUNER("Tuner"),
 }
@@ -58,7 +65,7 @@ fun App() {
     val mic = remember { MicSource() }
     val tunerController = remember { TunerController(mic) }
     val settings = remember { SettingsStore() }
-    var tab by remember { mutableStateOf(AppTab.METRONOME) }
+    var tab by remember { mutableStateOf(AppTab.BIBLE) }
     val scope = rememberCoroutineScope()
 
     /* In-app OTA updates: attach persistence and (when enabled) silently
@@ -74,34 +81,38 @@ fun App() {
     Column(Modifier.fillMaxSize().background(Color(0xFF171923))) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
+                AppTab.BIBLE -> BibleScreen(settings, remember { metroPalette("cold", "dark") })
+                AppTab.SONGS -> SongsScreen(settings, remember { metroPalette("cold", "dark") })
+                AppTab.CHORDS -> ChordsScreen(remember { metroPalette("cold", "dark") })
                 AppTab.METRONOME -> MetronomeScreen(engine, settings)
                 AppTab.TUNER -> TunerScreen(tunerController, engine)
             }
         }
-        // bottom tab bar
+        // bottom tab bar (5 tabs — weight-based so they fit on narrow screens)
         Row(
             Modifier
                 .fillMaxWidth()
                 .background(Color(0xFF1F2230))
                 .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .padding(horizontal = 4.dp, vertical = 8.dp),
         ) {
             AppTab.entries.forEach { t ->
                 val selected = t == tab
                 Column(
                     Modifier
+                        .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { tab = t }
-                        .padding(horizontal = 18.dp, vertical = 6.dp),
+                        .padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
                         t.label,
+                        maxLines = 1,
                         style = TextStyle(
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            letterSpacing = 1.5.sp,
+                            letterSpacing = 0.6.sp,
                             color = if (selected) Color(0xFF8FE7F7) else Color(0xFF8A90A5),
                         ),
                     )

@@ -4,6 +4,6 @@ package com.scriptura.metropulse.update
  * with dev-<run_number>-<short_sha> before compiling; locally built binaries
  * stay "local". Two different IDs = an update is available. */
 object BuildInfo {
-    const val VERSION_NAME = "1.0.0"
+    const val VERSION_NAME = "1.1.0"
     const val BUILD_ID = "local"
 }
