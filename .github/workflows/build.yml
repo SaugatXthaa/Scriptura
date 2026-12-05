@@ -37,15 +37,23 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      # The OTA updater fingerprints builds with this ID; the release notes
+      # carry the same ID so the app can detect "a newer build exists".
+      - name: Stamp build ID (OTA fingerprint)
+        run: |
+          FILE=composeApp/src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt
+          sed -i "s/const val BUILD_ID = \"local\"/const val BUILD_ID = \"dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}\"/" "$FILE"
+          grep -n "BUILD_ID" "$FILE"
+
       - name: Build debug + release APK
-        run: gradle :composeApp:assembleDebug :composeApp:assembleRelease --stacktrace
+        run: gradle -PappVersionCode=${GITHUB_RUN_NUMBER} :composeApp:assembleDebug :composeApp:assembleRelease --stacktrace
 
       - name: Collect APKs
         run: |
           mkdir -p out
           cp composeApp/build/outputs/apk/debug/*.apk out/MetroPulse-1.0.0-debug.apk
           if ls composeApp/build/outputs/apk/release/*.apk >/dev/null 2>&1; then
-            cp composeApp/build/outputs/apk/release/*.apk out/MetroPulse-1.0.0-release-unsigned.apk
+            cp composeApp/build/outputs/apk/release/*.apk out/MetroPulse-1.0.0.apk
           fi
           ls -la out
 
@@ -67,6 +75,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+
+      - name: Stamp build ID (OTA fingerprint)
+        run: |
+          FILE=composeApp/src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt
+          sed -i "s/const val BUILD_ID = \"local\"/const val BUILD_ID = \"dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}\"/" "$FILE"
+          grep -n "BUILD_ID" "$FILE"
 
       - name: Build Kotlin/Native framework (iOS device, arm64)
         run: gradle :composeApp:linkReleaseFrameworkIosArm64 --stacktrace
@@ -99,14 +113,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          BUILD_ID="dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
+          NOTES=$(cat <<NOTE
+          Automatic build of "main" — install it once, then the app offers newer builds in-app (gear icon -> APP UPDATES).
+
+          Build ID: ${BUILD_ID}
+          Version: 1.0.0 (build ${GITHUB_RUN_NUMBER})
+
+          * MetroPulse-1.0.0.apk — signed Android release (recommended; in-app OTA updates work with this)
+          * MetroPulse-1.0.0-debug.apk — Android debug build
+          * MetroPulse-1.0.0-unsigned.ipa — iOS build, sideload via AltStore/Sideloadly/Xcode
+          NOTE
+          )
           gh release view dev-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create dev-build --repo "$GITHUB_REPOSITORY" \
-              --prerelease --title "MetroPulse — latest dev build" \
-              --notes "Automatic build of main ($GITHUB_SHA).
-
-          * MetroPulse-1.0.0-debug.apk — installable debug build for Android
-          * MetroPulse-1.0.0-release-unsigned.apk — release build (needs signing)
-          * MetroPulse-1.0.0-unsigned.ipa — iOS build, sideload via AltStore/Sideloadly/Xcode"
+              --prerelease --title "MetroPulse — latest dev build" --notes "$NOTES"
+          gh release edit dev-build --repo "$GITHUB_REPOSITORY" \
+            --title "MetroPulse — latest dev build" --notes "$NOTES"
+          # old asset name from before OTA was introduced; drop it to avoid confusion
+          gh release delete-asset dev-build MetroPulse-1.0.0-release-unsigned.apk --repo "$GITHUB_REPOSITORY" --yes >/dev/null 2>&1 || true
           gh release upload dev-build --repo "$GITHUB_REPOSITORY" --clobber download/*.apk download/*.ipa
 
   # Tagged releases: push a tag like v1.0.0 to publish a proper release.

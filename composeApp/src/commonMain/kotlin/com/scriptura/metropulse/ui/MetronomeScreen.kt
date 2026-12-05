@@ -70,6 +70,8 @@ import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.TS_BEATS
 import com.scriptura.metropulse.core.TS_LIST
 import com.scriptura.metropulse.core.metroPalette
+import com.scriptura.metropulse.update.UpdateCenter
+import com.scriptura.metropulse.update.UpdateStatus
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -234,8 +236,9 @@ fun MetronomeScreen(engine: MetronomeEngine, settings: SettingsStore) {
         // sheets
         Box(Modifier.align(Alignment.BottomCenter)) {
             SheetHost(sheet == "click") { ClickSoundSheet(palette, st, onUpdate = { st = it; persist() }, onClose = { sheet = null }, engine = engine) }
-            SheetHost(sheet == "sig") { SigSheet(palette, st, onUpdate = { st = it; persist() }, onClose = { sheet = null }) }
+            SheetHost(sheet == "sig") { SigSheet(palette, st, onUpdate = { st = it; persist() }, onClose = { sheet = null }, onOpenUpdates = { sheet = "updates" }) }
             SheetHost(sheet == "vol") { VolumeSheet(palette, st.volume, onVolume = { st = st.copy(volume = it); persist() }, onClose = { sheet = null }) }
+            SheetHost(sheet == "updates") { UpdatesSheet(palette, onClose = { sheet = null }) }
         }
 
         // modify-sound overlay (slides from the right)
@@ -541,7 +544,13 @@ private fun ClickSoundSheet(
 /* ── TIME SIGNATURE + THEME sheet ────────────────────────────────────── */
 
 @Composable
-private fun SigSheet(palette: MetroPalette, st: MetroState, onUpdate: (MetroState) -> Unit, onClose: () -> Unit) {
+private fun SigSheet(
+    palette: MetroPalette,
+    st: MetroState,
+    onUpdate: (MetroState) -> Unit,
+    onClose: () -> Unit,
+    onOpenUpdates: () -> Unit,
+) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -579,6 +588,23 @@ private fun SigSheet(palette: MetroPalette, st: MetroState, onUpdate: (MetroStat
             ) {
                 Text("ACCENT FIRST BEAT", modifier = Modifier.weight(1f), style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = palette.dim))
                 ToggleSwitch(st.accent, palette.acc, palette.faint) { onUpdate(st.copy(accent = !st.accent)) }
+            }
+            // entry point to the in-app OTA updater (APP UPDATES sheet)
+            Row(
+                Modifier.fillMaxWidth().clickable { onOpenUpdates() }.padding(vertical = 10.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(20.dp)) {
+                    if (UpdateCenter.status is UpdateStatus.Available) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(palette.acc))
+                    }
+                }
+                Text(
+                    "APP UPDATES",
+                    style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = palette.dim),
+                )
+                Spacer(Modifier.weight(1f))
+                ChevronDownIcon(Modifier.size(14.dp), palette.faint)
             }
         }
         ConfirmButton("CONFIRM", palette) { onClose() }

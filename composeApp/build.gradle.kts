@@ -53,8 +53,21 @@ android {
         applicationId = "com.scriptura.metropulse"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
+        // CI passes -PappVersionCode=<run number> so every OTA build outranks the last.
+        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
         versionName = "1.0.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            /* Stable self-generated key committed to the repo — required so that
+             * OTA-installed updates have the same signature as the installed app
+             * (a fresh debug key per CI machine would break updating over the top). */
+            storeFile = rootProject.file("metropulse-release.keystore")
+            storePassword = "metropulse2026"
+            keyAlias = "metropulse"
+            keyPassword = "metropulse2026"
+        }
     }
 
     packaging {
@@ -66,6 +79,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
