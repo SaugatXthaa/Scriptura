@@ -7,6 +7,7 @@ import com.scriptura.metropulse.core.asObjMap
 import com.scriptura.metropulse.core.asStr
 import com.scriptura.metropulse.core.cacheReadFile
 import com.scriptura.metropulse.core.cacheWriteFile
+import com.scriptura.metropulse.core.get
 import com.scriptura.metropulse.core.int
 import com.scriptura.metropulse.core.parseJson
 import com.scriptura.metropulse.core.str
@@ -15,9 +16,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /* Songbook data layer — the full 1,987-song Nepali worship songbook lives in
- * this repo (work/scriptura/public/songs/*.json) and is fetched on demand from
- * raw.githubusercontent.com, then cached on disk. When offline, the 5 embedded
- * SEED_SONGS always work, plus anything already cached. */
+ * this repo (work/scriptura/public/songs JSON files) and is fetched on demand
+ * from raw.githubusercontent.com, then cached on disk. When offline, the 5
+ * embedded SEED_SONGS always work, plus anything already cached. */
 
 data class SongEntry(
     val id: String,
