@@ -27,3 +27,12 @@ fun dayOfYearUtc(): Int {
     if (m > 2 && leap) doyOfYear += 1
     return doyOfYear
 }
+
+/** Weekday index with Sunday = 0 … Saturday = 6 (UTC, pure Kotlin).
+ *  Epoch day 0 (1970-01-01) was a Thursday → index 4. */
+fun weekdayIndexUtc(): Int {
+    val days = epochMillis() / 86_400_000L
+    val idx = ((days + 4) % 7).toInt()
+    return if (idx < 0) idx + 7 else idx
+}
+

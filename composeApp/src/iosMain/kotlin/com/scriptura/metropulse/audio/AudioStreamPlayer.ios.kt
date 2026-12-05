@@ -1,0 +1,72 @@
+package com.scriptura.metropulse.audio
+
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.useContents
+import platform.AVFoundation.AVPlayer
+import platform.Foundation.NSURL
+import platform.CoreMedia.CMTimeMake
+
+/* iOS Audio Bible player — AVPlayer streaming from HTTPS. */
+@OptIn(ExperimentalForeignApi::class)
+class IosAudioStreamPlayer : AudioStreamPlayer {
+
+    private val player = AVPlayer()
+    private var currentUrl: String? = null
+    private var speed = 1.0f
+
+    override var playing: Boolean = false
+        private set
+
+    override fun play(url: String) {
+        if (url == currentUrl) {
+            resume()
+            return
+        }
+        currentUrl = url
+        val item = NSURL.URLWithString(url)?.let {
+            platform.AVFoundation.AVPlayerItem.playerItemWithURL(it)
+        } ?: return
+        player.replaceCurrentItemWithPlayerItem(item)
+        player.play()
+        player.rate = speed.toDouble()
+        playing = true
+    }
+
+    override fun pause() {
+        player.pause()
+        playing = false
+    }
+
+    override fun resume() {
+        player.play()
+        player.rate = speed.toDouble()
+        playing = true
+    }
+
+    override fun stop() {
+        player.pause()
+        player.replaceCurrentItemWithPlayerItem(null)
+        currentUrl = null
+        playing = false
+    }
+
+    override fun setSpeed(rate: Float) {
+        speed = rate
+        if (playing) player.rate = rate.toDouble()
+    }
+
+    override fun seekTo(seconds: Float) {
+        player.seekToTime(CMTimeMake((seconds * 600).toLong(), 600))
+    }
+
+    override fun position(): Pair<Float, Float> {
+        val pos = player.currentTime().useContents { value.toDouble() / timescale.toDouble() }
+        val dur = player.currentItem?.duration?.useContents {
+            if (value >= 0) value.toDouble() / timescale.toDouble() else -1.0
+        } ?: -1.0
+        return pos.toFloat() to dur.toFloat()
+    }
+}
+
+/* Platform factory: AVPlayer on iOS. */
+actual fun createAudioStreamPlayer(): AudioStreamPlayer = IosAudioStreamPlayer()

@@ -33,31 +33,53 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.scriptura.metropulse.audio.MetronomeEngine
 import com.scriptura.metropulse.audio.MicSource
+import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
+import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.SettingsStore
-import com.scriptura.metropulse.core.metroPalette
+import com.scriptura.metropulse.core.ScBody
+import com.scriptura.metropulse.core.LocalScriptura
+import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.tuner.TunerController
 import com.scriptura.metropulse.ui.BibleScreen
-import com.scriptura.metropulse.ui.ChordsScreen
-import com.scriptura.metropulse.ui.MetronomeScreen
+import com.scriptura.metropulse.ui.CallScreen
+import com.scriptura.metropulse.ui.ChatsScreen
+import com.scriptura.metropulse.ui.FavoritesScreen
+import com.scriptura.metropulse.ui.FriendsScreen
+import com.scriptura.metropulse.ui.GuitarScreen
+import com.scriptura.metropulse.ui.HomeScreen
+import com.scriptura.metropulse.ui.NotesScreen
+import com.scriptura.metropulse.ui.PrayerScreen
+import com.scriptura.metropulse.ui.ScBibleIcon
+import com.scriptura.metropulse.ui.ScChatsIcon
+import com.scriptura.metropulse.ui.ScFriendsIcon
+import com.scriptura.metropulse.ui.ScGuitarIcon
+import com.scriptura.metropulse.ui.ScHomeIcon
+import com.scriptura.metropulse.ui.ScSongsIcon
+import com.scriptura.metropulse.ui.ScVideoIcon
 import com.scriptura.metropulse.ui.SongsScreen
-import com.scriptura.metropulse.ui.TunerScreen
 import com.scriptura.metropulse.update.BuildInfo
 import com.scriptura.metropulse.update.UpdateCenter
 import com.scriptura.metropulse.update.UpdateStatus
 import kotlinx.coroutines.launch
 
-/* Scriptura — the full app: Bible reader, worship songbook, chord library,
- * MetroPulse metronome + guitar tuner, native on Android & iOS (KMP/CMP).
- * Same design, same UI/UX as the web app; UI driven by Compose frames so it
- * runs at the display's native refresh rate (up to 144 Hz). */
+/* Scriptura — the full app, ported from the web version
+ * (https://scriptura-app.onrender.com). Seven bottom tabs exactly like the
+ * web: Home · Bible · Songs · Friends · Chats · Call · Guitar. The Guitar tab
+ * hosts the tuner (with the untouched guitar heads), the chord library and
+ * the MetroPulse metronome. Dark Scriptura theme (deep navy + gold) by
+ * default, matching the reference screenshots. */
 
-private enum class AppTab(val label: String) {
-    BIBLE("Bible"),
-    SONGS("Songs"),
-    CHORDS("Chords"),
-    METRONOME("Metronome"),
-    TUNER("Tuner"),
+private enum class AppTab(val id: String, val label: String, val icon: @Composable (Modifier, Color) -> Unit) {
+    DAILY("daily", "Home", { m2, c2 -> ScHomeIcon(m2, c2) }),
+    READ("read", "Bible", { m2, c2 -> ScBibleIcon(m2, c2) }),
+    SONGS("songs", "Songs", { m2, c2 -> ScSongsIcon(m2, c2) }),
+    FRIENDS("friends", "Friends", { m2, c2 -> ScFriendsIcon(m2, c2) }),
+    CHATS("chats", "Chats", { m2, c2 -> ScChatsIcon(m2, c2) }),
+    VIDEO("video", "Call", { m2, c2 -> ScVideoIcon(m2, c2) }),
+    GUITAR("guitar", "Guitar", { m2, c2 -> ScGuitarIcon(m2, c2) }),
 }
+
+private enum class Overlay { NONE, PRAYER, FAVORITES, NOTES }
 
 @Composable
 fun App() {
@@ -65,8 +87,19 @@ fun App() {
     val mic = remember { MicSource() }
     val tunerController = remember { TunerController(mic) }
     val settings = remember { SettingsStore() }
-    var tab by remember { mutableStateOf(AppTab.BIBLE) }
+    val store = remember { ScripturaStore(settings) }
     val scope = rememberCoroutineScope()
+
+    val dark = settings.getString("sc_theme")?.toBooleanStrictOrNull() ?: true
+
+    var tab by remember { mutableStateOf(AppTab.DAILY) }
+    var guitarView by remember { mutableStateOf("tuner") }
+    var overlay by remember { mutableStateOf(Overlay.NONE) }
+    // pending "open chapter" target for the Bible tab (Home → Read Chapter)
+    var bibleBookId by remember { mutableStateOf<String?>(null) }
+    var bibleChapter by remember { mutableStateOf(1) }
+
+    val theme = scripturaTheme(dark)
 
     /* In-app OTA updates: attach persistence and (when enabled) silently
      * check GitHub for a newer build once per launch, then offer to install. */
@@ -78,76 +111,108 @@ fun App() {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF171923))) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (tab) {
-                AppTab.BIBLE -> BibleScreen(settings, remember { metroPalette("cold", "dark") })
-                AppTab.SONGS -> SongsScreen(settings, remember { metroPalette("cold", "dark") })
-                AppTab.CHORDS -> ChordsScreen(remember { metroPalette("cold", "dark") })
-                AppTab.METRONOME -> MetronomeScreen(engine, settings)
-                AppTab.TUNER -> TunerScreen(tunerController, engine)
+    fun openChapter(bookId: String, chapter: Int) {
+        bibleBookId = bookId
+        bibleChapter = chapter
+        overlay = Overlay.NONE
+        tab = AppTab.READ
+    }
+
+    androidx.compose.runtime.CompositionLocalProvider(LocalScriptura provides theme) {
+        Column(Modifier.fillMaxSize().background(theme.background)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (overlay) {
+                    Overlay.PRAYER -> PrayerScreen(store, dark) { overlay = Overlay.NONE }
+                    Overlay.FAVORITES -> FavoritesScreen(store, dark, { overlay = Overlay.NONE }, ::openChapter)
+                    Overlay.NOTES -> NotesScreen(store, dark, { overlay = Overlay.NONE }, ::openChapter)
+                    Overlay.NONE -> when (tab) {
+                        AppTab.DAILY -> HomeScreen(
+                            store,
+                            dark,
+                            onReadChapter = ::openChapter,
+                            onOpenTab = { route ->
+                                when (route) {
+                                    "prayer" -> overlay = Overlay.PRAYER
+                                    "favorites" -> overlay = Overlay.FAVORITES
+                                    "notes" -> overlay = Overlay.NOTES
+                                }
+                            },
+                            onOpenGuitarTool = { tool ->
+                                guitarView = tool
+                                tab = AppTab.GUITAR
+                            },
+                        )
+                        AppTab.READ -> {
+                            val book = BIBLE_ALL_BOOKS.firstOrNull { it.id == bibleBookId }
+                            BibleScreen(store, dark, book, bibleChapter)
+                        }
+                        AppTab.SONGS -> SongsScreen(store, dark)
+                        AppTab.FRIENDS -> FriendsScreen(store, dark, onStartChat = { tab = AppTab.CHATS })
+                        AppTab.CHATS -> ChatsScreen(store, dark)
+                        AppTab.VIDEO -> CallScreen(store, dark)
+                        AppTab.GUITAR -> GuitarScreen(guitarView, tunerController, engine, settings)
+                    }
+                }
             }
-        }
-        // bottom tab bar (5 tabs — weight-based so they fit on narrow screens)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF1F2230))
-                .navigationBarsPadding()
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-        ) {
-            AppTab.entries.forEach { t ->
-                val selected = t == tab
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { tab = t }
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        t.label,
-                        maxLines = 1,
-                        style = TextStyle(
-                            fontSize = 10.5.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            letterSpacing = 0.6.sp,
-                            color = if (selected) Color(0xFF8FE7F7) else Color(0xFF8A90A5),
-                        ),
-                    )
-                    Box(
+
+            // ── bottom tab bar (web: sm:hidden fixed bottom-0 … 7 tabs) ──
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(theme.card.copy(alpha = 0.95f))
+                    .border(0.5.dp, theme.border.copy(alpha = 0.5f))
+                    .navigationBarsPadding()
+                    .padding(vertical = 8.dp),
+            ) {
+                AppTab.entries.forEach { t ->
+                    val selected = tab == t && overlay == Overlay.NONE
+                    Column(
                         Modifier
-                            .padding(top = 4.dp)
-                            .size(width = 26.dp, height = 3.dp)
-                            .background(
-                                if (selected) Color(0xFF8FE7F7) else Color.Transparent,
-                                RoundedCornerShape(2.dp),
-                            )
-                    )
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                if (t == AppTab.GUITAR) guitarView = "tuner"
+                                overlay = Overlay.NONE
+                                tab = t
+                            }
+                            .padding(vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        t.icon(Modifier.size(20.dp), if (selected) theme.primary else theme.mutedFg)
+                        Text(
+                            t.label,
+                            maxLines = 1,
+                            style = TextStyle(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (selected) theme.primary else theme.mutedFg,
+                            ),
+                        )
+                    }
                 }
             }
         }
     }
 
-    // OTA update prompt (styled to match the app's sheets, no Material theming)
+    // OTA update prompt (Scriptura-styled dialog)
     if (UpdateCenter.showPrompt) {
-        val pal = remember { metroPalette("cold", "dark") }
+        val rel = UpdateCenter.release
         Dialog(onDismissRequest = { UpdateCenter.dismissPrompt() }) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(pal.sheet)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(theme.card)
                     .padding(22.dp),
             ) {
                 Text(
                     "UPDATE AVAILABLE",
-                    style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp, color = pal.acc),
+                    style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = theme.accent),
                 )
                 Text(
-                    "MetroPulse ${UpdateCenter.release?.buildId ?: ""} is ready to install (current: ${BuildInfo.BUILD_ID}).",
-                    style = TextStyle(fontSize = 13.sp, color = pal.ink),
+                    "Scriptura ${rel?.tag ?: ""} is ready to install (current build: ${BuildInfo.BUILD_ID}).",
+                    style = TextStyle(fontSize = 14.sp, color = theme.foreground),
                     modifier = Modifier.padding(top = 10.dp),
                 )
                 Row(
@@ -159,25 +224,25 @@ fun App() {
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .border(1.dp, pal.faint, RoundedCornerShape(12.dp))
+                            .border(1.dp, theme.border, RoundedCornerShape(12.dp))
                             .clickable { UpdateCenter.dismissPrompt() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("LATER", style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = pal.dim))
+                        Text("LATER", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = theme.mutedFg))
                     }
                     Box(
                         Modifier
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(pal.acc)
+                            .background(theme.primary)
                             .clickable {
                                 UpdateCenter.dismissPrompt()
                                 scope.launch { UpdateCenter.install() }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("INSTALL", style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = pal.bg))
+                        Text("INSTALL", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = theme.primaryFg))
                     }
                 }
             }

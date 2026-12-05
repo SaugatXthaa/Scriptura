@@ -47,11 +47,12 @@ import com.scriptura.metropulse.chords.NOTE_NAMES
 import com.scriptura.metropulse.chords.allVoicings
 import com.scriptura.metropulse.chords.chordInstrument
 import com.scriptura.metropulse.chords.chordName
-import com.scriptura.metropulse.core.MetroPalette
+import com.scriptura.metropulse.core.ScDisplay
 
 /* Chords — interactive chord library: 12 roots × 14 chord types across
  * Guitar / Ukulele / Bass / Piano, with fret-accurate diagrams computed by
- * the ported voicing engine (best shape first, 7 positions). */
+ * the ported voicing engine (best shape first, 7 positions). Styled to the
+ * web app's chord library (FH): Scriptura surfaces, primary chips, ♯/♭ toggle. */
 
 private val FretboardBg = Color(0xFF2A2118)
 private val FretWire = Color(0xFFB9A98C)
@@ -60,11 +61,12 @@ private val DotInk = Color(0xFF111111)
 private val FingerColors = listOf(Color(0xFF4AA8E8), Color(0xFFF5993D), Color(0xFFC94FF0), Color(0xFF3DDC84))
 
 @Composable
-fun ChordsScreen(palette: MetroPalette) {
+fun ChordsScreen() {
     var instId by remember { mutableStateOf("guitar") }
     var root by remember { mutableStateOf("C") }
     var typeId by remember { mutableStateOf("major") }
     var voicingIdx by remember(instId, root, typeId) { mutableIntStateOf(0) }
+    var sharpNames by remember { mutableStateOf(false) }
 
     val inst = chordInstrument(instId)
     val voicings = allVoicings(instId, root, typeId)
@@ -75,13 +77,21 @@ fun ChordsScreen(palette: MetroPalette) {
             .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(14.dp))
-        Text("Chords", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = palette.ink))
+        // header — web FH: back-less title + ♯/♭ toggle
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Chord library", fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = scColors().foreground)
+            ScIconButton(
+                icon = { m, c -> Text("♯", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c, modifier = m) },
+                onClick = { sharpNames = !sharpNames },
+                tint = scColors().mutedFg,
+            )
+        }
         Spacer(Modifier.height(12.dp))
 
         // instrument chips
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CHORD_INSTRUMENTS.forEach { i ->
-                Chip(i.label, instId == i.id, palette) {
+                Chip(i.label, instId == i.id) {
                     instId = i.id
                     voicingIdx = 0
                 }
@@ -95,7 +105,7 @@ fun ChordsScreen(palette: MetroPalette) {
             if (voicings.isEmpty()) {
                 Text(
                     "No playable shape found for ${chordName(root, typeId)} on ${inst.label}.",
-                    style = TextStyle(fontSize = 13.sp, color = palette.dim),
+                    style = TextStyle(fontSize = 13.sp, color = scColors().mutedFg),
                     modifier = Modifier.padding(vertical = 40.dp),
                 )
             } else {
@@ -103,14 +113,14 @@ fun ChordsScreen(palette: MetroPalette) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         chordName(root, typeId),
-                        style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = palette.ink),
+                        style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = scColors().foreground),
                     )
                     v.posName?.let {
-                        Text(it, style = TextStyle(fontSize = 12.sp, color = palette.dim))
+                        Text(it, style = TextStyle(fontSize = 12.sp, color = scColors().mutedFg))
                     }
                     Spacer(Modifier.height(10.dp))
                     if (v.pianoMidis != null) {
-                        PianoDiagram(v.pianoMidis, palette)
+                        PianoDiagram(v.pianoMidis)
                     } else {
                         FretboardDiagram(
                             frets = v.frets,
@@ -123,12 +133,12 @@ fun ChordsScreen(palette: MetroPalette) {
                     Spacer(Modifier.height(10.dp))
                     if (voicings.size > 1) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Box(Modifier.size(34.dp).clip(CircleShape).background(palette.sheet).clickable { voicingIdx = (idx - 1 + voicings.size) % voicings.size }, contentAlignment = Alignment.Center) {
-                                Text("‹", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = palette.ink))
+                            Box(Modifier.size(34.dp).clip(CircleShape).background(scColors().muted).clickable { voicingIdx = (idx - 1 + voicings.size) % voicings.size }, contentAlignment = Alignment.Center) {
+                                Text("‹", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = scColors().foreground))
                             }
-                            Text("Position ${idx + 1} / ${voicings.size}", style = TextStyle(fontSize = 11.5.sp, color = palette.dim))
-                            Box(Modifier.size(34.dp).clip(CircleShape).background(palette.sheet).clickable { voicingIdx = (idx + 1) % voicings.size }, contentAlignment = Alignment.Center) {
-                                Text("›", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = palette.ink))
+                            Text("Position ${idx + 1} / ${voicings.size}", style = TextStyle(fontSize = 11.5.sp, color = scColors().mutedFg))
+                            Box(Modifier.size(34.dp).clip(CircleShape).background(scColors().muted).clickable { voicingIdx = (idx + 1) % voicings.size }, contentAlignment = Alignment.Center) {
+                                Text("›", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = scColors().foreground))
                             }
                         }
                     }
@@ -139,12 +149,12 @@ fun ChordsScreen(palette: MetroPalette) {
         Spacer(Modifier.height(18.dp))
 
         // root notes
-        Text("ROOT", style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = palette.dim))
+        Text("ROOT", style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = scColors().mutedFg))
         Spacer(Modifier.height(8.dp))
         NOTE_NAMES.chunked(6).forEach { rowNotes ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rowNotes.forEach { n ->
-                    Box(Modifier.weight(1f)) { Chip(n, root == n, palette, fill = true) { root = n; voicingIdx = 0 } }
+                    Box(Modifier.weight(1f)) { Chip(n, root == n, fill = true) { root = n; voicingIdx = 0 } }
                 }
                 repeat(6 - rowNotes.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -153,13 +163,13 @@ fun ChordsScreen(palette: MetroPalette) {
 
         // chord types (4 per row)
         Spacer(Modifier.height(6.dp))
-        Text("TYPE", style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = palette.dim))
+        Text("TYPE", style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = scColors().mutedFg))
         Spacer(Modifier.height(8.dp))
         CHORD_TYPES.chunked(4).forEach { rowTypes ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rowTypes.forEach { t ->
                     Box(Modifier.weight(1f)) {
-                        Chip(t.suffix.ifEmpty { "maj" }, typeId == t.id, palette, fill = true) {
+                        Chip(t.suffix.ifEmpty { "maj" }, typeId == t.id, fill = true) {
                             typeId = t.id
                             voicingIdx = 0
                         }
@@ -174,19 +184,19 @@ fun ChordsScreen(palette: MetroPalette) {
 }
 
 @Composable
-private fun Chip(text: String, active: Boolean, palette: MetroPalette, fill: Boolean = false, onClick: () -> Unit) {
+private fun Chip(text: String, active: Boolean, fill: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier
             .let { if (fill) it.fillMaxWidth() else it }
             .clip(RoundedCornerShape(50))
-            .background(if (active) palette.acc else palette.sheet)
+            .background(if (active) scColors().primary else scColors().muted.copy(alpha = 0.5f))
             .clickable { onClick() }
             .padding(horizontal = 13.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
-            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) palette.bg else palette.ink),
+            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) scColors().primaryFg else scColors().mutedFg),
         )
     }
 }
@@ -292,8 +302,9 @@ private fun FretboardDiagram(frets: List<Int>, fingers: List<Int>, barre: Int?, 
 /* ── piano keys diagram ─────────────────────────────────────────────────── */
 
 @Composable
-private fun PianoDiagram(midis: List<Int>, palette: MetroPalette) {
+private fun PianoDiagram(midis: List<Int>) {
     val measurer = rememberTextMeasurer()
+    val activeColor = scColors().primary
     Canvas(Modifier.size(width = 250.dp, height = 120.dp)) {
         // C3..C5 range → white keys
         val whites = (48..72).filter { isWhite(it) }
@@ -303,7 +314,7 @@ private fun PianoDiagram(midis: List<Int>, palette: MetroPalette) {
             val x = i * wkw
             val active = midis.contains(m)
             drawRect(
-                if (active) palette.acc else Color(0xFFF6F6F8),
+                if (active) activeColor else Color(0xFFF6F6F8),
                 topLeft = Offset(x, 0f),
                 size = Size(wkw - 1f, size.height),
             )

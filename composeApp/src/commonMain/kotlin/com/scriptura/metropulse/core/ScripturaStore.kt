@@ -1,0 +1,177 @@
+package com.scriptura.metropulse.core
+
+/* Persistent state for the Scriptura app — mirrors the web app's localStorage
+ * keys (bible_progress_v2, bookmarks, verse_notes, verse_highlights,
+ * prayer_reminders, chat_profile, bible_studies …). Backed by SettingsStore. */
+
+class ScripturaStore(private val kv: SettingsStore) {
+
+    /* raw passthrough (used for last-position keys etc.) */
+    fun getString(key: String): String? = kv.getString(key)
+    fun putString(key: String, value: String) = kv.putString(key, value)
+
+    /* ── Reading progress ──────────────────────────────────────────────── */
+
+    /** Marks a chapter read. Progress is stored per book ("b_<id>" = CSV). */
+    fun markChapterRead(bookId: String, chapter: Int) {
+        val cur = kv.getString("b_$bookId")?.split(",")?.filter { it.isNotBlank() }?.toMutableSet()
+            ?: mutableSetOf()
+        cur.add(chapter.toString())
+        kv.putString("b_$bookId", cur.joinToString(","))
+    }
+
+    fun isChapterRead(bookId: String, chapter: Int): Boolean =
+        kv.getString("b_$bookId")
+            ?.split(",")
+            ?.any { it.toIntOrNull() == chapter } ?: false
+
+    fun readCount(bookId: String): Int =
+        kv.getString("b_$bookId")
+            ?.split(",")
+            ?.count { it.isNotBlank() && (it.toIntOrNull() ?: 0) > 0 } ?: 0
+
+    /* ── Bookmarks ─────────────────────────────────────────────────────── */
+
+    private fun bookmarksRaw(): MutableList<String> =
+        kv.getString("bookmarks")?.split("\u0001")?.filter { it.isNotBlank() }?.toMutableList()
+            ?: mutableListOf()
+
+    /** Bookmark record: bookId\u0002bookName\u0002chapter\u0002verse\u0002text\u0002translation */
+    fun toggleBookmark(b: Bookmark): Boolean {
+        val list = bookmarksRaw()
+        val existing = list.indexOfFirst { it.startsWith("${b.bookId}\u0002${b.chapter}\u0002${b.verse}\u0002") }
+        if (existing >= 0) {
+            list.removeAt(existing)
+            kv.putString("bookmarks", list.joinToString("\u0001"))
+            return false
+        }
+        list.add(0, b.bookId + "\u0002" + b.chapter + "\u0002" + b.verse + "\u0002" + b.bookName + "\u0002" + b.text + "\u0002" + b.translation)
+        kv.putString("bookmarks", list.joinToString("\u0001"))
+        return true
+    }
+
+    fun bookmarks(): List<Bookmark> = bookmarksRaw().mapNotNull { raw ->
+        val p = raw.split("\u0002")
+        if (p.size >= 6) Bookmark(
+            bookId = p[0], chapter = p[1].toIntOrNull() ?: 1, verse = p[2].toIntOrNull() ?: 1,
+            bookName = p[3], text = p[4], translation = p[5],
+            note = p.getOrElse(6) { "" },
+        ) else null
+    }
+
+    fun isBookmarked(bookId: String, chapter: Int, verse: Int): Boolean =
+        bookmarksRaw().any { it.startsWith("$bookId\u0002$chapter\u0002$verse\u0002") }
+
+    fun bookmarkNote(bookId: String, chapter: Int, verse: Int): String =
+        bookmarksRaw().firstOrNull { it.startsWith("$bookId\u0002$chapter\u0002$verse\u0002") }
+            ?.split("\u0002")?.getOrElse(6) { "" } ?: ""
+
+    fun setBookmarkNote(bookId: String, chapter: Int, verse: Int, note: String) {
+        val list = bookmarksRaw()
+        val idx = list.indexOfFirst { it.startsWith("$bookId\u0002$chapter\u0002$verse\u0002") }
+        if (idx >= 0) {
+            val p = list[idx].split("\u0002").toMutableList()
+            while (p.size < 7) p.add("")
+            p[6] = note
+            list[idx] = p.joinToString("\u0002")
+            kv.putString("bookmarks", list.joinToString("\u0001"))
+        }
+    }
+
+    fun deleteBookmark(bookId: String, chapter: Int, verse: Int) {
+        val list = bookmarksRaw()
+        val idx = list.indexOfFirst { it.startsWith("$bookId\u0002$chapter\u0002$verse\u0002") }
+        if (idx >= 0) {
+            list.removeAt(idx)
+            kv.putString("bookmarks", list.joinToString("\u0001"))
+        }
+    }
+
+    /* ── Verse highlights ──────────────────────────────────────────────── */
+
+    /** "book.chapter.verse" → color id (yellow/green/blue/pink/orange/purple) */
+    fun setHighlight(key: String, color: String?) {
+        if (color == null) kv.putString("hl_$key", "") else kv.putString("hl_$key", color)
+    }
+
+    fun getHighlight(key: String): String? =
+        kv.getString("hl_$key")?.takeIf { it.isNotBlank() }
+
+    /* ── Prayer reminders ──────────────────────────────────────────────── */
+
+    fun prayerReminders(): List<PrayerReminder> =
+        kv.getString("prayer_reminders")?.split("\u0001")?.filter { it.isNotBlank() }?.mapNotNull { raw ->
+            val p = raw.split("\u0002")
+            if (p.size >= 3) PrayerReminder(p[0].toLongOrNull() ?: 0L, p[1], p[2], p.getOrElse(3) { "1" } == "1") else null
+        } ?: emptyList()
+
+    fun savePrayerReminders(list: List<PrayerReminder>) {
+        kv.putString("prayer_reminders", list.joinToString("\u0001") { "${it.id}\u0002${it.time}\u0002${it.label}\u0002${if (it.enabled) "1" else "0"}" })
+    }
+
+    /* ── Bible study sessions (Group Call tab) ─────────────────────────── */
+
+    fun studySessions(): List<StudySession> =
+        kv.getString("bible_studies")?.split("\u0001")?.filter { it.isNotBlank() }?.mapNotNull { raw ->
+            val p = raw.split("\u0002")
+            if (p.size >= 6) StudySession(p[0], p[1], p[2], p[3], p[4], p[5]) else null
+        } ?: emptyList()
+
+    fun addStudySession(s: StudySession) {
+        val list = studySessions().toMutableList()
+        list.add(0, s)
+        kv.putString("bible_studies", list.joinToString("\u0001") { "${it.id}\u0002${it.title}\u0002${it.description}\u0002${it.date}\u0002${it.time}\u0002${it.callUrl}" })
+    }
+
+    /* ── Chat profile (Friends/Chats) ──────────────────────────────────── */
+
+    fun chatProfile(): ChatProfile? {
+        val raw = kv.getString("chat_profile") ?: return null
+        val p = raw.split("\u0002")
+        if (p.size < 2) return null
+        return ChatProfile(p[0], p[1], p.getOrElse(2) { "" }, p.getOrElse(3) { "0" }.toIntOrNull() ?: 0)
+    }
+
+    fun saveChatProfile(p: ChatProfile) {
+        kv.putString("chat_profile", "${p.username}\u0002${p.displayName}\u0002${p.status}\u0002${p.colorIndex}")
+    }
+
+    /* ── Prayer requests list ──────────────────────────────────────────── */
+
+    fun prayerRequests(): List<String> =
+        kv.getString("prayer_requests")?.split("\u0001")?.filter { it.isNotBlank() } ?: emptyList()
+
+    fun addPrayerRequest(text: String) {
+        val list = prayerRequests().toMutableList()
+        list.add(0, text)
+        kv.putString("prayer_requests", list.joinToString("\u0001"))
+    }
+
+    fun removePrayerRequest(text: String) {
+        val list = prayerRequests().filter { it != text }
+        kv.putString("prayer_requests", list.joinToString("\u0001"))
+    }
+}
+
+data class Bookmark(
+    val bookId: String,
+    val chapter: Int,
+    val verse: Int,
+    val bookName: String,
+    val text: String,
+    val translation: String,
+    val note: String = "",
+)
+
+data class PrayerReminder(val id: Long, val time: String, val label: String, val enabled: Boolean)
+
+data class StudySession(
+    val id: String,
+    val title: String,
+    val description: String,
+    val date: String,
+    val time: String,
+    val callUrl: String,
+)
+
+data class ChatProfile(val username: String, val displayName: String, val status: String, val colorIndex: Int)
