@@ -5,6 +5,7 @@ import com.scriptura.metropulse.core.arr
 import com.scriptura.metropulse.core.asArrItems
 import com.scriptura.metropulse.core.asObjMap
 import com.scriptura.metropulse.core.asStr
+import com.scriptura.metropulse.core.cacheDeleteFile
 import com.scriptura.metropulse.core.cacheReadFile
 import com.scriptura.metropulse.core.cacheWriteFile
 import com.scriptura.metropulse.core.get

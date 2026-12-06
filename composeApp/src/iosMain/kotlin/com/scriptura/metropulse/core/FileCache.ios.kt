@@ -33,6 +33,7 @@ actual fun cacheWriteFile(name: String, content: String) {
     }
 }
 
+@OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 actual fun cacheDeleteFile(name: String) {
     runCatching {
         cachePath(name)?.let { platform.Foundation.NSFileManager.defaultManager.removeItemAtPath(it, null) }
