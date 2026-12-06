@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +37,7 @@ import androidx.compose.ui.window.Dialog
 import com.scriptura.metropulse.audio.MetronomeEngine
 import com.scriptura.metropulse.audio.MicSource
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
+import com.scriptura.metropulse.core.CrashBox
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.ScBody
@@ -99,6 +102,11 @@ fun App() {
     val scope = rememberCoroutineScope()
 
     var dark by remember { mutableStateOf(settings.getString("sc_theme")?.toBooleanStrictOrNull() ?: true) }
+
+    /* Crash black box report from the previous run — shown once, cleared on
+     * dismiss. Null on every normal launch, so the UI is untouched unless the
+     * app actually died. iOS-only forensics for the device-only launch crash. */
+    var crashReport by remember { mutableStateOf(CrashBox.collect()) }
 
     var tab by remember { mutableStateOf(AppTab.DAILY) }
     var guitarView by remember { mutableStateOf("tuner") }
@@ -258,6 +266,44 @@ fun App() {
                             ),
                         )
                     }
+                }
+            }
+        }
+    }
+
+    // crash black box report (shown only when the previous run died)
+    if (crashReport != null) {
+        Dialog(onDismissRequest = { CrashBox.clear(); crashReport = null }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(theme.card)
+                    .padding(22.dp),
+            ) {
+                Text(
+                    "DIAGNOSTIC REPORT",
+                    style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = theme.accent),
+                )
+                Text(
+                    crashReport ?: "",
+                    style = TextStyle(fontSize = 13.sp, color = theme.foreground),
+                    modifier = Modifier
+                        .padding(top = 10.dp)
+                        .height(300.dp)
+                        .verticalScroll(rememberScrollState()),
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(theme.primary)
+                        .clickable { CrashBox.clear(); crashReport = null },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("OK", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = theme.primaryFg))
                 }
             }
         }
