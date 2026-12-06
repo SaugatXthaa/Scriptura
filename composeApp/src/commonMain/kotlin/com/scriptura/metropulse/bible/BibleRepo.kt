@@ -121,7 +121,7 @@ object BibleRepo {
     private suspend fun fetchBibleApi(bookId: String, chapter: Int, transId: String): List<BibleVerse> {
         val slug = BIBLE_API_SLUGS[transId] ?: return emptyList()
         val bookName = BIBLE_API_BOOK_NAMES[bookId] ?: return emptyList()
-        val json = httpGetString("$BIBLE_API_BASE/$bookName+$chapter?translation=$slug") ?: return emptyList()
+        val json = httpGetString("$BIBLE_API_BASE/$bookName+$chapter?translation=$slug", 15_000) ?: return emptyList()
         val node = parseJson(json) ?: return emptyList()
         return (node.arr("verses") ?: emptyList())
             .mapNotNull { v ->
@@ -136,7 +136,7 @@ object BibleRepo {
     private suspend fun fetchHelloao(bookId: String, chapter: Int, transId: String): List<BibleVerse> {
         val apiTrans = HELLOAO_API_IDS[transId] ?: return emptyList()
         val apiBook = BIBLE_BOOK_ID_UPPER[bookId] ?: return emptyList()
-        val json = httpGetString("$HELLOAO_BASE/$apiTrans/$apiBook/$chapter.json") ?: return emptyList()
+        val json = httpGetString("$HELLOAO_BASE/$apiTrans/$apiBook/$chapter.json", 15_000) ?: return emptyList()
         val node = parseJson(json) ?: return emptyList()
         val content = node["chapter"]?.arr("content") ?: return emptyList()
         val out = mutableListOf<BibleVerse>()
@@ -165,7 +165,7 @@ object BibleRepo {
         val name = "nnrv_$bookId.json"
         var json = cacheReadFile(name)
         if (json == null) {
-            json = httpGetString("$NNRV_BASE/$bookId.json")
+            json = httpGetString("$NNRV_BASE/$bookId.json", 60_000)
             if (json != null) cacheWriteFile(name, json)
         }
         if (json == null) return emptyList()

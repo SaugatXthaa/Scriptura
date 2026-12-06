@@ -79,11 +79,19 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
         error = null
         try {
             val all = SongsRepo.songIndex()
-            // the web app shows exactly the remote 1,987-song book; the 5
-            // built-in seeds only back the offline start
-            songs = if (all.size > 100) all.filter { !it.id.startsWith("s") || it.id.length != 2 } else all
+            // the web app shows exactly the remote songbook; the 5 built-in
+            // seeds only back the offline start. When the songbook could not
+            // be reached at all, show the error state instead of 5 orphan
+            // rows that look like "all other songs disappeared".
+            songs = if (SongsRepo.isRemoteAvailable) {
+                all.filter { !it.id.startsWith("s") || it.id.length != 2 }
+            } else {
+                error = "The songbook could not be reached just now."
+                emptyList()
+            }
         } catch (e: Exception) {
             error = e.message ?: "Could not load songs"
+            songs = emptyList()
         }
         loading = false
     }
@@ -95,9 +103,15 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
         try {
             SongsRepo.hardRefresh()
             val all = SongsRepo.songIndex()
-            songs = if (all.size > 100) all.filter { !it.id.startsWith("s") || it.id.length != 2 } else all
+            songs = if (SongsRepo.isRemoteAvailable) {
+                all.filter { !it.id.startsWith("s") || it.id.length != 2 }
+            } else {
+                error = "The songbook could not be reached just now."
+                emptyList()
+            }
         } catch (e: Exception) {
             error = e.message ?: "Could not reload songs"
+            songs = emptyList()
         }
         loading = false
     }
@@ -226,7 +240,12 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
                         }
                     }
                 }
-                error != null && songs.isEmpty() -> ScEmptyState({ m2, c2 -> ScSongsIcon(m2, c2) }, "Could not load the song library", "$error — check your connection and retry.")
+                error != null && songs.isEmpty() -> Column {
+                    ScEmptyState({ m2, c2 -> ScSongsIcon(m2, c2) }, "Could not load the song library", "$error — check your connection and retry, or use the menu → Reload library.")
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        ScButton("Retry", onClick = { scope.launch { load() } }, filled = false)
+                    }
+                }
                 mode == "artist" && artist == null -> LazyColumn(Modifier.fillMaxSize()) {
                     items(artists, key = { it }) { a ->
                         Row(
@@ -690,6 +709,25 @@ private fun buildChordSegments(text: String, chords: List<Pair<Int, String>>): L
     return out
 }
 
+/** Splits a text run into word pieces (spaces stay glued to the word before
+ *  them). The web paragraph wraps at word boundaries only — FlowRow wraps
+ *  between children, so without this, lines with chords shattered mid-word
+ *  ("A|ll", "hat's"). Word pieces make the wrap points identical to the
+ *  browser's. */
+private fun splitAtSpaces(text: String): List<String> {
+    if (text.isEmpty()) return emptyList()
+    val out = mutableListOf<String>()
+    var start = 0
+    for (i in text.indices) {
+        if (text[i] == ' ') {
+            out.add(text.substring(start, i + 1))
+            start = i + 1
+        }
+    }
+    if (start < text.length) out.add(text.substring(start))
+    return out
+}
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ChordLyricRow(
@@ -717,19 +755,30 @@ private fun ChordLyricRow(
         return
     }
     val chordSize = maxOf(fontSize.value - 4f, 11f).sp
+    // web: the chord button row is a block of height chordSize*1.4 above the
+    // letter; every piece of the line reserves that space so ALL letters sit
+    // on one baseline with the chords rising above (FlowRow top-aligns its
+    // children — uniform child heights give exact web alignment; without the
+    // reserved top space, chord letters dropped below the surrounding text).
+    val chordRowHeight = (chordSize.value * 1.4f).dp
     androidx.compose.foundation.layout.FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(0.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         buildChordSegments(text, line.chords).forEach { seg ->
             if (!seg.isChord) {
-                Text(
-                    seg.text,
-                    fontFamily = if (isNepaliScript) ScBody else ScDisplay,
-                    fontSize = fontSize, lineHeight = fontSize * 1.8f,
-                    color = scColors().foreground,
-                )
+                // text flows word-by-word so wraps only happen at spaces,
+                // exactly like the browser's paragraph
+                splitAtSpaces(seg.text).forEach { piece ->
+                    Text(
+                        piece,
+                        fontFamily = if (isNepaliScript) ScBody else ScDisplay,
+                        fontSize = fontSize, lineHeight = fontSize * 1.8f,
+                        color = scColors().foreground,
+                        modifier = Modifier.padding(top = chordRowHeight),
+                    )
+                }
             } else {
                 Column(
                     horizontalAlignment = Alignment.Start,
@@ -746,7 +795,7 @@ private fun ChordLyricRow(
                         Text(
                             seg.text,
                             fontFamily = if (isNepaliScript) ScBody else ScDisplay,
-                            fontSize = fontSize,
+                            fontSize = fontSize, lineHeight = fontSize * 1.8f,
                             color = scColors().foreground,
                         )
                     }

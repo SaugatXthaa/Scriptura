@@ -70,6 +70,12 @@ android {
             storePassword = "metropulse2026"
             keyAlias = "metropulse"
             keyPassword = "metropulse2026"
+            // Explicitly enable every scheme: v1 (JAR) signatures keep older
+            // Play Protect / package verifiers happy, v2/v3 are required for
+            // modern devices and OTA installs over the same key.
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 

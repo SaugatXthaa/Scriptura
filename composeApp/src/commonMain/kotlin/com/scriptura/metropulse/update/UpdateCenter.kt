@@ -72,7 +72,7 @@ object UpdateCenter {
      *  (dev-build refreshes) never nag. */
     suspend fun check() = mutex.withLock {
         status = UpdateStatus.Checking
-        val json = httpGetString("$RELEASES_API?per_page=30")
+        val json = httpGetString("$RELEASES_API?per_page=30", 15_000)
         val rels = json?.let(::parseAllReleases).orEmpty()
         if (rels.isEmpty()) {
             status = UpdateStatus.Failed("Couldn't reach GitHub releases — check your connection.")

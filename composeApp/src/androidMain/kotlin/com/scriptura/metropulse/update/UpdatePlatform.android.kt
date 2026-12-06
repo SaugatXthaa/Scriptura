@@ -11,11 +11,11 @@ import kotlinx.coroutines.withContext
 
 /* Android OTA plumbing: HTTPS fetch + download + system package installer. */
 
-actual suspend fun httpGetString(url: String): String? = withContext(Dispatchers.IO) {
+actual suspend fun httpGetString(url: String, readTimeoutMs: Int): String? = withContext(Dispatchers.IO) {
     runCatching {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 12_000
-        c.readTimeout = 15_000
+        c.readTimeout = readTimeoutMs
         c.instanceFollowRedirects = true
         c.setRequestProperty("Accept", "application/vnd.github+json")
         c.setRequestProperty("User-Agent", "MetroPulse-OTA/1.0")

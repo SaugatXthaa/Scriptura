@@ -61,13 +61,32 @@ object SongsRepo {
     private const val SONGS_BASE =
         "https://raw.githubusercontent.com/SaugatXthaa/Scriptura/main/work/scriptura/public/songs"
 
+    /** Network read timeout for the multi-MB songbook JSON files — 15 s was
+     *  not enough for a 2–3 MB book on LTE, and a failed fetch must not look
+     *  like "lyrics not found". */
+    private const val BOOK_READ_TIMEOUT_MS = 60_000
+
     /** Songbook names shown as filter chips (English songs book first, then
      *  the web app's Nepali books). */
     val BOOKS = listOf("english", "bhajan", "songs", "chorus", "kids")
 
+    /** Cache file for the song index. VERSIONED name: builds before the
+     *  English-songs release cached the 1,987-song Nepali-only index under
+     *  "songs_index.json"; reading that stale cache first is why the English
+     *  book (and, after catalog changes, whole books) could silently stay
+     *  hidden until a manual "Reload library". A fresh name forces one clean
+     *  refetch per install. */
+    private const val INDEX_CACHE = "songs_index_v3.json"
+    private const val LEGACY_INDEX_CACHE = "songs_index.json"
+
     private var index: List<SongEntry>? = null
     private val lyricsMemo = mutableMapOf<String, SongLyrics?>()
+    private var remoteAvailable = false
     private val mutex = Mutex()
+
+    /** True when songs came from the repo (cache or network); false means
+     *  only the embedded offline seeds are present right now. */
+    val isRemoteAvailable: Boolean get() = remoteAvailable
 
     /** Song entries: the embedded seed songs always come first (same as the
      *  web app, where the built-in bhajans merge on top of the platform DB),
@@ -78,26 +97,50 @@ object SongsRepo {
         songIndexLocked(force)
     }
 
-    /** Mutex already held by the caller (kotlinx Mutex is NOT reentrant). */
+    /** Mutex already held by the caller (kotlinx Mutex is NOT reentrant).
+     *
+     *  Resilience rules (each one fixes a real "songs not showing" failure):
+     *  1. A cached index that fails to parse is DELETED, never trusted — a
+     *     truncated cache file used to poison the app until cache clear.
+     *  2. When the cache is unusable the network is always tried.
+     *  3. When the network fails too, the previous index (if any) is kept;
+     *     otherwise the offline seeds are returned WITHOUT memoizing, so the
+     *     very next call retries instead of showing 5 songs for the session. */
     private suspend fun songIndexLocked(force: Boolean): List<SongEntry> {
         if (!force) index?.let { return it }
         val seed = seedEntries()
-        val remote: List<SongEntry> = run {
-            val cached = if (force) null else cacheReadFile("songs_index.json")
-            val json = cached ?: httpGetString("$SONGS_BASE/index.json")
-            if (json != null) {
-                parseJson(json)?.let { node ->
-                    val entries = parseIndex(node)
-                    if (entries.isNotEmpty()) {
-                        cacheWriteFile("songs_index.json", json)
-                        entries
-                    } else emptyList()
-                } ?: emptyList()
-            } else emptyList()
+
+        // 1) disk cache — self-healing
+        if (!force) {
+            cacheReadFile(INDEX_CACHE)?.let { json ->
+                val entries = parseJson(json)?.let { parseIndex(it) } ?: emptyList()
+                if (entries.isNotEmpty()) {
+                    remoteAvailable = true
+                    val merged = seed + entries.filter { r -> seed.none { it.id == r.id } }
+                    index = merged
+                    return merged
+                }
+                cacheDeleteFile(INDEX_CACHE)
+            }
         }
-        val merged = seed + remote.filter { r -> seed.none { it.id == r.id } }
-        index = merged
-        return merged
+
+        // 2) network
+        val json = httpGetString("$SONGS_BASE/index.json", BOOK_READ_TIMEOUT_MS)
+        if (json != null) {
+            val entries = parseJson(json)?.let { parseIndex(it) } ?: emptyList()
+            if (entries.isNotEmpty()) {
+                cacheWriteFile(INDEX_CACHE, json)
+                remoteAvailable = true
+                val merged = seed + entries.filter { r -> seed.none { it.id == r.id } }
+                index = merged
+                return merged
+            }
+        }
+
+        // 3) unreachable — retry on the next call instead of caching the failure
+        remoteAvailable = false
+        index?.let { return it }
+        return seed
     }
 
     /** "Reload library": drops every cached songbook file + memoized state so
@@ -106,7 +149,9 @@ object SongsRepo {
     suspend fun hardRefresh(): Boolean = mutex.withLock {
         index = null
         lyricsMemo.clear()
-        cacheDeleteFile("songs_index.json")
+        remoteAvailable = false
+        cacheDeleteFile(INDEX_CACHE)
+        cacheDeleteFile(LEGACY_INDEX_CACHE)
         BOOKS.forEach { cacheDeleteFile("songs_lyr_$it.json") }
         val fresh = songIndexLocked(force = true)
         fresh.size > SEED_SONGS.size
@@ -149,36 +194,59 @@ object SongsRepo {
         )
     }
 
-    /** Lyrics for one song; null when unavailable offline. */
+    /** Lyrics for one song. Failure modes are handled so a song never gets
+     *  stuck on "Lyrics not found":
+     *  - a corrupt/truncated cached book is deleted (self-heal), the network
+     *    is then tried — previously the corrupt cache blocked the network
+     *    forever because `cached ?: fetch` preferred it unconditionally;
+     *  - a failed network fetch is NOT memoized — the next open retries
+     *    (the web loader does the same: `delete gc[e]` on error); only a
+     *    book that parsed fine but genuinely lacks the id is a stable miss.
+     *  Once the book file is cached, every later lookup is a local parse. */
     suspend fun lyrics(song: SongEntry): SongLyrics? = mutex.withLock {
         if (lyricsMemo.containsKey(song.id)) return lyricsMemo[song.id]
-        var out = lyricsFromBookCache(song)
-        if (out == null) {
-            out = fetchLyrics(song)
-        }
-        lyricsMemo[song.id] = out
-        out
-    }
 
-    private fun lyricsFromBookCache(song: SongEntry): SongLyrics? {
-        val json = cacheReadFile("songs_lyr_${song.book}.json") ?: return null
-        val node = parseJson(json) ?: return null
-        val entry = node[song.id] ?: return null
-        return parseLyrics(entry)
-    }
-
-    private suspend fun fetchLyrics(song: SongEntry): SongLyrics? {
-        val name = "songs_lyr_${song.book}.json"
         // seed songs have inline lyrics and never exist in the remote books
         val seed = SEED_SONGS.firstOrNull { it.id == song.id }
-        if (seed != null) return seedLyrics(seed)
-        val cached = cacheReadFile(name)
-        val json = cached ?: httpGetString("$SONGS_BASE/lyrics-${song.book}.json")
-        if (json == null) return null
-        val node = parseJson(json) ?: return null
-        if (node[song.id] == null) return null
-        if (cached == null) cacheWriteFile(name, json)
-        return parseLyrics(node[song.id]!!)
+        if (seed != null) {
+            val l = seedLyrics(seed)
+            lyricsMemo[song.id] = l
+            return l
+        }
+
+        val name = "songs_lyr_${song.book}.json"
+
+        // 1) disk cache — self-healing
+        cacheReadFile(name)?.let { json ->
+            val node = parseJson(json)
+            if (node == null) {
+                cacheDeleteFile(name)
+            } else {
+                val entry = node[song.id]
+                if (entry != null) {
+                    val l = parseLyrics(entry)
+                    lyricsMemo[song.id] = l
+                    return l
+                }
+                lyricsMemo[song.id] = null // valid book without this id: stable miss
+                return null
+            }
+        }
+
+        // 2) network — transient failure stays un-memoized so it retries
+        val json = httpGetString("$SONGS_BASE/lyrics-${song.book}.json", BOOK_READ_TIMEOUT_MS)
+            ?: return null
+        val node = parseJson(json)
+        if (node == null) return null
+        cacheWriteFile(name, json)
+        val entry = node[song.id]
+        if (entry == null) {
+            lyricsMemo[song.id] = null
+            return null
+        }
+        val l = parseLyrics(entry)
+        lyricsMemo[song.id] = l
+        return l
     }
 
     /* lyrics-<book>.json entry: {"ne": [[text, [[idx, "chord"], ...]], ...], "ro": [...]} */

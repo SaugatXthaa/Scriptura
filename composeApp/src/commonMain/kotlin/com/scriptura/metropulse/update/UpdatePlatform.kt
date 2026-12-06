@@ -2,8 +2,10 @@ package com.scriptura.metropulse.update
 
 /* Platform plumbing for in-app OTA updates (Android installer vs iOS Safari). */
 
-/** GETs a text resource over HTTPS, or null on failure. */
-expect suspend fun httpGetString(url: String): String?
+/** GETs a text resource over HTTPS, or null on failure. [readTimeoutMs]
+ *  controls the socket read timeout — multi-MB songbook JSON files need far
+ *  more headroom on slow mobile networks than small API calls. */
+expect suspend fun httpGetString(url: String, readTimeoutMs: Int): String?
 
 /**
  * Installs the update.

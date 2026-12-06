@@ -15,7 +15,11 @@ import platform.darwin.dispatch_get_main_queue
  * be installed in-app, so "install" opens the GitHub release page where the
  * user downloads the IPA and sideloads it (AltStore / Sideloadly / Xcode). */
 
-actual suspend fun httpGetString(url: String): String? = withContext(Dispatchers.Default) {
+/* NSData's contentsOfURL read uses the OS default (~60 s) request timeout —
+ * already above the small-API timeouts, and [readTimeoutMs] only needs to
+ * cover the multi-MB songbook fetches, so the parameter is accepted but the
+ * platform default is appropriate for both cases here. */
+actual suspend fun httpGetString(url: String, readTimeoutMs: Int): String? = withContext(Dispatchers.Default) {
     runCatching {
         val nsUrl = NSURL.URLWithString(url) ?: return@runCatching null
         val data = NSData.create(contentsOfURL = nsUrl) ?: return@runCatching null
