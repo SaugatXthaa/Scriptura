@@ -68,10 +68,23 @@ jobs:
         id: launch
         run: |
           set +e
-          timeout 45 xcrun simctl launch --console-pty "$SIM_UDID" com.scriptura.metropulse > console.log 2>&1
-          EXIT=$?
-          echo "launch exit code: $EXIT (124 = survived the 45 s window = NOT crashing)"
-          echo "exitcode=$EXIT" >> "$GITHUB_OUTPUT"
+          # macOS has no GNU `timeout` — run the console-attached launch in the
+          # background, give the app a 45 s survival window, and judge by
+          # whether the console process is still alive at the end.
+          xcrun simctl launch --console-pty "$SIM_UDID" com.scriptura.metropulse > console.log 2>&1 &
+          CONSOLE_PID=$!
+          sleep 45
+          if kill -0 "$CONSOLE_PID" 2>/dev/null; then
+            echo "STILL RUNNING after 45 s — app did NOT crash"
+            kill "$CONSOLE_PID" 2>/dev/null
+            EXITCODE=124
+          else
+            wait "$CONSOLE_PID"
+            EXITCODE=$?
+            echo "console process EXITED EARLY with code $EXITCODE — app crashed"
+          fi
+          echo "launch exit code: $EXITCODE (124 = survived the 45 s window = NOT crashing)"
+          echo "exitcode=$EXITCODE" >> "$GITHUB_OUTPUT"
           cat console.log
 
       - name: Pull crash reports (if any)
