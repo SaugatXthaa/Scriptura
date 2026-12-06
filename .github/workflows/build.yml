@@ -56,7 +56,7 @@ jobs:
           sed -i.bak "s/const val BUILD_ID = \"local\"/const val BUILD_ID = \"dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}\"/" "$FILE" && rm -f "$FILE.bak"
           grep -n "BUILD_ID" "$FILE"
 
-      - name: Build release APK (Play-Protect-safe: only the release-signed APK ships)
+      - name: Build release APK (Play-Protect-safe, release-signed only)
         run: gradle -PappVersionCode=${GITHUB_RUN_NUMBER} :composeApp:assembleRelease --stacktrace
 
       - name: Collect APK
