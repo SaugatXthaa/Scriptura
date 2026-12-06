@@ -4,6 +4,10 @@ package com.scriptura.metropulse.core
  * Kept as an expect/actual because commonMain has no clock API. */
 expect fun epochMillis(): Long
 
+/** Opens the OS settings page for this app (used when the microphone was
+ *  permanently denied — the tuner can then deep-link the user to the toggle). */
+expect fun openAppSettings()
+
 /** Day of year (1..366) computed from the UTC epoch — pure Kotlin civil-date
  *  algorithm (Howard Hinnant's civil_from_days), no platform calendar APIs.
  *  All arithmetic in Int: z >= 719468 for any date since 1970, so plain

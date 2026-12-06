@@ -185,7 +185,9 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
             }
         }
 
-        // floating mic hint (never shifts the layout)
+        // floating mic hint (never shifts the layout) — tapping either retries
+        // or, when the permission was permanently denied, opens the system
+        // settings page for this app
         tunerState.error?.let { err ->
             Box(
                 Modifier
@@ -194,7 +196,13 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                     .padding(horizontal = 24.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color(0xFFFEF3C7))
-                    .clickable { controller.start() }
+                    .clickable {
+                        if (err.contains("settings")) {
+                            com.scriptura.metropulse.core.openAppSettings()
+                        } else {
+                            controller.start()
+                        }
+                    }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
                 Text(err, style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF92400E)), textAlign = TextAlign.Center)
@@ -394,10 +402,12 @@ fun InstrumentPicker(
     }
 }
 
-/* frequency deviation formatting for the gauge readout ("-31.2 Hz") */
+/* frequency deviation formatting for the gauge readout ("-31.2 Hz") —
+ * Math.round keeps the sign, the old truncating version turned -0.3 Hz
+ * into "0.3 Hz" */
 internal fun fmtHz(v: Double): String {
-    val scaled = (v * 10).toInt()
-    val whole = scaled / 10
-    val frac = kotlin.math.abs(scaled % 10)
-    return "$whole.$frac Hz"
+    val rounded = kotlin.math.round(v * 10.0) / 10.0
+    var s = "$rounded"
+    if (s.endsWith(".0")) s = s.dropLast(2)
+    return "$s Hz"
 }
