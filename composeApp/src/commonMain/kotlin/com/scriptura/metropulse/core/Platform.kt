@@ -8,6 +8,10 @@ expect fun epochMillis(): Long
  *  permanently denied — the tuner can then deep-link the user to the toggle). */
 expect fun openAppSettings()
 
+/** Keeps the screen awake while reading (Settings → Always On Display).
+ *  Android: FLAG_KEEP_SCREEN_ON on the activity window; iOS: idleTimerDisabled. */
+expect fun setKeepScreenAwake(awake: Boolean)
+
 /** Day of year (1..366) computed from the UTC epoch — pure Kotlin civil-date
  *  algorithm (Howard Hinnant's civil_from_days), no platform calendar APIs.
  *  All arithmetic in Int: z >= 719468 for any date since 1970, so plain

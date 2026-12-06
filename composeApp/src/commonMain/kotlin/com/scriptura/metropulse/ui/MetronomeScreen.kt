@@ -105,7 +105,7 @@ private fun fmtEq(x: Double, dec: Int): String {
     return if (dec == 0) "$sign$whole" else "$sign$whole.$frac"
 }
 
-data class MetroState(
+private data class MetroState(
     val bpm: Int = 100,
     val tsIdx: Int = 3,
     val soundId: String = "stick",
@@ -118,6 +118,12 @@ data class MetroState(
     val accent: Boolean = true,
 )
 
+private fun buildConfig(s: MetroState) = MetronomeConfig(
+    bpm = s.bpm, beats = TS_BEATS[TS_LIST[s.tsIdx]] ?: 4,
+    type = ClickType.byId(s.soundId), volume = s.volume,
+    eqOn = s.eqOn, eq = s.eq, stickF = s.stickF, accentFirst = s.accent,
+)
+
 private val tapTimes = mutableListOf<kotlin.time.TimeMark>()
 
 @Composable
@@ -126,11 +132,7 @@ fun MetronomeScreen(engine: MetronomeEngine, settings: SettingsStore) {
     val playing by engine.playing.collectAsState()
     val beat by engine.beat.collectAsState()
 
-    val config = MetronomeConfig(
-        bpm = st.bpm, beats = TS_BEATS[TS_LIST[st.tsIdx]] ?: 4,
-        type = ClickType.byId(st.soundId), volume = st.volume,
-        eqOn = st.eqOn, eq = st.eq, stickF = st.stickF, accentFirst = st.accent,
-    )
+    val config = buildConfig(st)
     LaunchedEffect(st) { engine.update(config) }
 
     val palette = metroPalette(st.pal, st.theme)
@@ -138,14 +140,25 @@ fun MetronomeScreen(engine: MetronomeEngine, settings: SettingsStore) {
     val shownBeat = if (playing && beat >= 0) ((beat % beats) + beats) % beats else -1
     var sheet by remember { mutableStateOf<String?>(null) }
     var modOpen by remember { mutableStateOf(false) }
+    var soundSaved by remember { mutableStateOf(false) }
 
     fun persist() = saveMetroState(settings, st)
+
+    // apply an option change everywhere at once: state + storage + the live
+    // audio engine (update() also applies while stopped — it just swaps the
+    // config the next start() inherits). Belt and braces so every tap is
+    // audible immediately, exactly like the web app.
+    fun apply(s: MetroState) {
+        st = s
+        persist()
+        engine.update(buildConfig(s))
+    }
 
     Box(Modifier.fillMaxSize().background(palette.bg)) {
         // status bar is padded at the App root; the tab bar below handles the
         // navigation bar inset — no systemBarsPadding here
         Column(Modifier.fillMaxSize()) {
-            MetroTopBar(palette, onOptions = { sheet = "sig" })
+            MetroTopBar(palette, onModify = { modOpen = true }, onOptions = { sheet = "sig" })
             // time signature
             Text(
                 TS_LIST[st.tsIdx],
@@ -235,9 +248,9 @@ fun MetronomeScreen(engine: MetronomeEngine, settings: SettingsStore) {
 
         // sheets
         Box(Modifier.align(Alignment.BottomCenter)) {
-            SheetHost(sheet == "click") { ClickSoundSheet(palette, st, onUpdate = { st = it; persist() }, onClose = { sheet = null }, engine = engine) }
-            SheetHost(sheet == "sig") { SigSheet(palette, st, onUpdate = { st = it; persist() }, onClose = { sheet = null }, onOpenUpdates = { sheet = "updates" }) }
-            SheetHost(sheet == "vol") { VolumeSheet(palette, st.volume, onVolume = { st = st.copy(volume = it); persist() }, onClose = { sheet = null }) }
+            SheetHost(sheet == "click") { ClickSoundSheet(palette, st, onUpdate = ::apply, onClose = { sheet = null }, engine = engine) }
+            SheetHost(sheet == "sig") { SigSheet(palette, st, onUpdate = ::apply, onClose = { sheet = null }, onOpenUpdates = { sheet = "updates" }) }
+            SheetHost(sheet == "vol") { VolumeSheet(palette, st.volume, onVolume = { apply(st.copy(volume = it)) }, onClose = { sheet = null }) }
             SheetHost(sheet == "updates") { UpdatesSheet(palette, onClose = { sheet = null }) }
         }
 
@@ -247,7 +260,10 @@ fun MetronomeScreen(engine: MetronomeEngine, settings: SettingsStore) {
             enter = slideInHorizontally(tween(300, easing = SheetEasing)) { it },
             exit = slideOutHorizontally(tween(300, easing = SheetEasing)) { it },
         ) {
-            ModifySoundScreen(palette, st, onUpdate = { st = it; persist() }, onClose = { modOpen = false }, engine = engine)
+            ModifySoundScreen(palette, st, onUpdate = ::apply, onClose = { modOpen = false }, engine = engine, soundSaved = soundSaved, onSaved = {
+                persist()
+                soundSaved = true
+            })
         }
     }
 }
@@ -292,12 +308,13 @@ private fun saveMetroState(settings: SettingsStore, st: MetroState) {
 /* ── top bar ─────────────────────────────────────────────────────── */
 
 @Composable
-private fun MetroTopBar(palette: MetroPalette, onOptions: () -> Unit) {
+private fun MetroTopBar(palette: MetroPalette, onModify: () -> Unit, onOptions: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+        // web: "Modify sound" — opens the EQ/MODIFY SOUND overlay
+        Box(Modifier.size(36.dp).clickable { onModify() }, contentAlignment = Alignment.Center) {
             FadersIcon(Modifier.size(19.dp), palette.dim)
         }
         Spacer(Modifier.weight(1f))
@@ -645,6 +662,8 @@ private fun ModifySoundScreen(
     onUpdate: (MetroState) -> Unit,
     onClose: () -> Unit,
     engine: MetronomeEngine,
+    soundSaved: Boolean,
+    onSaved: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(palette.bg)) {
         Row(
@@ -709,10 +728,16 @@ private fun ModifySoundScreen(
             Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // web SAVE: persist + "Sound saved" toast
             Box(
-                Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(14.dp)).border(1.5.dp, palette.faint, RoundedCornerShape(14.dp)).clickable { },
+                Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(14.dp)).border(1.5.dp, palette.faint, RoundedCornerShape(14.dp)).clickable { onSaved() },
                 contentAlignment = Alignment.Center,
-            ) { Text("SAVE", style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = palette.ink)) }
+            ) {
+                Text(
+                    if (soundSaved) "SOUND SAVED" else "SAVE",
+                    style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = if (soundSaved) palette.acc else palette.ink),
+                )
+            }
             Box(
                 Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(14.dp)).border(1.5.dp, palette.faint, RoundedCornerShape(14.dp)).clickable {
                     engine.preview(ClickType.byId(st.soundId), MetronomeConfig(volume = st.volume, eqOn = st.eqOn, eq = st.eq, stickF = st.stickF))

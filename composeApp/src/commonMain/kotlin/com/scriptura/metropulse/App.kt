@@ -41,7 +41,11 @@ import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.LocalScriptura
 import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.tuner.TunerController
+import com.scriptura.metropulse.ui.AppHeader
+import com.scriptura.metropulse.ui.BibleSidebar
 import com.scriptura.metropulse.ui.BibleScreen
+import com.scriptura.metropulse.ui.SearchOverlay
+import com.scriptura.metropulse.ui.SettingsScreen
 import com.scriptura.metropulse.ui.CallScreen
 import com.scriptura.metropulse.ui.ChatsScreen
 import com.scriptura.metropulse.ui.FavoritesScreen
@@ -82,6 +86,9 @@ private enum class AppTab(val id: String, val label: String, val icon: @Composab
 
 private enum class Overlay { NONE, PRAYER, FAVORITES, NOTES }
 
+/* full-screen overlays the header opens (web: settings q6, full search) */
+private enum class AppScreen { MAIN, SETTINGS, SEARCH }
+
 @Composable
 fun App() {
     val engine = remember { MetronomeEngine() }
@@ -91,7 +98,7 @@ fun App() {
     val store = remember { ScripturaStore(settings) }
     val scope = rememberCoroutineScope()
 
-    val dark = settings.getString("sc_theme")?.toBooleanStrictOrNull() ?: true
+    var dark by remember { mutableStateOf(settings.getString("sc_theme")?.toBooleanStrictOrNull() ?: true) }
 
     var tab by remember { mutableStateOf(AppTab.DAILY) }
     var guitarView by remember { mutableStateOf("tuner") }
@@ -99,6 +106,9 @@ fun App() {
     // pending "open chapter" target for the Bible tab (Home → Read Chapter)
     var bibleBookId by remember { mutableStateOf<String?>(null) }
     var bibleChapter by remember { mutableStateOf(1) }
+    // header-driven overlays (web Z6): logo → sidebar, pill → search, gear → settings
+    var sidebarOpen by remember { mutableStateOf(false) }
+    var screen by remember { mutableStateOf(AppScreen.MAIN) }
 
     val theme = scripturaTheme(dark)
 
@@ -116,7 +126,14 @@ fun App() {
         bibleBookId = bookId
         bibleChapter = chapter
         overlay = Overlay.NONE
+        sidebarOpen = false
+        screen = AppScreen.MAIN
         tab = AppTab.READ
+    }
+
+    fun setDark(v: Boolean) {
+        settings.putString("sc_theme", v.toString())
+        dark = v
     }
 
     androidx.compose.runtime.CompositionLocalProvider(LocalScriptura provides theme) {
@@ -126,37 +143,81 @@ fun App() {
         // the clock/battery. Per-screen insets were removed accordingly.
         Column(Modifier.fillMaxSize().background(theme.background).statusBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (overlay) {
-                    Overlay.PRAYER -> PrayerScreen(store, dark) { overlay = Overlay.NONE }
-                    Overlay.FAVORITES -> FavoritesScreen(store, dark, { overlay = Overlay.NONE }, ::openChapter)
-                    Overlay.NOTES -> NotesScreen(store, dark, { overlay = Overlay.NONE }, ::openChapter)
-                    Overlay.NONE -> when (tab) {
-                        AppTab.DAILY -> HomeScreen(
-                            store,
-                            dark,
-                            onReadChapter = ::openChapter,
-                            onOpenTab = { route ->
-                                when (route) {
-                                    "prayer" -> overlay = Overlay.PRAYER
-                                    "favorites" -> overlay = Overlay.FAVORITES
-                                    "notes" -> overlay = Overlay.NOTES
-                                }
-                            },
-                            onOpenGuitarTool = { tool ->
-                                guitarView = tool
-                                tab = AppTab.GUITAR
-                            },
+                Column(Modifier.fillMaxSize()) {
+                    // web: the header (logo + search + gear) shows on the Home
+                    // and Bible tabs only (Z = daily || read)
+                    val headerShown = screen == AppScreen.MAIN &&
+                        overlay == Overlay.NONE && (tab == AppTab.DAILY || tab == AppTab.READ)
+                    if (headerShown) {
+                        AppHeader(
+                            dark = dark,
+                            sidebarOpen = sidebarOpen,
+                            onLogoClick = { sidebarOpen = !sidebarOpen },
+                            onOpenSearch = { screen = AppScreen.SEARCH },
+                            onOpenSettings = { screen = AppScreen.SETTINGS },
                         )
-                        AppTab.READ -> {
-                            val book = BIBLE_ALL_BOOKS.firstOrNull { it.id == bibleBookId }
-                            BibleScreen(store, dark, book, bibleChapter)
-                        }
-                        AppTab.SONGS -> SongsScreen(store, dark)
-                        AppTab.FRIENDS -> FriendsScreen(store, dark, onStartChat = { tab = AppTab.CHATS })
-                        AppTab.CHATS -> ChatsScreen(store, dark)
-                        AppTab.VIDEO -> CallScreen(store, dark)
-                        AppTab.GUITAR -> GuitarScreen(guitarView, tunerController, engine, settings)
                     }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        when (overlay) {
+                            Overlay.PRAYER -> PrayerScreen(store, dark) { overlay = Overlay.NONE }
+                            Overlay.FAVORITES -> FavoritesScreen(store, dark, { overlay = Overlay.NONE }, ::openChapter)
+                            Overlay.NOTES -> NotesScreen(store, dark, { overlay = Overlay.NONE }, ::openChapter)
+                            Overlay.NONE -> when (screen) {
+                                AppScreen.SETTINGS -> SettingsScreen(
+                                    store, dark,
+                                    onClose = { screen = AppScreen.MAIN },
+                                    onSetDark = ::setDark,
+                                    onOpenChapter = ::openChapter,
+                                )
+                                AppScreen.SEARCH -> SearchOverlay(
+                                    store, dark,
+                                    onClose = { screen = AppScreen.MAIN },
+                                    onOpenChapter = ::openChapter,
+                                )
+                                AppScreen.MAIN -> when (tab) {
+                                    AppTab.DAILY -> HomeScreen(
+                                        store,
+                                        dark,
+                                        onReadChapter = ::openChapter,
+                                        onOpenTab = { route ->
+                                            when (route) {
+                                                "prayer" -> overlay = Overlay.PRAYER
+                                                "favorites" -> overlay = Overlay.FAVORITES
+                                                "notes" -> overlay = Overlay.NOTES
+                                            }
+                                        },
+                                        onOpenGuitarTool = { tool ->
+                                            guitarView = tool
+                                            tab = AppTab.GUITAR
+                                        },
+                                    )
+                                    AppTab.READ -> {
+                                        val book = BIBLE_ALL_BOOKS.firstOrNull { it.id == bibleBookId }
+                                        BibleScreen(store, dark, book, bibleChapter)
+                                    }
+                                    AppTab.SONGS -> SongsScreen(store, dark)
+                                    AppTab.FRIENDS -> FriendsScreen(store, dark, onStartChat = { tab = AppTab.CHATS })
+                                    AppTab.CHATS -> ChatsScreen(store, dark)
+                                    AppTab.VIDEO -> CallScreen(store, dark)
+                                    AppTab.GUITAR -> GuitarScreen(guitarView, tunerController, engine, settings)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bible book sidebar (web S8) — toggled by the logo; picking a
+                // chapter opens the reader from either the Home or Bible tab
+                if (screen == AppScreen.MAIN) {
+                    val sb = BIBLE_ALL_BOOKS.firstOrNull { it.id == bibleBookId }
+                    BibleSidebar(
+                        dark = dark,
+                        open = sidebarOpen,
+                        selectedBook = sb,
+                        selectedChapter = bibleChapter,
+                        onClose = { sidebarOpen = false },
+                        onSelectChapter = { b, c -> openChapter(b.id, c) },
+                    )
                 }
             }
 
@@ -170,7 +231,7 @@ fun App() {
                     .padding(vertical = 8.dp),
             ) {
                 AppTab.entries.forEach { t ->
-                    val selected = tab == t && overlay == Overlay.NONE
+                    val selected = tab == t && overlay == Overlay.NONE && screen == AppScreen.MAIN
                     Column(
                         Modifier
                             .weight(1f)
@@ -178,6 +239,8 @@ fun App() {
                             .clickable {
                                 if (t == AppTab.GUITAR) guitarView = "tuner"
                                 overlay = Overlay.NONE
+                                screen = AppScreen.MAIN
+                                sidebarOpen = false
                                 tab = t
                             }
                             .padding(vertical = 2.dp),

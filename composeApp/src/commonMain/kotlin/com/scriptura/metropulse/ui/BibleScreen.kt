@@ -110,6 +110,8 @@ fun BibleScreen(
     var verses2 by remember { mutableStateOf<List<BibleVerse>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableIntStateOf(0) }
+    // Settings → Font Size (web V6): the reader honours the user's choice
+    val readerFontSize = store.getString("font_size")?.toIntOrNull() ?: 16
     // audio state lives at screen level so playback keeps going while the
     // LazyColumn virtualizes the Audio Bible bar away on long chapters
     val audio = remember { AudioState() }
@@ -157,6 +159,7 @@ fun BibleScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Book dropdown button (web WH: icon + name + chevron, bordered)
+            // enlarged per user request for comfortable touch targets
             Box {
                 Row(
                     Modifier
@@ -167,18 +170,18 @@ fun BibleScreen(
                             showBooks = !showBooks
                             showChapters = false; showVerses = false; showTrans = false; showTrans2 = false
                         }
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    ScBibleIcon(Modifier.size(13.dp), scColors().mutedFg)
+                    ScBibleIcon(Modifier.size(14.dp), scColors().mutedFg)
                     Text(
                         bk?.name ?: "Book",
-                        fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                        fontFamily = ScBody, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
                         color = scColors().foreground, maxLines = 1,
-                        modifier = Modifier.widthIn(max = 90.dp),
+                        modifier = Modifier.widthIn(max = 112.dp),
                     )
-                    ScChevronDown(Modifier.size(12.dp), scColors().mutedFg)
+                    ScChevronDown(Modifier.size(13.dp), scColors().mutedFg)
                 }
                 if (showBooks) {
                     DropdownPopup(onDismiss = { showBooks = false }) {
@@ -205,15 +208,15 @@ fun BibleScreen(
                                 showChapters = !showChapters
                                 showBooks = false; showVerses = false; showTrans = false; showTrans2 = false
                             }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                            .padding(horizontal = 11.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             "Ch. $chapter",
-                            fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                            fontFamily = ScBody, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
                             color = scColors().foreground,
                         )
-                        ScChevronDown(Modifier.size(12.dp), scColors().mutedFg)
+                        ScChevronDown(Modifier.size(13.dp), scColors().mutedFg)
                     }
                     if (showChapters) {
                         DropdownPopup(onDismiss = { showChapters = false }) {
@@ -238,15 +241,15 @@ fun BibleScreen(
                                 showVerses = !showVerses
                                 showBooks = false; showChapters = false; showTrans = false; showTrans2 = false
                             }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                            .padding(horizontal = 11.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             if (focusVerse > 0) "v. $focusVerse" else "Verse",
-                            fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                            fontFamily = ScBody, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
                             color = scColors().foreground,
                         )
-                        ScChevronDown(Modifier.size(12.dp), scColors().mutedFg)
+                        ScChevronDown(Modifier.size(13.dp), scColors().mutedFg)
                     }
                     if (showVerses) {
                         DropdownPopup(onDismiss = { showVerses = false }) {
@@ -418,6 +421,7 @@ fun BibleScreen(
                                 translation = transId,
                                 parallel = if (sideBySide) verses2.firstOrNull { it.verse == v.verse } else null,
                                 store = store,
+                                readerFontSize = readerFontSize,
                                 onNavigate = { bid, ch ->
                                     BIBLE_ALL_BOOKS.firstOrNull { it.id == bid }?.let {
                                         book = it; chapter = ch; reloadKey++
@@ -657,6 +661,7 @@ private fun VerseRow(
     translation: String,
     parallel: BibleVerse?,
     store: ScripturaStore,
+    readerFontSize: Int,
     onNavigate: (String, Int) -> Unit,
 ) {
     val key = "${book.id}.$chapter.${verse.verse}"
@@ -698,14 +703,14 @@ private fun VerseRow(
                     Text("${verse.verse} ", fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = scColors().accent)
                     Text(
                         verse.text,
-                        fontFamily = ScDisplay, fontSize = 16.sp, fontStyle = FontStyle.Italic, lineHeight = 27.sp,
+                        fontFamily = ScDisplay, fontSize = readerFontSize.sp, fontStyle = FontStyle.Italic, lineHeight = (readerFontSize * 27 / 16).sp,
                         color = scColors().foreground,
                     )
                 }
                 Box(Modifier.width(1.dp).height(24.dp).background(scColors().border))
                 Text(
                     parallel.text,
-                    fontFamily = ScBody, fontSize = 15.sp, lineHeight = 26.sp,
+                    fontFamily = ScBody, fontSize = (readerFontSize - 1).sp, lineHeight = (readerFontSize * 26 / 16).sp,
                     color = scColors().foreground.copy(alpha = 0.85f),
                     modifier = Modifier.weight(1f).padding(start = 10.dp),
                 )
@@ -717,9 +722,9 @@ private fun VerseRow(
                 Text(
                     verse.text,
                     fontFamily = if (nep) ScBody else ScDisplay,
-                    fontSize = 16.sp,
+                    fontSize = readerFontSize.sp,
                     fontStyle = if (nep) FontStyle.Normal else FontStyle.Italic,
-                    lineHeight = 27.sp,
+                    lineHeight = (readerFontSize * 27 / 16).sp,
                     color = scColors().foreground,
                 )
             }
@@ -947,8 +952,8 @@ private fun DropdownPopup(endAligned: Boolean = false, onDismiss: () -> Unit, co
 private fun BooksDropdown(selectedId: String?, onSelect: (BibleBook) -> Unit) {
     Column(
         Modifier
-            .width(256.dp)
-            .heightIn(max = 320.dp)
+            .width(296.dp)
+            .heightIn(max = 380.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(scColors().card)
             .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
@@ -958,19 +963,19 @@ private fun BooksDropdown(selectedId: String?, onSelect: (BibleBook) -> Unit) {
         @Composable fun section(label: String, books: List<BibleBook>) {
             Text(
                 label.uppercase(),
-                fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.2.sp, color = scColors().mutedFg,
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(scColors().muted.copy(alpha = 0.4f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
             )
             books.forEach { b ->
                 val active = b.id == selectedId
                 Text(
                     "${b.name} (${b.chapters})",
                     fontFamily = ScBody,
-                    fontSize = 12.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (active) scColors().primary else scColors().foreground,
                     modifier = Modifier
@@ -978,7 +983,7 @@ private fun BooksDropdown(selectedId: String?, onSelect: (BibleBook) -> Unit) {
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (active) scColors().primary.copy(alpha = 0.1f) else Color.Transparent)
                         .clickable { onSelect(b) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                 )
             }
         }
@@ -992,42 +997,42 @@ private fun BooksDropdown(selectedId: String?, onSelect: (BibleBook) -> Unit) {
 private fun GridDropdown(title: String, values: List<Int>, selected: Int, onSelect: (Int) -> Unit) {
     Column(
         Modifier
-            .width(208.dp)
-            .heightIn(max = 288.dp)
+            .width(248.dp)
+            .heightIn(max = 340.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(scColors().card)
             .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-            .padding(8.dp),
+            .padding(10.dp),
     ) {
         Text(
             title.uppercase(),
-            fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+            fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
             letterSpacing = 1.2.sp, color = scColors().mutedFg,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
         )
         Column(Modifier.verticalScroll(rememberScrollState())) {
             values.chunked(5).forEach { rowVals ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     rowVals.forEach { v ->
                         val active = v == selected
                         Box(
                             Modifier
                                 .weight(1f)
-                                .height(32.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(9.dp))
                                 .background(if (active) scColors().primary else scColors().muted.copy(alpha = 0.6f))
                                 .clickable { onSelect(v) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 "$v",
-                                fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                                fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                                 color = if (active) scColors().primaryFg else scColors().foreground,
                             )
                         }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(5.dp))
             }
         }
     }
