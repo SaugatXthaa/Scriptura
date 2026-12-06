@@ -1,7 +1,7 @@
 package com.scriptura.metropulse.core
 
 import platform.Foundation.NSUserDefaults
-import kotlin.native.ExperimentalNativeApi
+import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.setUnhandledExceptionHook
 
 /* iOS crash black box backed by NSUserDefaults (survives process death when
