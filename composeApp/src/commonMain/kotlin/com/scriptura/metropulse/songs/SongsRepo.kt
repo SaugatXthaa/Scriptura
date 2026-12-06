@@ -255,7 +255,12 @@ object SongsRepo {
                 val text = items.getOrNull(0).asStr() ?: return@mapNotNull null
                 val chords = (items.getOrNull(1)?.asArrItems() ?: emptyList()).mapNotNull { p ->
                     val pv = p.asArrItems() ?: return@mapNotNull null
-                    val idx = (pv.getOrNull(0) as? JsonNode.Num)?.value?.toInt() ?: return@mapNotNull null
+                    val rawIdx = (pv.getOrNull(0) as? JsonNode.Num)?.value?.toInt()
+                        ?: return@mapNotNull null
+                    // defense-in-depth: scraped data (English/Tagalog books) contains
+                    // offsets at or past the line end — clamp into [0, text.length]
+                    // so no downstream renderer can ever index out of bounds.
+                    val idx = rawIdx.coerceIn(0, text.length)
                     val ch = pv.getOrNull(1).asStr() ?: return@mapNotNull null
                     idx to ch
                 }

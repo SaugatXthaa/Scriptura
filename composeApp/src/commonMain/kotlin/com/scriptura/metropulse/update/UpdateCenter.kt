@@ -72,22 +72,29 @@ object UpdateCenter {
      *  (dev-build refreshes) never nag. */
     suspend fun check() = mutex.withLock {
         status = UpdateStatus.Checking
-        val json = httpGetString("$RELEASES_API?per_page=30", 15_000)
-        val rels = json?.let(::parseAllReleases).orEmpty()
-        if (rels.isEmpty()) {
+        // never let a failed check abort the app: this runs inside a root
+        // LaunchedEffect on every launch — an uncaught exception there
+        // crashes the whole process instead of just skipping the update.
+        try {
+            val json = httpGetString("$RELEASES_API?per_page=30", 15_000)
+            val rels = json?.let(::parseAllReleases).orEmpty()
+            if (rels.isEmpty()) {
+                status = UpdateStatus.Failed("Couldn't reach GitHub releases — check your connection.")
+                return
+            }
+            // pick the release carrying the highest version number
+            val best = rels.maxByOrNull { parseVersion(it.version) ?: -1 }
+            release = best
+            val latest = best?.version?.let(::parseVersion)
+            val current = parseVersion(BuildInfo.VERSION_NAME)
+            status = if (latest != null && current != null && latest > current) {
+                UpdateStatus.Available
+            } else {
+                release = null // nothing actionable — hide the INSTALL affordances too
+                UpdateStatus.UpToDate
+            }
+        } catch (e: Exception) {
             status = UpdateStatus.Failed("Couldn't reach GitHub releases — check your connection.")
-            return
-        }
-        // pick the release carrying the highest version number
-        val best = rels.maxByOrNull { parseVersion(it.version) ?: -1 }
-        release = best
-        val latest = best?.version?.let(::parseVersion)
-        val current = parseVersion(BuildInfo.VERSION_NAME)
-        status = if (latest != null && current != null && latest > current) {
-            UpdateStatus.Available
-        } else {
-            release = null // nothing actionable — hide the INSTALL affordances too
-            UpdateStatus.UpToDate
         }
     }
 

@@ -699,9 +699,14 @@ private fun isCombiningMark(c: Char): Boolean = when (c.code) {
 }
 
 /** Moves a chord offset back to the start of its grapheme cluster so the
- *  chord sits above the full syllable, never above a floating vowel sign. */
+ *  chord sits above the full syllable, never above a floating vowel sign.
+ *  Offsets past the line end stay past the end — the web's exact branch
+ *  `g.off >= text.length ? [text.length, text.length] : graphemeSegmenter(...)`
+ *  — and empty/negative offsets clamp to 0. Every input is crash-free. */
 private fun snapToClusterStart(text: String, idx: Int): Int {
-    var i = idx.coerceIn(0, text.length)
+    if (text.isEmpty() || idx <= 0) return 0
+    if (idx >= text.length) return text.length
+    var i = idx
     while (i > 0 && isCombiningMark(text[i])) i--
     return i
 }

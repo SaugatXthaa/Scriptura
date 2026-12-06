@@ -57,22 +57,39 @@ actual class MetronomeEngine actual constructor() {
 
     private val engine = AVAudioEngine()
     private val player = AVAudioPlayerNode()
-    private val format = AVAudioFormat(
-        commonFormat = AVAudioPCMFormatFloat32,
-        sampleRate = SAMPLE_RATE.toDouble(),
-        channels = 1u,
-        interleaved = false,
-    )!!
 
-    init {
-        engine.attachNode(player)
-        engine.connect(player, engine.mainMixerNode, format)
+    /* The audio graph is wired on first use, NOT at construction: App() builds
+     * a MetronomeEngine eagerly on the first frame, and attach/connect plus a
+     * force-unwrapped AVAudioFormat here used to run ObjC calls that can raise
+     * NSExceptions (uncatchable from Kotlin) at app launch — killing the app
+     * the moment the IPA opens. Construction now only allocates plain nodes. */
+    private var format: AVAudioFormat? = null
+    private var graphReady = false
+
+    private fun ensureGraph(): Boolean {
+        if (graphReady) return true
+        val fmt = format ?: AVAudioFormat(
+            commonFormat = AVAudioPCMFormatFloat32,
+            sampleRate = SAMPLE_RATE.toDouble(),
+            channels = 1u,
+            interleaved = false,
+        ) ?: return false
+        format = fmt
+        return try {
+            engine.attachNode(player)
+            engine.connect(player, engine.mainMixerNode, fmt)
+            graphReady = true
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun pcmToBuffer(pcm: ShortArray): AVAudioPCMBuffer? {
+        val fmt = format ?: return null
         val frames = pcm.size
         if (frames <= 0) return null
-        val buf = AVAudioPCMBuffer(format, frames.toUInt()) ?: return null
+        val buf = AVAudioPCMBuffer(fmt, frames.toUInt()) ?: return null
         buf.frameLength = frames.toUInt()
         val channels = buf.floatChannelData ?: return null
         val samples = channels[0] ?: return null
@@ -104,6 +121,7 @@ actual class MetronomeEngine actual constructor() {
     }
 
     private fun ensureRunning(): Boolean {
+        if (!ensureGraph()) return false
         activateSession()
         if (!engine.running && !startEngine()) return false
         if (!player.playing) player.play()
@@ -194,10 +212,12 @@ actual class MetronomeEngine actual constructor() {
     }
 
     actual fun preview(type: ClickType, config: MetronomeConfig) {
+        // ensureRunning() wires the audio graph (and creates the format) first —
+        // pcmToBuffer needs that format, so it must run after ensureRunning.
+        if (!ensureRunning()) return
         val buf = pcmToBuffer(
             renderBeatPcm16(type, false, config.volume, config.eqOn, config.eq, config.stickF),
         ) ?: return
-        if (!ensureRunning()) return
         try {
             player.scheduleBuffer(
                 buf,
@@ -220,8 +240,8 @@ actual class MetronomeEngine actual constructor() {
                 sin(2.0 * PI * freqHz * 2 * t) * 0.18
             pcm[i] = (v * attack * decay * 32767 * 0.8).toInt().toShort()
         }
-        val buf = pcmToBuffer(pcm) ?: return
         if (!ensureRunning()) return
+        val buf = pcmToBuffer(pcm) ?: return
         try {
             player.scheduleBuffer(
                 buf,
