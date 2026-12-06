@@ -204,7 +204,7 @@ private fun Chip(text: String, active: Boolean, fill: Boolean = false, onClick: 
 /* ── fretboard diagram ──────────────────────────────────────────────────── */
 
 @Composable
-private fun FretboardDiagram(frets: List<Int>, fingers: List<Int>, barre: Int?, stringCount: Int, openLabel: String) {
+internal fun FretboardDiagram(frets: List<Int>, fingers: List<Int>, barre: Int?, stringCount: Int, openLabel: String) {
     val measurer = rememberTextMeasurer()
     Canvas(Modifier.size(width = 250.dp, height = 300.dp)) {
         val w = size.width
