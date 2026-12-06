@@ -4,9 +4,24 @@ import com.scriptura.metropulse.audio.MicSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+
+/* portable fixed-decimal formatting — String.format is unavailable in
+ * commonMain on some Kotlin/Native toolchains */
+private fun fx(v: Double, digits: Int): String {
+    val factor = 10.0.pow(digits.toDouble())
+    val r = kotlin.math.round(v * factor) / factor
+    var s = "$r"
+    if (digits > 0 && !s.contains('.')) s += "." + "0".repeat(digits)
+    else if (digits > 0) {
+        val frac = s.substringAfter('.', "")
+        if (frac.length < digits) s += "0".repeat(digits - frac.length)
+    }
+    return s
+}
 
 /* Tuner brain. The UI state machine keeps the web TunerView's behavior (30 Hz
  * detection cadence, 70/30 cents smoothing, ±5-cent streak lock, manual string
@@ -185,10 +200,10 @@ class TunerController(private val mic: MicSource) {
                 if ((f >= HARMONIC_CHECK_HZ || hasHarmonicPeaks(buf, pipelineRate / 2, f)) &&
                     hasStringProfile(buf, pipelineRate / 2, f)
                 ) accepted = result.first
-                else tr?.invoke("REJECT peaks/profile f=${"%.1f".format(f)}")
-            } else tr?.invoke("REJECT range f=${"%.1f".format(result.first.freq)} gate=$gateLo..$gateHi")
+                else tr?.invoke("REJECT peaks/profile f=${fx(f, 1)}")
+            } else tr?.invoke("REJECT range f=${fx(result.first.freq, 1)} gate=$gateLo..$gateHi")
         } else if (result != null) {
-            tr?.invoke("REJECT rms/clarity f=${"%.1f".format(result.first.freq)} rms=${"%.3f".format(result.first.rms)} cl=${"%.2f".format(result.first.clarity)}")
+            tr?.invoke("REJECT rms/clarity f=${fx(result.first.freq, 1)} rms=${fx(result.first.rms, 3)} cl=${fx(result.first.clarity, 2)}")
         } else tr?.invoke("REJECT null/silence")
 
         if (accepted != null) {
@@ -314,7 +329,7 @@ class TunerController(private val mic: MicSource) {
         val dev = kotlin.math.abs(centsBetween(freq, center))
         if (dev > TRACK_WINDOW_CENTS) {
             // note changed (new pluck) or a glide escaped the track window
-            trace?.invoke("PIN break track f=$freq center=${"%.1f".format(center)} dev=${"%.0f".format(dev)}")
+            trace?.invoke("PIN break track f=$freq center=${fx(center, 1)} dev=${fx(dev, 0)}")
             breakPin()
             recentFreqs.clear()
             recentFreqs.addLast(freq)
@@ -334,7 +349,7 @@ class TunerController(private val mic: MicSource) {
         // move the center and fail the lock
         val newCenterCents = centsBetween(center, pin) * (1.0 - CENTER_ALPHA) +
             centsBetween(freq, pin) * CENTER_ALPHA
-        center = pin * Math.pow(2.0, newCenterCents / 1200.0)
+        center = pin * 2.0.pow(newCenterCents / 1200.0)
         if (dev > pinMaxDev) pinMaxDev = dev
         // center wandered >30 cents from the pin → re-anchor ONLY when the
         // envelope has been decaying monotonically like a ringing string.
@@ -363,7 +378,7 @@ class TunerController(private val mic: MicSource) {
             isMonotoneDecay()
         ) locked = true
         if (!locked && pinFrames >= LOCK_FRAMES) {
-            trace?.invoke("PIN not locked frames=$pinFrames centerDrift=${"%.0f".format(kotlin.math.abs(centsBetween(center, pinOrigin)))} maxDev=${"%.0f".format(pinMaxDev)}")
+            trace?.invoke("PIN not locked frames=$pinFrames centerDrift=${fx(kotlin.math.abs(centsBetween(center, pinOrigin)), 0)} maxDev=${fx(pinMaxDev, 0)}")
         }
     }
 
