@@ -67,17 +67,15 @@ object SongsRepo {
     private const val BOOK_READ_TIMEOUT_MS = 60_000
 
     /** Songbook names shown as filter chips (English songs book first, then
-     *  the web app's Nepali books). */
-    val BOOKS = listOf("english", "bhajan", "songs", "chorus", "kids")
+     *  the web app's Nepali books) plus the Tagalog book. */
+    val BOOKS = listOf("english", "tagalog", "bhajan", "songs", "chorus", "kids")
 
     /** Cache file for the song index. VERSIONED name: builds before the
-     *  English-songs release cached the 1,987-song Nepali-only index under
-     *  "songs_index.json"; reading that stale cache first is why the English
-     *  book (and, after catalog changes, whole books) could silently stay
-     *  hidden until a manual "Reload library". A fresh name forces one clean
-     *  refetch per install. */
-    private const val INDEX_CACHE = "songs_index_v3.json"
-    private const val LEGACY_INDEX_CACHE = "songs_index.json"
+     *  Tagalog-songs release cached the pre-Tagalog index under
+     *  "songs_index_v3.json"; a fresh name forces one clean refetch per
+     *  install so the new book appears without a manual "Reload library". */
+    private const val INDEX_CACHE = "songs_index_v4.json"
+    private val LEGACY_INDEX_CACHES = listOf("songs_index.json", "songs_index_v3.json")
 
     private var index: List<SongEntry>? = null
     private val lyricsMemo = mutableMapOf<String, SongLyrics?>()
@@ -151,7 +149,7 @@ object SongsRepo {
         lyricsMemo.clear()
         remoteAvailable = false
         cacheDeleteFile(INDEX_CACHE)
-        cacheDeleteFile(LEGACY_INDEX_CACHE)
+        LEGACY_INDEX_CACHES.forEach { cacheDeleteFile(it) }
         BOOKS.forEach { cacheDeleteFile("songs_lyr_$it.json") }
         val fresh = songIndexLocked(force = true)
         fresh.size > SEED_SONGS.size

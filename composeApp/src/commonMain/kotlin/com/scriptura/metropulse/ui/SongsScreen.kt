@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,10 +48,11 @@ import com.scriptura.metropulse.songs.transposeChord
 import kotlinx.coroutines.launch
 
 /* Songs tab — port of the web songbook (iH): Bhajan/Chorus/Baal Chorus chips,
- * Artists / All Songs / Other Songs modes via the menu sheet, search across
- * numbers + titles + artists, number-circle song rows and the full detail
- * sheet (Nepali / Romanized toggle, transpose, scale + beat badges,
- * lyrics with inline chord positions, YouTube + audio links). */
+ * English + Tagalog songbooks via the menu sheet, Artists / All Songs /
+ * Other Songs modes, search across numbers + titles + artists, number-circle
+ * song rows and the full detail sheet (Nepali / Romanized / Tagalog toggle,
+ * transpose, scale + beat badges, measured chord-above-lyric rows, YouTube +
+ * audio links). */
 
 private val SONG_CATEGORIES = listOf(
     Triple("english", "English", "English Songs"),
@@ -124,7 +126,7 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
             "all" -> songs.sortedBy { (it.title ?: "").lowercase() }
             "other" -> songs.filter { it.book == "songs" }.sortedBy { (it.title ?: "").lowercase() }
             "artist" -> {
-                val base = songs.filter { it.book == "songs" || it.book == "english" }
+                val base = songs.filter { it.book == "songs" || it.book == "english" || it.book == "tagalog" }
                 if (artist == null) base
                 else if (artist == "No artist listed") base.filter { it.artists.isEmpty() }
                 else base.filter { it.artists.contains(artist) }
@@ -137,7 +139,7 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
         }
     }
     val artists = remember(songs) {
-        songs.filter { it.book == "songs" || it.book == "english" }
+        songs.filter { it.book == "songs" || it.book == "english" || it.book == "tagalog" }
             .flatMap { it.artists.ifEmpty { listOf("No artist listed") } }
             .groupingBy { it }.eachCount()
             .entries.sortedWith(compareBy({ it.key == "No artist listed" }, { it.key }))
@@ -148,7 +150,13 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
         "all" -> "All Songs"
         "artist" -> artist ?: "Artists"
         "other" -> "Other Songs"
-        else -> SONG_CATEGORIES.firstOrNull { it.first == category }?.let { if (it.first == "english") "English Songs" else it.second } ?: "Bhajan"
+        else -> SONG_CATEGORIES.firstOrNull { it.first == category }?.let {
+            when (it.first) {
+                "english" -> "English Songs"
+                "tagalog" -> "Tagalog Songs"
+                else -> it.second
+            }
+        } ?: "Bhajan"
     }
     val totalCount = songs.size
 
@@ -178,8 +186,8 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
                 leading = { m2, c2 -> ScSearchIcon(m2, c2) },
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
-            // category chips
-            if (mode == "category") {
+            // category chips (hidden for Tagalog — it lives in the menu sheet)
+            if (mode == "category" && category != "tagalog") {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -265,7 +273,7 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
                             Column(Modifier.weight(1f)) {
                                 Text(a, fontFamily = ScBody, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
                                 Text(
-                                    "${songs.count { (it.book == "songs" || it.book == "english") && (it.artists.contains(a) || (a == "No artist listed" && it.artists.isEmpty())) }} songs",
+                                    "${songs.count { (it.book == "songs" || it.book == "english" || it.book == "tagalog") && (it.artists.contains(a) || (a == "No artist listed" && it.artists.isEmpty())) }} songs",
                                     fontFamily = ScBody, fontSize = 12.5.sp, color = scColors().mutedFg,
                                 )
                             }
@@ -288,7 +296,8 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
             ScSheet(open = true, onDismiss = { showMenu = false }, title = "Songs") {
                 Column(Modifier.padding(horizontal = 12.dp)) {
                     ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, "English Songs", mode == "category" && category == "english") { mode = "category"; category = "english"; artist = null; query = ""; showMenu = false }
-                    ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, "Bhajan / Chorus", mode == "category" && category != "english") { mode = "category"; if (category == "english") category = "bhajan"; artist = null; query = ""; showMenu = false }
+                    ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, "Tagalog Songs", mode == "category" && category == "tagalog") { mode = "category"; category = "tagalog"; artist = null; query = ""; showMenu = false }
+                    ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, "Bhajan / Chorus", mode == "category" && category != "english" && category != "tagalog") { mode = "category"; if (category == "english" || category == "tagalog") category = "bhajan"; artist = null; query = ""; showMenu = false }
                     ScSheetRow({ m2, c2 -> ScFriendsIcon(m2, c2) }, "Artists", mode == "artist") { mode = "artist"; artist = null; query = ""; showMenu = false }
                     ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, "All Songs", mode == "all") { mode = "all"; artist = null; query = ""; showMenu = false }
                     ScSheetRow({ m2, c2 -> ScLyricsIcon(m2, c2) }, "Other Songs", mode == "other") { mode = "other"; artist = null; query = ""; showMenu = false }
@@ -405,7 +414,7 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
     val baseKey = song.key ?: song.chords.firstOrNull() ?: ""
     val scale = if (baseKey.isEmpty()) "" else transposeChord(baseKey, transpose)
     val bookLabel = when (song.book) {
-        "english" -> "English"; "bhajan" -> "Bhajan"; "chorus" -> "Chorus"; "kids" -> "Baal Chorus"; else -> "Others"
+        "english" -> "English"; "tagalog" -> "Tagalog"; "bhajan" -> "Bhajan"; "chorus" -> "Chorus"; "kids" -> "Baal Chorus"; else -> "Others"
     }
     // web Xz: nepali shows ne||ro; romanized/english shows ro||ne (fallback chain)
     val lines: List<LyricLine> = when (lang) {
@@ -472,7 +481,11 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
                 }
                 if (song.hasRoman) {
                     ScToggle(
-                        if (song.book == "english") "English" else "Romanized",
+                        when (song.book) {
+                            "english" -> "English"
+                            "tagalog" -> "Tagalog"
+                            else -> "Romanized"
+                        },
                         lang == "roman", Modifier.weight(1f),
                     ) { lang = "roman" }
                 }
@@ -662,9 +675,19 @@ private fun parseChordSymbol(chord: String): Pair<String, String>? {
     return root to typeId
 }
 
-/* ── chord-above-lyric rendering (exact port of web Zz + Kz + Jz) ──────── */
+/* ── chord-above-lyric rendering ─────────────────────────────────────────
+ * Deterministic measured layout — the same approach as the web renderer and
+ * the flutter_chord reference (song_layout.dart): wrap the lyric line into
+ * visual segments that fit the width, then paint every segment as a
+ * fixed-height box with the chord names at their measured x above the
+ * lyric baseline. Chords can never drop between lyric lines like the old
+ * inline-flow attempt did. */
 
-private data class ChordSegment(val labels: List<String>, val text: String, val isChord: Boolean)
+private data class PlacedChord(val x: Float, val label: String)
+
+private data class LaidOutSegment(val text: String, val chords: List<PlacedChord>)
+
+private data class WrapSeg(val text: String, val start: Int)
 
 /** Devanagari combining marks + ZWJ/ZWNJ that must stay glued to their base
  *  consonant — the web uses Intl.Segmenter("ne", grapheme); this is the
@@ -675,60 +698,132 @@ private fun isCombiningMark(c: Char): Boolean = when (c.code) {
     else -> false
 }
 
-/** web Jz: [start, end) of the grapheme cluster at [off]. */
-private fun graphemeSpan(text: String, off: Int): Pair<Int, Int> {
-    if (off >= text.length) return text.length to text.length
-    var start = off
-    while (start > 0 && isCombiningMark(text[start])) start--
-    var end = start + 1
-    while (end < text.length && isCombiningMark(text[end])) end++
-    return start to end
+/** Moves a chord offset back to the start of its grapheme cluster so the
+ *  chord sits above the full syllable, never above a floating vowel sign. */
+private fun snapToClusterStart(text: String, idx: Int): Int {
+    var i = idx.coerceIn(0, text.length)
+    while (i > 0 && isCombiningMark(text[i])) i--
+    return i
 }
 
-/** web Kz: merge chords at the same offset, split the line into text and
- *  chord segments around each grapheme cluster. */
-private fun buildChordSegments(text: String, chords: List<Pair<Int, String>>): List<ChordSegment> {
-    if (text.isEmpty() && chords.isEmpty()) return emptyList()
-    val merged = mutableListOf<Pair<Int, MutableList<String>>>()
-    chords.sortedBy { it.first }.forEach { (off, name) ->
-        val o = off.coerceIn(0, text.length)
-        val last = merged.lastOrNull()
-        if (last != null && last.first == o) last.second.add(name) else merged.add(o to mutableListOf(name))
-    }
-    val out = mutableListOf<ChordSegment>()
-    var a = 0
-    for ((off, names) in merged) {
-        val (c, d) = if (off >= text.length) text.length to text.length else graphemeSpan(text, off)
-        val f = maxOf(a, c)
-        if (f > a) out.add(ChordSegment(emptyList(), text.substring(a, f), false))
-        val m = if (off >= text.length) text.length else maxOf(a, d)
-        out.add(ChordSegment(names, text.substring(f, m), true))
-        a = m
-    }
-    if (a < text.length) out.add(ChordSegment(emptyList(), text.substring(a), false))
-    return out
+private fun measureWidth(measurer: androidx.compose.ui.text.TextMeasurer, s: String, style: TextStyle): Float {
+    if (s.isEmpty()) return 0f
+    return measurer.measure(
+        androidx.compose.ui.text.AnnotatedString(s),
+        style,
+        maxLines = 1,
+        softWrap = false,
+    ).size.width.toFloat()
 }
 
-/** Splits a text run into word pieces (spaces stay glued to the word before
- *  them). The web paragraph wraps at word boundaries only — FlowRow wraps
- *  between children, so without this, lines with chords shattered mid-word
- *  ("A|ll", "hat's"). Word pieces make the wrap points identical to the
- *  browser's. */
-private fun splitAtSpaces(text: String): List<String> {
-    if (text.isEmpty()) return emptyList()
-    val out = mutableListOf<String>()
-    var start = 0
-    for (i in text.indices) {
-        if (text[i] == ' ') {
-            out.add(text.substring(start, i + 1))
-            start = i + 1
+/** flutter_chord wrapText: greedy whitespace wrapping; an over-long word is
+ *  broken between grapheme clusters so Devanagari conjuncts stay whole.
+ *  Char offsets map back exactly to [text]. */
+private fun wrapSegments(
+    measurer: androidx.compose.ui.text.TextMeasurer,
+    text: String,
+    style: TextStyle,
+    maxWidthPx: Int,
+): List<WrapSeg> {
+    if (text.isEmpty()) return listOf(WrapSeg("", 0))
+    if (measureWidth(measurer, text.trimEnd(), style) <= maxWidthPx) return listOf(WrapSeg(text, 0))
+
+    val pieces = mutableListOf<WrapSeg>()
+    val token = Regex("\\s+|\\S+\\s*")
+    for (m in token.findAll(text)) {
+        val range = m.range
+        val value = m.value
+        if (measureWidth(measurer, value.trimEnd(), style) <= maxWidthPx) {
+            pieces.add(WrapSeg(value, range.first))
+            continue
+        }
+        // break an over-long token into clusters that fit
+        var run = StringBuilder()
+        var runStart = range.first
+        var i = range.first
+        while (i <= range.last) {
+            var end = i + 1
+            while (end <= range.last && isCombiningMark(text[end])) end++
+            val cluster = text.substring(i, end)
+            if (run.isNotEmpty() && measureWidth(measurer, (run.toString() + cluster).trimEnd(), style) > maxWidthPx) {
+                pieces.add(WrapSeg(run.toString(), runStart))
+                run = StringBuilder()
+                runStart = i
+            }
+            run.append(cluster)
+            i = end
+        }
+        if (run.isNotEmpty()) pieces.add(WrapSeg(run.toString(), runStart))
+    }
+
+    val out = mutableListOf<WrapSeg>()
+    var cur = StringBuilder()
+    var curStart = 0
+    for (piece in pieces) {
+        val candidate = cur.toString() + piece.text
+        if (cur.isNotEmpty() && measureWidth(measurer, candidate.trimEnd(), style) > maxWidthPx) {
+            out.add(WrapSeg(cur.toString().trimEnd(), curStart))
+            cur = StringBuilder(piece.text)
+            curStart = piece.start
+        } else {
+            if (cur.isEmpty()) curStart = piece.start
+            cur.append(piece.text)
         }
     }
-    if (start < text.length) out.add(text.substring(start))
+    if (cur.isNotEmpty()) out.add(WrapSeg(cur.toString().trimEnd(), curStart))
     return out
 }
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+/** flutter_chord layoutLine: chords land over their own character, but never
+ *  overlap the chord before them. Chords past the line end follow it. */
+private fun layoutChordLine(
+    measurer: androidx.compose.ui.text.TextMeasurer,
+    text: String,
+    chords: List<Pair<Int, String>>,
+    transpose: Int,
+    lyricStyle: TextStyle,
+    chordStyle: TextStyle,
+    maxWidthPx: Int,
+): List<LaidOutSegment> {
+    // merge chords sharing an offset into one label ("G B"), snap to clusters
+    val merged = mutableListOf<Pair<Int, String>>()
+    chords.sortedBy { it.first }.forEach { (off, name) ->
+        val idx = snapToClusterStart(text, off)
+        val label = transposeChord(name, transpose)
+        val last = merged.lastOrNull()
+        if (last != null && last.first == idx) {
+            merged[merged.size - 1] = idx to last.second + " " + label
+        } else {
+            merged.add(idx to label)
+        }
+    }
+    val segments = wrapSegments(measurer, text, lyricStyle, maxWidthPx)
+    val bySegment = List(segments.size) { mutableListOf<Pair<Int, String>>() }
+    merged.forEach { (idx, label) ->
+        var segIdx = 0
+        for (i in segments.indices.reversed()) {
+            if (idx >= segments[i].start) {
+                segIdx = i
+                break
+            }
+        }
+        bySegment[segIdx].add(idx to label)
+    }
+    return segments.mapIndexed { i, seg ->
+        val placed = mutableListOf<PlacedChord>()
+        var prevEnd = 0f
+        bySegment[i].forEach { (idx, label) ->
+            val local = (idx - seg.start).coerceIn(0, seg.text.length)
+            val target = measureWidth(measurer, seg.text.substring(0, local), lyricStyle)
+            val w = measureWidth(measurer, label, chordStyle)
+            val x = maxOf(target, prevEnd)
+            placed.add(PlacedChord(x, label))
+            prevEnd = x + w
+        }
+        LaidOutSegment(seg.text, placed)
+    }
+}
+
 @Composable
 private fun ChordLyricRow(
     line: LyricLine,
@@ -740,7 +835,7 @@ private fun ChordLyricRow(
 ) {
     val text = line.text
     val hasChords = showChords && line.chords.isNotEmpty()
-    // web: empty row with no chords reserves fontSize*0.9 of space
+    // web: an empty row with no chords reserves fontSize*0.9 of space
     if (text.isBlank() && !hasChords) {
         Box(Modifier.fillMaxWidth().height((fontSize.value * 0.9f).dp))
         return
@@ -754,51 +849,54 @@ private fun ChordLyricRow(
         )
         return
     }
+    val lyricStyle = TextStyle(
+        fontFamily = if (isNepaliScript) ScBody else ScDisplay,
+        fontSize = fontSize,
+        lineHeight = fontSize * 1.8f,
+        color = scColors().foreground,
+    )
     val chordSize = maxOf(fontSize.value - 4f, 11f).sp
-    // web: the chord button row is a block of height chordSize*1.4 above the
-    // letter; every piece of the line reserves that space so ALL letters sit
-    // on one baseline with the chords rising above (FlowRow top-aligns its
-    // children — uniform child heights give exact web alignment; without the
-    // reserved top space, chord letters dropped below the surrounding text).
+    val chordStyle = TextStyle(
+        fontFamily = ScBody,
+        fontSize = chordSize,
+        lineHeight = chordSize * 1.4f,
+        fontWeight = FontWeight.SemiBold,
+        color = scColors().accent,
+    )
     val chordRowHeight = (chordSize.value * 1.4f).dp
-    androidx.compose.foundation.layout.FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(0.dp),
-        verticalArrangement = Arrangement.spacedBy(0.dp),
-    ) {
-        buildChordSegments(text, line.chords).forEach { seg ->
-            if (!seg.isChord) {
-                // text flows word-by-word so wraps only happen at spaces,
-                // exactly like the browser's paragraph
-                splitAtSpaces(seg.text).forEach { piece ->
-                    Text(
-                        piece,
-                        fontFamily = if (isNepaliScript) ScBody else ScDisplay,
-                        fontSize = fontSize, lineHeight = fontSize * 1.8f,
-                        color = scColors().foreground,
-                        modifier = Modifier.padding(top = chordRowHeight),
-                    )
-                }
-            } else {
-                Column(
-                    horizontalAlignment = Alignment.Start,
-                ) {
-                    Text(
-                        seg.labels.joinToString(" ") { transposeChord(it, transpose) },
-                        fontFamily = ScBody,
-                        fontSize = chordSize, lineHeight = chordSize * 1.4f,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scColors().accent,
-                        modifier = Modifier.clickable { onChordTap(seg.labels.first()) },
-                    )
-                    if (seg.text.isNotEmpty()) {
+    val lyricRowHeight = (fontSize.value * 1.8f).dp
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val maxWidthPx = constraints.maxWidth
+        val segments = remember(text, line.chords, transpose, fontSize, maxWidthPx, isNepaliScript) {
+            layoutChordLine(measurer, text, line.chords, transpose, lyricStyle, chordStyle, maxWidthPx)
+        }
+        Column {
+            segments.forEach { seg ->
+                Box(Modifier.fillMaxWidth().height(chordRowHeight + lyricRowHeight)) {
+                    seg.chords.forEach { pc ->
+                        val xDp = with(density) { pc.x.toDp() }
                         Text(
-                            seg.text,
-                            fontFamily = if (isNepaliScript) ScBody else ScDisplay,
-                            fontSize = fontSize, lineHeight = fontSize * 1.8f,
-                            color = scColors().foreground,
+                            pc.label,
+                            style = chordStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Visible,
+                            modifier = Modifier
+                                .offset(x = xDp, y = 0.dp)
+                                .clickable { onChordTap(pc.label.substringBefore(' ')) },
                         )
                     }
+                    Text(
+                        seg.text,
+                        style = lyricStyle,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Visible,
+                        modifier = Modifier.offset(y = chordRowHeight),
+                    )
                 }
             }
         }
