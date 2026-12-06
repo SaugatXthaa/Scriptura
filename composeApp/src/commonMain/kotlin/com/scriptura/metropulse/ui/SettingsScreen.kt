@@ -23,7 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,6 +47,7 @@ import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
 import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.core.setKeepScreenAwake
+import com.scriptura.metropulse.update.UpdateCenter
 import kotlinx.coroutines.launch
 
 /* Settings — exact port of the web Settings screen (q6, opened from the
@@ -74,10 +77,20 @@ fun SettingsScreen(
     var showTranslations by remember { mutableStateOf(false) }
     var showNotes by remember { mutableStateOf(false) }
     var notesVersion by remember { mutableStateOf(0) }
+    var showUpdates by remember { mutableStateOf(false) }
+    var updateTick by remember { mutableIntStateOf(0) }
 
     if (showTranslations) {
         TranslationsScreen(dark, onClose = { showTranslations = false })
         return
+    }
+
+    // keep the status line fresh while the updates sheet is open
+    LaunchedEffect(showUpdates) {
+        while (showUpdates) {
+            updateTick++
+            kotlinx.coroutines.delay(800)
+        }
     }
 
     Column(
@@ -281,6 +294,37 @@ SettingsDivider()
 
 SettingsDivider()
 
+            // ── App Updates (in-app OTA updater; moved out of the metronome
+            //    settings so every update control lives in the settings menu) ──
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(scColors().muted.copy(alpha = 0.4f))
+                    .clickable { showUpdates = true }
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                    if (UpdateCenter.status is com.scriptura.metropulse.update.UpdateStatus.Available) {
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(scColors().primary))
+                    } else {
+                        ScRefreshIcon(Modifier.size(16.dp), scColors().primary)
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("App Updates", fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
+                    Text(
+                        if (UpdateCenter.status is com.scriptura.metropulse.update.UpdateStatus.Available) "New version available" else "Current version ${com.scriptura.metropulse.update.BuildInfo.VERSION_NAME}",
+                        fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg,
+                    )
+                }
+                ScChevronRight(Modifier.size(18.dp), scColors().mutedFg)
+            }
+
+SettingsDivider()
+
             // ── My Notes (collapsible, web) ──
             Row(
                 Modifier
@@ -345,6 +389,94 @@ SettingsDivider()
                         Spacer(Modifier.height(8.dp))
                     }
                 }
+            }
+        }
+    }
+
+    // App Updates sheet (scColors-styled port of the metronome APP UPDATES sheet)
+    if (showUpdates) {
+        val st = UpdateCenter.status
+        ScSheet(open = true, onDismiss = { showUpdates = false }, title = "App Updates") {
+            Column(Modifier.padding(horizontal = 14.dp)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Current version",
+                        fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "${com.scriptura.metropulse.update.BuildInfo.VERSION_NAME} · ${com.scriptura.metropulse.update.BuildInfo.BUILD_ID}",
+                        fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground,
+                    )
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Status",
+                        fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        UpdateCenter.statusLine(),
+                        fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (st is com.scriptura.metropulse.update.UpdateStatus.Available) scColors().primary else scColors().foreground,
+                    )
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Automatic update checks",
+                        fontFamily = ScBody, fontSize = 13.sp, color = scColors().foreground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ToggleSwitch(UpdateCenter.autoCheck, scColors().primary, scColors().muted) {
+                        UpdateCenter.toggleAutoCheck()
+                        updateTick++
+                    }
+                }
+                Text(
+                    "Android downloads and installs the update directly. iOS opens the GitHub release page — download the IPA and sideload it (AltStore, Sideloadly or Xcode).",
+                    fontFamily = ScBody, fontSize = 11.sp, lineHeight = 15.sp,
+                    color = scColors().mutedFg.copy(alpha = 0.8f),
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+                Spacer(Modifier.height(6.dp))
+                if (st is com.scriptura.metropulse.update.UpdateStatus.Available || st is com.scriptura.metropulse.update.UpdateStatus.Downloading) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(scColors().primary)
+                            .clickable {
+                                if (st !is com.scriptura.metropulse.update.UpdateStatus.Downloading) {
+                                    scope.launch { UpdateCenter.install(); updateTick++ }
+                                }
+                            }
+                            .padding(vertical = 13.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (st is com.scriptura.metropulse.update.UpdateStatus.Downloading) "Downloading…" else "Install Update",
+                            fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            color = scColors().primaryFg,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, scColors().border)
+                        .clickable { scope.launch { UpdateCenter.check(); updateTick++ } }
+                        .padding(vertical = 13.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "Check Now",
+                        fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        color = scColors().primary,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
             }
         }
     }

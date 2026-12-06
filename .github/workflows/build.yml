@@ -56,16 +56,20 @@ jobs:
           sed -i.bak "s/const val BUILD_ID = \"local\"/const val BUILD_ID = \"dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}\"/" "$FILE" && rm -f "$FILE.bak"
           grep -n "BUILD_ID" "$FILE"
 
-      - name: Build debug + release APK
-        run: gradle -PappVersionCode=${GITHUB_RUN_NUMBER} :composeApp:assembleDebug :composeApp:assembleRelease --stacktrace
+      - name: Build release APK (Play-Protect-safe: only the release-signed APK ships)
+        run: gradle -PappVersionCode=${GITHUB_RUN_NUMBER} :composeApp:assembleRelease --stacktrace
 
-      - name: Collect APKs
+      - name: Collect APK
         run: |
           VERSION="${{ steps.version.outputs.version }}"
           mkdir -p out
-          cp composeApp/build/outputs/apk/debug/*.apk out/MetroPulse-$VERSION-debug.apk
+          # Play Protect flags debug-signed/unsigned APKs far more aggressively.
+          # Publishing ONLY the stable-keystore release APK keeps the sideload
+          # verdict as clean as an unknown-developer app can be.
           if ls composeApp/build/outputs/apk/release/*.apk >/dev/null 2>&1; then
             cp composeApp/build/outputs/apk/release/*.apk out/MetroPulse-$VERSION.apk
+          else
+            echo "ERROR: release APK missing" && exit 1
           fi
           ls -la out
 
@@ -205,15 +209,16 @@ jobs:
         run: |
           BUILD_ID="dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
           NOTES=$(cat <<NOTE
-          Full app build: Bible reader (6 translations incl. Nepali NNRV), the 1,987-song worship songbook, chord library, MetroPulse metronome + guitar tuner with fixed headstock artwork.
+          Full app build: Bible reader (6 translations incl. Nepali NNRV), the 3,997-song worship songbook (1,987 Nepali + 2,010 English with full lyrics and chords), chord library, MetroPulse metronome + guitar tuner with fixed headstock artwork.
 
-          Install it once, then the app offers newer builds in-app (gear icon -> APP UPDATES).
+          Install it once, then the app offers newer builds in-app (Settings menu -> App Updates).
+
+          If Google Play Protect shows "Harmful app blocked" while sideloading, tap "Install anyway" — this APK is signed with the app's stable release key and contains only what the app needs (microphone for the tuner, internet, and permission to hand update APKs to the system installer).
 
           Build ID: ${BUILD_ID}
           Version: ${VERSION} (build ${GITHUB_RUN_NUMBER})
 
           * MetroPulse-${VERSION}.apk — signed Android release (recommended; in-app OTA updates work with this)
-          * MetroPulse-${VERSION}-debug.apk — Android debug build
           * MetroPulse-${VERSION}-signed.ipa — fully signed iOS build (present when Apple signing secrets are configured; installs directly on the profile's devices)
           * MetroPulse-${VERSION}-unsigned.ipa — iOS build, sideload via AltStore/Sideloadly/Xcode
           NOTE

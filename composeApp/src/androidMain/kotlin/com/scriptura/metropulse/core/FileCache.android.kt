@@ -15,3 +15,9 @@ actual fun cacheWriteFile(name: String, content: String) {
         File(AppContext.get().cacheDir, name).writeText(content)
     }
 }
+
+actual fun cacheDeleteFile(name: String) {
+    runCatching {
+        File(AppContext.get().cacheDir, name).delete()
+    }
+}

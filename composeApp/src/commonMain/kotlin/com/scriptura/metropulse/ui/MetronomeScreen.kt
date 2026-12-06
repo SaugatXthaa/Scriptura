@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +71,7 @@ import com.scriptura.metropulse.core.TS_LIST
 import com.scriptura.metropulse.core.metroPalette
 import com.scriptura.metropulse.update.UpdateCenter
 import com.scriptura.metropulse.update.UpdateStatus
+
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -249,9 +251,8 @@ fun MetronomeScreen(engine: MetronomeEngine, settings: SettingsStore) {
         // sheets
         Box(Modifier.align(Alignment.BottomCenter)) {
             SheetHost(sheet == "click") { ClickSoundSheet(palette, st, onUpdate = ::apply, onClose = { sheet = null }, engine = engine) }
-            SheetHost(sheet == "sig") { SigSheet(palette, st, onUpdate = ::apply, onClose = { sheet = null }, onOpenUpdates = { sheet = "updates" }) }
+            SheetHost(sheet == "sig") { SigSheet(palette, st, onUpdate = ::apply, onClose = { sheet = null }) }
             SheetHost(sheet == "vol") { VolumeSheet(palette, st.volume, onVolume = { apply(st.copy(volume = it)) }, onClose = { sheet = null }) }
-            SheetHost(sheet == "updates") { UpdatesSheet(palette, onClose = { sheet = null }) }
         }
 
         // modify-sound overlay (slides from the right)
@@ -565,7 +566,6 @@ private fun SigSheet(
     st: MetroState,
     onUpdate: (MetroState) -> Unit,
     onClose: () -> Unit,
-    onOpenUpdates: () -> Unit,
 ) {
     Column(
         Modifier
@@ -604,23 +604,6 @@ private fun SigSheet(
                 Text("ACCENT FIRST BEAT", modifier = Modifier.weight(1f), style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = palette.dim))
                 ToggleSwitch(st.accent, palette.acc, palette.faint) { onUpdate(st.copy(accent = !st.accent)) }
             }
-            // entry point to the in-app OTA updater (APP UPDATES sheet)
-            Row(
-                Modifier.fillMaxWidth().clickable { onOpenUpdates() }.padding(vertical = 10.dp, horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.width(20.dp)) {
-                    if (UpdateCenter.status is UpdateStatus.Available) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(palette.acc))
-                    }
-                }
-                Text(
-                    "APP UPDATES",
-                    style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = palette.dim),
-                )
-                Spacer(Modifier.weight(1f))
-                ChevronDownIcon(Modifier.size(14.dp), palette.faint)
-            }
         }
         ConfirmButton("CONFIRM", palette) { onClose() }
     }
@@ -639,19 +622,85 @@ private fun VolumeSheet(palette: MetroPalette, volume: Double, onVolume: (Double
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         SheetTitle("VOLUME", palette)
-        Slider(
+        // web uses a full-width native <input type="range"> — big track, big
+        // thumb, easy to grab. Material3's default slider renders far smaller,
+        // so draw the range input look explicitly.
+        BigRangeSlider(
             value = volume.toFloat(),
             onValueChange = { onVolume(it.toDouble()) },
-            colors = SliderDefaults.colors(
-                thumbColor = palette.acc,
-                activeTrackColor = palette.acc,
-                inactiveTrackColor = palette.faint,
-            ),
+            accent = palette.acc,
+            track = palette.faint,
             modifier = Modifier.fillMaxWidth(),
         )
         ConfirmButton("CONFIRM", palette) { onClose() }
     }
 }
+
+/** A native-browser-sized range slider: 34dp hit area, 10dp rounded track,
+ *  26dp thumb — same visual weight as the web app's input[type=range]. */
+@Composable
+private fun BigRangeSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    accent: androidx.compose.ui.graphics.Color,
+    track: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    BoxWithConstraints(
+        modifier
+            .height(44.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { pos ->
+                    onValueChange((pos.x / size.width).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { dragging = true },
+                    onDragEnd = { dragging = false },
+                    onDragCancel = { dragging = false },
+                ) { change, _ ->
+                    change.consume()
+                    onValueChange((change.position.x / size.width).coerceIn(0f, 1f))
+                }
+            },
+    ) {
+        val w = maxWidth
+        val frac = value.coerceIn(0f, 1f)
+        // track
+        Box(
+            Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(track),
+        )
+        // filled portion
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .width(w * frac)
+                .height(10.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(accent),
+        )
+        // thumb
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = (w * frac) - 13.dp)
+                .size(if (dragging) 30.dp else 26.dp)
+                .clip(CircleShape)
+                .background(accent)
+                .border(2.dp, paletteBgStroke(accent), CircleShape),
+        )
+    }
+}
+
+private fun paletteBgStroke(accent: androidx.compose.ui.graphics.Color) =
+    androidx.compose.ui.graphics.Color.White.copy(alpha = if (accent.luminance() > 0.5f) 0.9f else 0.25f)
 
 /* ── MODIFY SOUND overlay ────────────────────────────────────────────────── */
 

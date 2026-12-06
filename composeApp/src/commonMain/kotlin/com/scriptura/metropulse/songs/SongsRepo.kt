@@ -15,10 +15,11 @@ import com.scriptura.metropulse.update.httpGetString
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/* Songbook data layer — the full 1,987-song Nepali worship songbook lives in
- * this repo (work/scriptura/public/songs JSON files) and is fetched on demand
- * from raw.githubusercontent.com, then cached on disk. When offline, the 5
- * embedded SEED_SONGS always work, plus anything already cached. */
+/* Songbook data layer — the 1,987-song Nepali worship songbook plus the
+ * English songs book live in this repo (work/scriptura/public/songs JSON
+ * files) and are fetched on demand from raw.githubusercontent.com, then
+ * cached on disk. When offline, the 5 embedded SEED_SONGS always work, plus
+ * anything already cached. */
 
 data class SongEntry(
     val id: String,
@@ -59,8 +60,9 @@ object SongsRepo {
     private const val SONGS_BASE =
         "https://raw.githubusercontent.com/SaugatXthaa/Scriptura/main/work/scriptura/public/songs"
 
-    /** Songbook names shown as filter chips (same order as the web app). */
-    val BOOKS = listOf("bhajan", "songs", "chorus", "kids")
+    /** Songbook names shown as filter chips (English songs book first, then
+     *  the web app's Nepali books). */
+    val BOOKS = listOf("english", "bhajan", "songs", "chorus", "kids")
 
     private var index: List<SongEntry>? = null
     private val lyricsMemo = mutableMapOf<String, SongLyrics?>()
@@ -68,18 +70,25 @@ object SongsRepo {
 
     /** Song entries: the embedded seed songs always come first (same as the
      *  web app, where the built-in bhajans merge on top of the platform DB),
-     *  followed by the full remote songbook when fetchable/cached. */
-    suspend fun songIndex(): List<SongEntry> = mutex.withLock {
-        index?.let { return it }
+     *  followed by the full remote songbook (Nepali books + English songs)
+     *  when fetchable/cached. [force] bypasses the memo AND the disk cache —
+     *  used by the library "Reload library" action. */
+    suspend fun songIndex(force: Boolean = false): List<SongEntry> = mutex.withLock {
+        songIndexLocked(force)
+    }
+
+    /** Mutex already held by the caller (kotlinx Mutex is NOT reentrant). */
+    private suspend fun songIndexLocked(force: Boolean): List<SongEntry> {
+        if (!force) index?.let { return it }
         val seed = seedEntries()
         val remote: List<SongEntry> = run {
-            val cached = cacheReadFile("songs_index.json")
+            val cached = if (force) null else cacheReadFile("songs_index.json")
             val json = cached ?: httpGetString("$SONGS_BASE/index.json")
             if (json != null) {
                 parseJson(json)?.let { node ->
                     val entries = parseIndex(node)
                     if (entries.isNotEmpty()) {
-                        if (cached == null) cacheWriteFile("songs_index.json", json)
+                        cacheWriteFile("songs_index.json", json)
                         entries
                     } else emptyList()
                 } ?: emptyList()
@@ -87,7 +96,19 @@ object SongsRepo {
         }
         val merged = seed + remote.filter { r -> seed.none { it.id == r.id } }
         index = merged
-        merged
+        return merged
+    }
+
+    /** "Reload library": drops every cached songbook file + memoized state so
+     *  the next read refetches fresh data from the repo. Returns true when
+     *  fresh remote data actually arrived. */
+    suspend fun hardRefresh(): Boolean = mutex.withLock {
+        index = null
+        lyricsMemo.clear()
+        cacheDeleteFile("songs_index.json")
+        BOOKS.forEach { cacheDeleteFile("songs_lyr_$it.json") }
+        val fresh = songIndexLocked(force = true)
+        fresh.size > SEED_SONGS.size
     }
 
     private fun parseIndex(node: JsonNode): List<SongEntry> =

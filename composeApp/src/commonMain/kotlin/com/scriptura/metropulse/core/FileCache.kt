@@ -7,3 +7,5 @@ package com.scriptura.metropulse.core
 expect fun cacheReadFile(name: String): String?
 
 expect fun cacheWriteFile(name: String, content: String)
+
+expect fun cacheDeleteFile(name: String)

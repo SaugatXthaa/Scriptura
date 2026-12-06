@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,7 @@ import com.scriptura.metropulse.songs.LyricLine
 import com.scriptura.metropulse.songs.SongEntry
 import com.scriptura.metropulse.songs.SongsRepo
 import com.scriptura.metropulse.songs.transposeChord
+import kotlinx.coroutines.launch
 
 /* Songs tab — port of the web songbook (iH): Bhajan/Chorus/Baal Chorus chips,
  * Artists / All Songs / Other Songs modes via the menu sheet, search across
@@ -51,6 +53,7 @@ import com.scriptura.metropulse.songs.transposeChord
  * lyrics with inline chord positions, YouTube + audio links). */
 
 private val SONG_CATEGORIES = listOf(
+    Triple("english", "English", "English Songs"),
     Triple("bhajan", "Bhajan", "भजन"),
     Triple("chorus", "Chorus", "कोरस"),
     Triple("kids", "Baal Chorus", "बाल कोरस"),
@@ -69,6 +72,7 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
     var openSong by remember { mutableStateOf<SongEntry?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
     var showMenu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     suspend fun load() {
         loading = true
@@ -84,6 +88,20 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
         loading = false
     }
 
+    // "Reload library" bypasses the memo + disk cache and refetches everything
+    suspend fun reload() {
+        loading = true
+        error = null
+        try {
+            SongsRepo.hardRefresh()
+            val all = SongsRepo.songIndex()
+            songs = if (all.size > 100) all.filter { !it.id.startsWith("s") || it.id.length != 2 } else all
+        } catch (e: Exception) {
+            error = e.message ?: "Could not reload songs"
+        }
+        loading = false
+    }
+
     LaunchedEffect(reloadKey) { load() }
 
     val q = query.trim().lowercase()
@@ -92,7 +110,7 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
             "all" -> songs.sortedBy { (it.title ?: "").lowercase() }
             "other" -> songs.filter { it.book == "songs" }.sortedBy { (it.title ?: "").lowercase() }
             "artist" -> {
-                val base = songs.filter { it.book == "songs" }
+                val base = songs.filter { it.book == "songs" || it.book == "english" }
                 if (artist == null) base
                 else if (artist == "No artist listed") base.filter { it.artists.isEmpty() }
                 else base.filter { it.artists.contains(artist) }
@@ -105,7 +123,7 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
         }
     }
     val artists = remember(songs) {
-        songs.filter { it.book == "songs" }
+        songs.filter { it.book == "songs" || it.book == "english" }
             .flatMap { it.artists.ifEmpty { listOf("No artist listed") } }
             .groupingBy { it }.eachCount()
             .entries.sortedWith(compareBy({ it.key == "No artist listed" }, { it.key }))
@@ -116,8 +134,9 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
         "all" -> "All Songs"
         "artist" -> artist ?: "Artists"
         "other" -> "Other Songs"
-        else -> SONG_CATEGORIES.firstOrNull { it.first == category }?.second ?: "Bhajan"
+        else -> SONG_CATEGORIES.firstOrNull { it.first == category }?.let { if (it.first == "english") "English Songs" else it.second } ?: "Bhajan"
     }
+    val totalCount = songs.size
 
     Box(Modifier.fillMaxSize().background(scColors().background)) {
         Column(Modifier.fillMaxSize()) {
@@ -141,7 +160,7 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
             ScTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = "Search 1,987 songs...",
+                placeholder = "Search $totalCount songs...",
                 leading = { m2, c2 -> ScSearchIcon(m2, c2) },
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
@@ -227,7 +246,7 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
                             Column(Modifier.weight(1f)) {
                                 Text(a, fontFamily = ScBody, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
                                 Text(
-                                    "${songs.count { it.book == "songs" && (it.artists.contains(a) || (a == "No artist listed" && it.artists.isEmpty())) }} songs",
+                                    "${songs.count { (it.book == "songs" || it.book == "english") && (it.artists.contains(a) || (a == "No artist listed" && it.artists.isEmpty())) }} songs",
                                     fontFamily = ScBody, fontSize = 12.5.sp, color = scColors().mutedFg,
                                 )
                             }
@@ -249,12 +268,14 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
         if (showMenu) {
             ScSheet(open = true, onDismiss = { showMenu = false }, title = "Songs") {
                 Column(Modifier.padding(horizontal = 12.dp)) {
-                    ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, "Bhajan / Chorus", mode == "category") { mode = "category"; artist = null; query = ""; showMenu = false }
+                    ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, "English Songs", mode == "category" && category == "english") { mode = "category"; category = "english"; artist = null; query = ""; showMenu = false }
+                    ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, "Bhajan / Chorus", mode == "category" && category != "english") { mode = "category"; if (category == "english") category = "bhajan"; artist = null; query = ""; showMenu = false }
                     ScSheetRow({ m2, c2 -> ScFriendsIcon(m2, c2) }, "Artists", mode == "artist") { mode = "artist"; artist = null; query = ""; showMenu = false }
                     ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, "All Songs", mode == "all") { mode = "all"; artist = null; query = ""; showMenu = false }
                     ScSheetRow({ m2, c2 -> ScLyricsIcon(m2, c2) }, "Other Songs", mode == "other") { mode = "other"; artist = null; query = ""; showMenu = false }
                     ScSheetRow({ m2, c2 -> ScRefreshIcon(m2, c2) }, "Reload library", false) {
-                        showMenu = false; reloadKey++
+                        showMenu = false
+                        scope.launch { reload() }
                     }
                 }
             }
@@ -365,7 +386,7 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
     val baseKey = song.key ?: song.chords.firstOrNull() ?: ""
     val scale = if (baseKey.isEmpty()) "" else transposeChord(baseKey, transpose)
     val bookLabel = when (song.book) {
-        "bhajan" -> "Bhajan"; "chorus" -> "Chorus"; "kids" -> "Baal Chorus"; else -> "Others"
+        "english" -> "English"; "bhajan" -> "Bhajan"; "chorus" -> "Chorus"; "kids" -> "Baal Chorus"; else -> "Others"
     }
     // web Xz: nepali shows ne||ro; romanized/english shows ro||ne (fallback chain)
     val lines: List<LyricLine> = when (lang) {
@@ -431,7 +452,10 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
                     ScToggle("नेपाली", lang == "nepali", Modifier.weight(1f)) { lang = "nepali" }
                 }
                 if (song.hasRoman) {
-                    ScToggle("Romanized", lang == "roman", Modifier.weight(1f)) { lang = "roman" }
+                    ScToggle(
+                        if (song.book == "english") "English" else "Romanized",
+                        lang == "roman", Modifier.weight(1f),
+                    ) { lang = "roman" }
                 }
             }
             // YouTube / audio quick actions (web header icons)
