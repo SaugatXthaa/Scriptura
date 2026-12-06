@@ -482,20 +482,20 @@ class TunerController(private val mic: MicSource) {
     private fun appendWindow(chunk: FloatArray) {
         val n = chunk.size
         if (n >= WINDOW_DEC) {
-            System.arraycopy(chunk, n - WINDOW_DEC, window, 0, WINDOW_DEC)
+            chunk.copyInto(window, 0, n - WINDOW_DEC, n)
             windowFill = WINDOW_DEC
             return
         }
         val keep = WINDOW_DEC - n
         if (windowFill >= WINDOW_DEC) {
             // full: drop the oldest n samples, append the chunk
-            System.arraycopy(window, n, window, 0, keep)
+            window.copyInto(window, 0, n, WINDOW_DEC)
         } else if (windowFill > keep) {
             // partially filled but over capacity: keep the newest `keep`
-            System.arraycopy(window, windowFill - keep, window, 0, keep)
+            window.copyInto(window, 0, windowFill - keep, windowFill)
             windowFill = keep
         }
-        System.arraycopy(chunk, 0, window, minOf(windowFill, keep), n)
+        chunk.copyInto(window, minOf(windowFill, keep), 0, n)
         windowFill = minOf(WINDOW_DEC, windowFill + n)
     }
 
