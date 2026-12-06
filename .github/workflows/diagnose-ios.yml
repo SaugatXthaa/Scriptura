@@ -79,45 +79,43 @@ jobs:
         run: |
           set +e
           REPORTS=$(ls -t ~/Library/Logs/DiagnosticReports/MetroPulse* 2>/dev/null | head -3)
-          if [ -n "$REPORTS" ]; then
-            for r in $REPORTS; do
-              echo "===== CRASH REPORT: $r ====="
-              # .ips is JSON-lines: first line is metadata, the rest is the payload
-              head -1 "$r"; echo "--- payload ---"
-              tail -n +2 "$r" | python3 -c "
-import json,sys
-try:
-    d = json.load(sys.stdin)
-    print('exception:', json.dumps(d.get('exception', {}), indent=2))
-    print('termination:', json.dumps(d.get('termination', {}), indent=2))
-    # faulting thread frames
-    ft = d.get('faultingThread', 0)
-    threads = d.get('threads', [])
-    if threads:
-        th = threads[ft]
-        images = d.get('usedImages', [])
-        for fr in th.get('frames', [])[:25]:
-            img = images[fr.get('imageIndex', 0)] if fr.get('imageIndex') is not None and fr.get('imageIndex') < len(images) else {}
-            name = img.get('name', '?')
-            print(f\"  {name}  + {fr.get('imageOffset', '?')}  {fr.get('symbol', '')} {fr.get('symbolLocation', '')}\")
-    asi = d.get('asi') or {}
-    for k, v in asi.items(): print('asi:', k, v)
-    # last exception backtrace
-    le = d.get('lastExceptionBacktrace')
-    if le:
-        images = d.get('usedImages', [])
-        print('lastExceptionBacktrace:')
-        for fr in le[:25]:
-            img = images[fr.get('imageIndex', 0)] if isinstance(fr, dict) and fr.get('imageIndex') is not None and fr.get('imageIndex') < len(images) else {}
-            print(f\"  {img.get('name','?')}  {fr.get('symbol','') if isinstance(fr, dict) else fr}\")
-except Exception as e:
-    print('(report parse failed:', e, ')')
-    tail -n +2 \"$r\" | head -40
-"
-            done
-          else
+          if [ -z "$REPORTS" ]; then
             echo "No MetroPulse crash reports found."
+            exit 0
           fi
+          for r in $REPORTS; do
+            echo "===== CRASH REPORT: $r ====="
+            head -1 "$r"; echo "--- payload ---"
+            tail -n +2 "$r" > /tmp/payload.json
+            python3 - <<'PYEOF'
+          import json
+          try:
+              d = json.load(open("/tmp/payload.json"))
+              print("exception:", json.dumps(d.get("exception", {}), indent=2))
+              print("termination:", json.dumps(d.get("termination", {}), indent=2))
+              for k, v in (d.get("asi") or {}).items():
+                  print("asi:", k, v)
+              images = d.get("usedImages", [])
+              ft = d.get("faultingThread", 0)
+              threads = d.get("threads", [])
+              if threads and ft < len(threads):
+                  print("faulting thread frames:")
+                  for fr in threads[ft].get("frames", [])[:25]:
+                      idx = fr.get("imageIndex", 0)
+                      name = images[idx].get("name", "?") if idx is not None and idx < len(images) else "?"
+                      print(f"  {name}  +{fr.get('imageOffset', '?')}  {fr.get('symbol', '')} {fr.get('symbolLocation', '')}")
+              le = d.get("lastExceptionBacktrace")
+              if le:
+                  print("lastExceptionBacktrace:")
+                  for fr in le[:25]:
+                      idx = fr.get("imageIndex", 0) if isinstance(fr, dict) else None
+                      name = images[idx].get("name", "?") if idx is not None and idx < len(images) else "?"
+                      sym = fr.get("symbol", "") if isinstance(fr, dict) else str(fr)
+                      print(f"  {name}  {sym}")
+          except Exception as e:
+              print("(report parse failed:", e, ")")
+          PYEOF
+          done
 
       - name: Verdict
         run: |
