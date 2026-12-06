@@ -43,7 +43,6 @@ import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
-import com.scriptura.metropulse.core.ScSectionHeader
 import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.core.setKeepScreenAwake
 import kotlinx.coroutines.launch
