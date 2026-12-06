@@ -21,11 +21,13 @@ shift 2
 
 SIGN_IDENTITY=""
 PROFILE=""
+BUNDLE_ID=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --sign)    SIGN_IDENTITY="${2:?--sign needs an identity}"; shift 2 ;;
     --profile) PROFILE="${2:?--profile needs a .mobileprovision}"; shift 2 ;;
+    --bundle-id) BUNDLE_ID="${2:?--bundle-id needs a value}"; shift 2 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -48,6 +50,13 @@ xcrun -sdk iphoneos swiftc \
 
 echo "▸ bundling"
 cp "$HERE/Support/Info.plist" "$APP/Info.plist"
+# profiles with a SPECIFIC application-identifier (non-wildcard, e.g. an
+# in-house MDM profile for one exact app id) require the app bundle id to
+# match — override it at packaging time, BEFORE the sanity check below
+if [ -n "$BUNDLE_ID" ]; then
+  plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$APP/Info.plist"
+  echo "  bundle id -> $BUNDLE_ID"
+fi
 mkdir -p "$APP/Frameworks"
 # home-screen icons (declared in Info.plist CFBundleIcons) — without them the
 # app installs with a blank white tile (TrollStore/sideload installers)
