@@ -116,7 +116,7 @@ jobs:
         run: |
           set +e
           xcrun simctl spawn "$SIM_UDID" defaults read com.scriptura.metropulse 2>/dev/null \
-            | grep -E '^"?(mp_|.*(crash|stage|prev))' \
+            | grep -E 'mp_(stage|prev_stage|crash_kotlin|crash_objc)' \
             || echo "(no mp_* keys present — clean)"
 
       - name: Pull crash reports (if any)
