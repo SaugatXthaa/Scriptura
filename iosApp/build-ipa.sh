@@ -49,6 +49,11 @@ xcrun -sdk iphoneos swiftc \
 echo "▸ bundling"
 cp "$HERE/Support/Info.plist" "$APP/Info.plist"
 mkdir -p "$APP/Frameworks"
+# home-screen icons (declared in Info.plist CFBundleIcons) — without them the
+# app installs with a blank white tile (TrollStore/sideload installers)
+if [ -d "$HERE/Icons" ]; then
+  cp "$HERE/Icons/"*.png "$APP/"
+fi
 
 if [ -n "$SIGN_IDENTITY" ]; then
   echo "▸ signing (identity: $SIGN_IDENTITY)"
