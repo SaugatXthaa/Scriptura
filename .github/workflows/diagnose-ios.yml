@@ -37,11 +37,12 @@ jobs:
         run: |
           FW=composeApp/build/bin/iosSimulatorArm64/releaseFramework
           mkdir -p build/diag/MetroPulse.app
+          # every Swift source in Source/ (MetroPulseApp.swift + CrashBox.swift)
           xcrun -sdk iphonesimulator swiftc \
             -target arm64-apple-ios14.0-simulator \
             -parse-as-library \
             -framework ComposeApp -F "$FW" \
-            iosApp/Source/MetroPulseApp.swift \
+            iosApp/Source/*.swift \
             -o build/diag/MetroPulse.app/MetroPulse
           cp iosApp/Support/Info.plist build/diag/MetroPulse.app/Info.plist
           plutil -replace CFBundleIdentifier -string com.scriptura.metropulse build/diag/MetroPulse.app/Info.plist
@@ -86,6 +87,37 @@ jobs:
           echo "launch exit code: $EXITCODE (124 = survived the 45 s window = NOT crashing)"
           echo "exitcode=$EXITCODE" >> "$GITHUB_OUTPUT"
           cat console.log
+
+      - name: Restart test (second launch after terminate)
+        id: relaunch
+        run: |
+          set +e
+          xcrun simctl terminate "$SIM_UDID" com.scriptura.metropulse 2>/dev/null || true
+          sleep 3
+          # a clean background exit should have left stage=suspended, so the
+          # next launch must NOT raise the crash-report dialog
+          xcrun simctl launch --console-pty "$SIM_UDID" com.scriptura.metropulse > console2.log 2>&1 &
+          CONSOLE_PID=$!
+          sleep 30
+          if kill -0 "$CONSOLE_PID" 2>/dev/null; then
+            echo "RELAUNCH OK — still running after 30 s"
+            kill "$CONSOLE_PID" 2>/dev/null
+            EXITCODE=124
+          else
+            wait "$CONSOLE_PID"
+            EXITCODE=$?
+            echo "RELAUNCH DIED with code $EXITCODE"
+          fi
+          echo "exitcode=$EXITCODE" >> "$GITHUB_OUTPUT"
+          cat console2.log
+
+      - name: Dump crash black box (NSUserDefaults mp_* keys)
+        if: always()
+        run: |
+          set +e
+          xcrun simctl spawn "$SIM_UDID" defaults read com.scriptura.metropulse 2>/dev/null \
+            | grep -E 'mp_(stage|prev_stage|crash_kotlin|crash_objc)' \
+            || echo "(no mp_* keys present — clean)"
 
       - name: Pull crash reports (if any)
         if: always()
@@ -133,9 +165,10 @@ jobs:
       - name: Verdict
         run: |
           CODE="${{ steps.launch.outputs.exitcode }}"
-          if [ "$CODE" = "124" ]; then
-            echo "PASS: app stayed alive for 45 s on the simulator — launch crash is NOT reproducible here (device-specific)."
+          RECODE="${{ steps.relaunch.outputs.exitcode }}"
+          if [ "$CODE" = "124" ] && [ "$RECODE" = "124" ]; then
+            echo "PASS: app survived BOTH launches on the simulator — launch crash is NOT reproducible here (device-specific)."
           else
-            echo "FAIL: app died before 45 s (exit $CODE). The crash reason is printed above in console.log / the crash report."
+            echo "FAIL: app died (first launch exit $CODE, relaunch exit $RECODE). The crash reason is printed above in console.log / the crash report."
             exit 1
           fi

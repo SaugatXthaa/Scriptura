@@ -41,11 +41,12 @@ APP="$WORK/Payload/MetroPulse.app"
 mkdir -p "$APP"
 
 echo "▸ compiling Swift entry (arm64, iOS 14+)"
+# every Swift source in Source/ (MetroPulseApp.swift + CrashBox.swift black box)
 xcrun -sdk iphoneos swiftc \
   -target arm64-apple-ios14.0 \
   -parse-as-library \
   -framework ComposeApp -F "$FRAMEWORK_DIR" \
-  "$HERE/Source/MetroPulseApp.swift" \
+  "$HERE"/Source/*.swift \
   -o "$APP/MetroPulse"
 
 echo "▸ bundling"
