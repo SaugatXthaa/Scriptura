@@ -130,7 +130,7 @@ internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), 
         }
         task.didReceiveResponse(
             NSHTTPURLResponse(
-                uRL = task.request.URL ?: NSURL.create(string = ""),
+                uRL = task.request.URL ?: NSURL.URLWithString("about:blank"),
                 statusCode = statusCode.toLong(),
                 HTTPVersion = "HTTP/1.1",
                 headerFields = headerFields,
