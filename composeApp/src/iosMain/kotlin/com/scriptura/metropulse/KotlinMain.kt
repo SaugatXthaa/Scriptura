@@ -3,14 +3,20 @@
 package com.scriptura.metropulse
 
 import com.scriptura.metropulse.core.CrashBox
-import platform.darwin.NSObject
+import kotlinx.cinterop.OverrideInit
+import kotlinx.cinterop.autoreleasepool
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.toCValues
 import platform.Foundation.NSBundle
 import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSStringFromClass
 import platform.Foundation.NSUserDefaults
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationDelegateProtocol
+import platform.UIKit.UIApplicationDelegateProtocolMeta
 import platform.UIKit.UIApplicationMain
+import platform.UIKit.UIResponder
+import platform.UIKit.UIResponderMeta
 import platform.UIKit.UIScreen
 import platform.UIKit.UIWindow
 import kotlin.native.concurrent.Worker
@@ -38,10 +44,9 @@ import platform.posix.sleep
  * IPA (crash black box install, stage markers, 1 Hz heartbeat). */
 
 /* Strong process-lifetime references. UIApplication.delegate is
- * unsafe_unretained and the window must outlive didFinishLaunching, so both
- * are pinned by Kotlin globals (top-level val = process-lifetime root). */
-private var appWindow: UIWindow? = null
-
+ * unsafe_unretained and the window must outlive didFinishLaunching, so the
+ * window is retained by the delegate's UIApplicationDelegateProtocol window
+ * property AND by the Kotlin delegate singleton UIApplicationMain creates. */
 private val heartbeat = Worker.start().apply {
     executeAfter(0L) {
         while (true) {
@@ -78,16 +83,36 @@ fun main() {
 
     // Classic UIApplication lifecycle: UIApplicationMain instantiates
     // MetroAppDelegate and drives didFinishLaunching / didBecomeActive /
-    // didEnterBackground. It never returns.
-    UIApplicationMain(
-        argc = 0,
-        argv = null,
-        principalClassName = null,
-        delegateClassName = NSStringFromClass(MetroAppDelegate::class)
-    )
+    // didEnterBackground. It never returns. (bootstrap mirrors the official
+    // JetBrains skiko/KotlinConf UIKit samples.)
+    memScoped {
+        val argc = 1
+        val argv = arrayOf("MetroPulse").map { it.cstr.ptr }.toCValues()
+        autoreleasepool {
+            UIApplicationMain(
+                argc,
+                argv,
+                null,
+                NSStringFromClass(MetroAppDelegate)
+            )
+        }
+    }
 }
 
-class MetroAppDelegate : NSObject(), UIApplicationDelegateProtocol {
+class MetroAppDelegate : UIResponder, UIApplicationDelegateProtocol {
+    companion object : UIResponderMeta(), UIApplicationDelegateProtocolMeta
+
+    @OverrideInit
+    constructor() : super()
+
+    /* UIApplicationDelegateProtocol window property — keeps the window alive
+     * through the delegate for the whole process lifetime. */
+    private var _window: UIWindow? = null
+    override fun window() = _window
+    override fun setWindow(window: UIWindow?) {
+        _window = window
+    }
+
     override fun application(
         application: UIApplication,
         didFinishLaunchingWithOptions: Map<Any?, *>?
@@ -100,7 +125,7 @@ class MetroAppDelegate : NSObject(), UIApplicationDelegateProtocol {
         // exact same entry the Swift shell calls.
         window.rootViewController = MainViewController()
         window.makeKeyAndVisible()
-        appWindow = window // strong reference — keeps the window alive
+        this.window = window // strong reference — keeps the window alive
         return true
     }
 
