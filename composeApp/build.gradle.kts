@@ -25,7 +25,14 @@ kotlin {
     ).forEach { iosTarget ->
         iosTarget.binaries.framework {
             baseName = "ComposeApp"
-            isStatic = true
+            // DYNAMIC framework (default) — the main app binary stays a tiny Swift
+            // shell (~1 MB) and all Kotlin/Compose code lives in the embedded
+            // Frameworks/ComposeApp.framework, the standard shape every iOS signing
+            // tool handles (same layout as Flutter's App.framework / RN pods).
+            // The previous isStatic=true produced a 36 MB monolithic executable —
+            // a shape free-cert re-signing tools corrupt (silent SIGKILL at first
+            // page-in of a bad code page, seconds after the UI appears).
+            isStatic = false
         }
     }
 

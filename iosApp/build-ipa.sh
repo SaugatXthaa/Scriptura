@@ -42,10 +42,13 @@ mkdir -p "$APP"
 
 echo "▸ compiling Swift entry (arm64, iOS 14+)"
 # every Swift source in Source/ (MetroPulseApp.swift + CrashBox.swift black box)
+# -rpath @executable_path/Frameworks: the dynamic ComposeApp.framework is
+# embedded in Frameworks/, so dyld must resolve @rpath from there at launch.
 xcrun -sdk iphoneos swiftc \
   -target arm64-apple-ios14.0 \
   -parse-as-library \
   -framework ComposeApp -F "$FRAMEWORK_DIR" \
+  -rpath @executable_path/Frameworks \
   "$HERE"/Source/*.swift \
   -o "$APP/MetroPulse"
 
@@ -59,6 +62,16 @@ if [ -n "$BUNDLE_ID" ]; then
   echo "  bundle id -> $BUNDLE_ID"
 fi
 mkdir -p "$APP/Frameworks"
+# Embed the dynamic Kotlin/Compose framework — the app binary is only the
+# small Swift shell; ALL Kotlin/Compose/Skia code ships inside this framework
+# (standard Flutter/RN-style layout that every re-signing tool handles).
+if [ ! -d "$FRAMEWORK_DIR/ComposeApp.framework" ]; then
+  echo "!! expected dynamic framework at $FRAMEWORK_DIR/ComposeApp.framework" >&2
+  echo "   (isStatic must be false in composeApp/build.gradle.kts)" >&2
+  exit 1
+fi
+cp -R "$FRAMEWORK_DIR/ComposeApp.framework" "$APP/Frameworks/ComposeApp.framework"
+echo "  embedded ComposeApp.framework: $(du -sh "$APP/Frameworks/ComposeApp.framework" | cut -f1)"
 # home-screen icons (declared in Info.plist CFBundleIcons) — without them the
 # app installs with a blank white tile (TrollStore/sideload installers)
 if [ -d "$HERE/Icons" ]; then
@@ -101,12 +114,44 @@ if [ -n "$SIGN_IDENTITY" ]; then
   codesign -dvv "$APP" 2>&1 | sed 's/^/    /'
 else
   echo "▸ ad-hoc signing (unsigned IPA — sideload via AltStore/Sideloadly/Xcode)"
+  # sign nested code first (the dynamic framework), then the app bundle —
+  # same order the real-signing path uses
+  find "$APP/Frameworks" -name "*.framework" -print0 2>/dev/null | while IFS= read -r -d '' fw; do
+    codesign --force --sign - --timestamp=none "$fw"
+  done
   codesign --force --sign - --timestamp=none "$APP" >/dev/null 2>&1 || codesign --force --sign - "$APP"
   # structural integrity gate: a broken ad-hoc signature would make every
   # re-signing tool start from a corrupt CodeDirectory
   codesign --verify --strict --verbose=1 "$APP"
   echo "  ad-hoc signature verified OK"
 fi
+
+# ── Structure gate: prove the IPA has the re-signing-tool-friendly shape ──
+MAIN_BIN="$APP/MetroPulse"
+FW_BIN="$APP/Frameworks/ComposeApp.framework/ComposeApp"
+MAIN_SIZE=$(stat -f%z "$MAIN_BIN")
+FW_SIZE=$(stat -f%z "$FW_BIN")
+if [ "$MAIN_SIZE" -gt 8000000 ]; then
+  echo "!! main binary is $MAIN_SIZE bytes — expected the small Swift shell (< 8 MB)." >&2
+  echo "   A monolithic executable breaks free-cert re-signing tools." >&2
+  exit 1
+fi
+if otool -l "$MAIN_BIN" | grep -q 'name.*@rpath/ComposeApp.framework/ComposeApp'; then
+  echo "  main binary links @rpath/ComposeApp.framework/ComposeApp ✓"
+else
+  echo "!! main binary does NOT link the dynamic framework" >&2; exit 1
+fi
+if otool -l "$MAIN_BIN" | grep -q 'path.*@executable_path/Frameworks'; then
+  echo "  main binary has LC_RPATH @executable_path/Frameworks ✓"
+else
+  echo "!! main binary missing LC_RPATH @executable_path/Frameworks" >&2; exit 1
+fi
+if otool -l "$FW_BIN" | grep -q 'name.*@rpath/ComposeApp.framework/ComposeApp'; then
+  echo "  framework install name @rpath ✓"
+else
+  echo "!! framework install name is not @rpath-based" >&2; exit 1
+fi
+echo "  main binary: $MAIN_SIZE bytes | framework: $FW_SIZE bytes — shape OK"
 
 echo "▸ packing $OUT_IPA"
 mkdir -p "$(dirname "$INVOCATION_DIR/$OUT_IPA")"

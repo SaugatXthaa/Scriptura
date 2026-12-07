@@ -38,18 +38,33 @@ jobs:
           FW=composeApp/build/bin/iosSimulatorArm64/releaseFramework
           mkdir -p build/diag/MetroPulse.app
           # every Swift source in Source/ (MetroPulseApp.swift + CrashBox.swift)
+          # -rpath @executable_path/Frameworks: dynamic framework lives in Frameworks/
           xcrun -sdk iphonesimulator swiftc \
             -target arm64-apple-ios14.0-simulator \
             -parse-as-library \
             -framework ComposeApp -F "$FW" \
+            -rpath @executable_path/Frameworks \
             iosApp/Source/*.swift \
             -o build/diag/MetroPulse.app/MetroPulse
           cp iosApp/Support/Info.plist build/diag/MetroPulse.app/Info.plist
           plutil -replace CFBundleIdentifier -string com.scriptura.metropulse build/diag/MetroPulse.app/Info.plist
           plutil -replace CFBundleExecutable -string MetroPulse build/diag/MetroPulse.app/Info.plist
+          # embed the dynamic Kotlin/Compose framework (device IPA does the same)
+          mkdir -p build/diag/MetroPulse.app/Frameworks
+          cp -R "$FW/ComposeApp.framework" build/diag/MetroPulse.app/Frameworks/ComposeApp.framework
           ls -la build/diag/MetroPulse.app
+          ls -la build/diag/MetroPulse.app/Frameworks/ComposeApp.framework
           # architecture + minOS sanity of the sim binary
           lipo -info build/diag/MetroPulse.app/MetroPulse
+          # shape gate: main binary must be the small Swift shell, not a monolith
+          SIZE=$(stat -f%z build/diag/MetroPulse.app/MetroPulse)
+          echo "main binary size: $SIZE bytes"
+          if [ "$SIZE" -gt 8000000 ]; then
+            echo "!! main binary unexpectedly large — dynamic framework not linked?" >&2
+            exit 1
+          fi
+          otool -l build/diag/MetroPulse.app/MetroPulse | grep -A2 'LC_RPATH' | head -6
+          otool -l build/diag/MetroPulse.app/MetroPulse | grep 'ComposeApp.framework' | head -2
 
       - name: Boot an iPhone simulator
         run: |
