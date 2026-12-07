@@ -57,7 +57,7 @@ internal fun ByteArray.toNSData(): NSData {
     return NSData.create(bytes = pinned, length = size.convert())
 }
 
-actual class MapRegionStore {
+actual class MapRegionStore actual constructor() {
 
     private fun documentsDir(): String? = runCatching {
         NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true)

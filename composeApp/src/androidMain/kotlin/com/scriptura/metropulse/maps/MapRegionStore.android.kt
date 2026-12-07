@@ -9,7 +9,7 @@ import java.security.MessageDigest
 /* Android region store: filesDir/map-regions/<id>/<artifact> +
  * bundled assets from the "map-assets" source dir (web/, glyphs/, data/). */
 
-actual class MapRegionStore {
+actual class MapRegionStore actual constructor() {
 
     private val regionsDir: File
         get() = File(AppContext.get().filesDir, "map-regions")
