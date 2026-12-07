@@ -7,22 +7,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.CoreGraphics.CGRectMake
+import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSNumber
-import platform.Foundation.NSObject
 import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
-import platform.Foundation.NSURLSchemeTask
 import platform.Foundation.create
-import platform.Foundation.requestWithURL
 import platform.Foundation.stringByReplacingPercentEscapesUsingEncoding
 import platform.WebKit.WKURLSchemeHandlerProtocol
-import platform.WebKit.WKURLSchemeTask
+import platform.WebKit.WKURLSchemeTaskProtocol
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
+import platform.darwin.NSObject
 
 /* iOS map host: a WKWebView loading the "metropulse://app" origin. Every
  * request under the scheme is served by [MpSchemeHandler] from bundled
@@ -30,8 +29,15 @@ import platform.WebKit.WKWebViewConfiguration
  * touches the network. Capacitor-style custom-scheme serving, no extra
  * native framework linked (keeps the IPA shape signing-safe). */
 
+/* plain 6-decimal rounding — String.format is JVM-only, keep this file
+ * pure-Kotlin/Native */
+private fun d6(v: Double): String {
+    val scaled = (v * 1_000_000.0).toLong().toDouble() / 1_000_000.0
+    return scaled.toString()
+}
+
 internal fun mapPageUrl(regionId: String, style: String, bounds: List<Double>): String {
-    val b = if (bounds.size == 4) bounds.joinToString(",") { "%.6f".format(it) } else ""
+    val b = if (bounds.size == 4) bounds.joinToString(",") { d6(it) } else ""
     return "metropulse://app/index.html?region=$regionId&style=$style&bounds=$b"
 }
 
@@ -52,7 +58,7 @@ actual fun PlatformMapWebView(
     UIKitView(
         factory = {
             val config = WKWebViewConfiguration()
-            config.setURLSchemeHandler(URLSchemeHandler = handler, forScheme = "metropulse")
+            config.setURLSchemeHandler(handler, "metropulse")
             WKWebView(CGRectMake(0.0, 0.0, 300.0, 300.0), configuration = config)
         },
         modifier = modifier,
@@ -73,21 +79,21 @@ internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), 
 
     private val stopped = mutableSetOf<String>()
 
-    override fun webView(webView: WKWebView, startURLSchemeTask: WKURLSchemeTask) {
+    override fun webView(webView: WKWebView, startURLSchemeTask: WKURLSchemeTaskProtocol) {
         runCatching { serve(startURLSchemeTask) }
     }
 
-    override fun webView(webView: WKWebView, stopURLSchemeTask: WKURLSchemeTask) {
+    override fun webView(webView: WKWebView, stopURLSchemeTask: WKURLSchemeTaskProtocol) {
         runCatching {
             taskKey(stopURLSchemeTask)?.let { stopped.add(it) }
         }
     }
 
-    private fun taskKey(task: WKURLSchemeTask): String? = task.request.URL?.absoluteString
+    private fun taskKey(task: WKURLSchemeTaskProtocol): String? = task.request.URL?.absoluteString
 
-    private fun isStopped(task: WKURLSchemeTask): Boolean = taskKey(task)?.let { stopped.contains(it) } == true
+    private fun isStopped(task: WKURLSchemeTaskProtocol): Boolean = taskKey(task)?.let { stopped.contains(it) } == true
 
-    private fun serve(task: WKURLSchemeTask) {
+    private fun serve(task: WKURLSchemeTaskProtocol) {
         val url = task.request.URL ?: return
         var path = url.path ?: ""
         if (path.startsWith("/")) path = path.substring(1)
@@ -101,7 +107,7 @@ internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), 
     }
 
     private fun respond(
-        task: WKURLSchemeTask,
+        task: WKURLSchemeTaskProtocol,
         url: NSURL,
         statusCode: Int,
         contentType: String,
@@ -113,22 +119,17 @@ internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), 
             "Content-Type" to contentType,
             "Access-Control-Allow-Origin" to "*",
         )
-        val response = NSHTTPURLResponse(
-            url = url,
-            statusCode = statusCode,
-            HTTPVersion = "HTTP/1.1",
-            headerFields = allHeaders,
-        )
+        val response = NSHTTPURLResponse(url, statusCode, "HTTP/1.1", allHeaders)
         task.didReceive(response)
         if (body.isNotEmpty()) task.didReceive(body.toNSData())
         task.didFinish()
     }
 
-    private fun respond404(task: WKURLSchemeTask, url: NSURL) {
+    private fun respond404(task: WKURLSchemeTaskProtocol, url: NSURL) {
         respond(task, url, 404, "text/plain", emptyMap(), "not found".encodeToByteArray())
     }
 
-    private fun serveBundled(task: WKURLSchemeTask, url: NSURL, requestPath: String) {
+    private fun serveBundled(task: WKURLSchemeTaskProtocol, url: NSURL, requestPath: String) {
         val assetPath = bundledAssetPathFor(requestPath) ?: return respond404(task, url)
         val bytes = store.bundledAssetBytes(assetPath) ?: return respond404(task, url)
         respond(
@@ -137,7 +138,7 @@ internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), 
         )
     }
 
-    private fun serveRegionFile(task: WKURLSchemeTask, url: NSURL, requestPath: String) {
+    private fun serveRegionFile(task: WKURLSchemeTaskProtocol, url: NSURL, requestPath: String) {
         val parts = requestPath.removePrefix("data/").split('/', limit = 2)
         if (parts.size != 2) return respond404(task, url)
         val regionId = parts[0]

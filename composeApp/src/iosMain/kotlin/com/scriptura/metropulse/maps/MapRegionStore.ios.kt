@@ -1,14 +1,16 @@
 package com.scriptura.metropulse.maps
 
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
-import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.free
-import kotlinx.cinterop.memcpy
+import kotlinx.cinterop.get
+import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.nativeHeap
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.refTo
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.UByteVar
@@ -16,20 +18,10 @@ import platform.Foundation.NSBundle
 import platform.Foundation.NSCachesDirectory
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
-import platform.Foundation.NSFileHandle
 import platform.Foundation.NSNumber
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
-import platform.Foundation.dataWithContentsOfFile
-import platform.Foundation.fileHandleForReadingAtPath
-import platform.Foundation.fileHandleForWritingAtPath
-import platform.Foundation.readDataUpToLength
-import platform.Foundation.seekToFileOffset
-import platform.Foundation.seekToEndOfFile
-import platform.Foundation.writeData
-import platform.Foundation.writeToFile
-import platform.Foundation.closeFile
 import platform.CoreCrypto.CC_SHA256
 import platform.CoreCrypto.CC_SHA256_CTX
 import platform.CoreCrypto.CC_SHA256_Final
@@ -37,18 +29,16 @@ import platform.CoreCrypto.CC_SHA256_Init
 import platform.CoreCrypto.CC_SHA256_Update
 
 /* iOS region store: Caches/map-regions/<id>/<artifact> + bundled assets
- * from the .app bundle (Web/ and Data/ folders packed by build-ipa.sh). */
+ * from the .app bundle (Web/ and Data/ folders packed by build-ipa.sh).
+ * All reads go through NSData.create + toByteArray (no NSFileHandle stream
+ * APIs — those cinterop symbols are version-fragile). */
 
 @OptIn(ExperimentalForeignApi::class)
 internal fun NSData.toByteArray(): ByteArray {
     val n = length.toInt()
-    val out = ByteArray(n)
-    if (n > 0) {
-        bytes?.let { src ->
-            out.usePinned { dst -> memcpy(dst.addressOf(0), src, n.convert()) }
-        }
-    }
-    return out
+    if (n <= 0) return ByteArray(0)
+    val src = bytes ?: return ByteArray(n)
+    return src.readBytes(n)
 }
 
 @OptIn(ExperimentalForeignApi::class)
@@ -57,6 +47,7 @@ internal fun ByteArray.toNSData(): NSData {
     return NSData.create(bytes = pinned, length = size.convert())
 }
 
+@OptIn(ExperimentalForeignApi::class)
 actual class MapRegionStore actual constructor() {
 
     private fun documentsDir(): String? = runCatching {
@@ -111,20 +102,23 @@ actual class MapRegionStore actual constructor() {
                 dir, withIntermediateDirectories = true, attributes = null, error = null,
             )
             val path = dir + "/$artifact.part"
-            if (!NSFileManager.defaultManager.fileExistsAtPath(path)) {
-                NSFileManager.defaultManager.createFileAtPath(path, contents = null, attributes = null)
-            }
-            val handle = NSFileHandle.fileHandleForWritingAtPath(path) ?: return
-            handle.seekToEndOfFile()
-            handle.writeData(bytes.toNSData())
-            handle.closeFile()
+            /* append = existing bytes + new bytes, rewritten atomically
+             * (avoids NSFileHandle streaming APIs) */
+            val existing = if (NSFileManager.defaultManager.fileExistsAtPath(path)) {
+                NSData.create(contentsOfFile = path)?.toByteArray() ?: ByteArray(0)
+            } else ByteArray(0)
+            val merged = ByteArray(existing.size + bytes.size)
+            existing.copyInto(merged, 0)
+            bytes.copyInto(merged, existing.size)
+            merged.toNSData().writeToFile(path, atomically = true)
         }
     }
 
     actual fun partialBytes(regionId: String, artifact: String): Long {
         val path = regionDir(regionId)?.let { it + "/$artifact.part" } ?: return 0
-        val attrs = NSFileManager.defaultManager.attributesOfItemAtPath(path, error = null)
-        return (attrs?.get("NSFileSize") as? NSNumber)?.longLongValue ?: 0
+        return runCatching {
+            NSData.create(contentsOfFile = path)?.length?.toLong() ?: 0
+        }.getOrDefault(0)
     }
 
     actual fun partialPath(regionId: String, artifact: String): String? =
@@ -180,52 +174,47 @@ actual class MapRegionStore actual constructor() {
         val path = NSBundle.mainBundle.pathForResource(
             nameExt.substring(0, dot), ofType = nameExt.substring(dot + 1), inDirectory = dir,
         ) ?: return null
-        NSData.dataWithContentsOfFile(path)?.toByteArray()
+        NSData.create(contentsOfFile = path)?.toByteArray()
     }.getOrNull()
 
-    /** Range read used by the map scheme handler. */
+    /** Range read used by the map scheme handler (start..start+length). */
     internal fun readRegionRange(path: String, start: Long, length: Long): ByteArray? = runCatching {
-        val handle = NSFileHandle.fileHandleForReadingAtPath(path) ?: return null
-        handle.seekToFileOffset(start.convert())
-        val data = handle.readDataUpToLength(length.convert(), error = null)
-        handle.closeFile()
-        data?.toByteArray()
+        val all = NSData.create(contentsOfFile = path)?.toByteArray() ?: return null
+        if (start < 0 || start >= all.size) return null
+        val end = minOf(all.size.toLong(), start + length).toInt()
+        all.copyOfRange(start.toInt(), end)
     }.getOrNull()
 
     private fun sha256OfFile(path: String): String? = runCatching {
-        val handle = NSFileHandle.fileHandleForReadingAtPath(path) ?: return null
-        val ctx = nativeHeap.alloc<CC_SHA256_CTX>()
-        val digest = nativeHeap.allocArray<UByteVar>(32)
-        var result: String? = null
-        try {
-            CC_SHA256_Init(ctx.ptr)
-            while (true) {
-                val chunk = handle.readDataUpToLength(1uL shl 20, error = null) ?: break
-                if (chunk.length == 0uL) break
-                val bytesArr = chunk.toByteArray()
-                if (bytesArr.isEmpty()) break
-                bytesArr.usePinned { pinned ->
-                    CC_SHA256_Update(ctx.ptr, pinned.addressOf(0), bytesArr.size.convert())
-                }
-                if (chunk.length < (1uL shl 20)) break
-            }
-            CC_SHA256_Final(digest, ctx.ptr)
-            val sb = StringBuilder(64)
-            for (i in 0 until 32) {
-                val b = digest[i].toUByte().toInt()
-                sb.append("0123456789abcdef"[b shr 4])
-                sb.append("0123456789abcdef"[b and 15])
-            }
-            result = sb.toString()
-        } finally {
-            handle.closeFile()
-            nativeHeap.free(ctx)
-            nativeHeap.free(digest)
-        }
-        result
+        val all = NSData.create(contentsOfFile = path)?.toByteArray() ?: return null
+        sha256Bytes(all)
     }.getOrNull()
 
     companion object {
         const val DEMO_ID = "liechtenstein"
     }
 }
+
+/* Single-pass SHA-256 over a fully materialized byte array (region artifacts
+ * are tens of MB at most — one CC_SHA256_Update call is fine). */
+@OptIn(ExperimentalForeignApi::class)
+private fun sha256Bytes(bytes: ByteArray): String? = runCatching {
+    memScoped {
+        val ctx = alloc<CC_SHA256_CTX>()
+        val digest = allocArray<UByteVar>(32)
+        val out = ByteArray(32)
+        bytes.usePinned { p ->
+            CC_SHA256_Init(ctx.ptr)
+            CC_SHA256_Update(ctx.ptr, p.addressOf(0), bytes.size.convert())
+            CC_SHA256_Final(digest, ctx.ptr)
+            for (i in 0 until 32) out[i] = digest[i].toByte()
+        }
+        buildString {
+            for (i in 0 until 32) {
+                val b = out[i].toInt() and 0xff
+                append("0123456789abcdef"[b shr 4])
+                append("0123456789abcdef"[b and 15])
+            }
+        }
+    }
+}.getOrNull()
