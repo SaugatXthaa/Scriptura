@@ -125,12 +125,13 @@ internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), 
             "Content-Type" to contentType,
             "Access-Control-Allow-Origin" to "*",
         )
+        val headerFields: Map<Any?, Any?> = allHeaders
         task.didReceiveResponse(
             NSHTTPURLResponse(
-                task.request.URL ?: NSURL(string = ""),
-                statusCode.toLong(),
-                "HTTP/1.1",
-                allHeaders,
+                uRL = task.request.URL ?: NSURL.create(string = ""),
+                statusCode = statusCode.toLong(),
+                HTTPVersion = "HTTP/1.1",
+                headerFields = headerFields,
             )
         )
         if (body.isNotEmpty()) task.didReceiveData(body.toNSData())
@@ -159,7 +160,7 @@ internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), 
         val filePath = store.regionFilePath(regionId, artifact) ?: return respond404(task, url)
         val attrs = NSFileManager.defaultManager.attributesOfItemAtPath(filePath, error = null)
         val size = (attrs?.get("NSFileSize") as? NSNumber)?.longLongValue ?: 0
-        val rangeHeader = task.request.allHTTPHeaderFields?.objectForKey("Range") as? String
+        val rangeHeader = task.request.allHTTPHeaderFields?.toMap()?.get("Range") as? String
         val rangeStart = rangeStartFromHeader(rangeHeader)
 
         if (rangeStart in 0 until size) {
