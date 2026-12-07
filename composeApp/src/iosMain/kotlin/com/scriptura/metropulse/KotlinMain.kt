@@ -3,13 +3,14 @@
 package com.scriptura.metropulse
 
 import com.scriptura.metropulse.core.CrashBox
+import platform.darwin.NSObject
 import platform.Foundation.NSBundle
-import platform.Foundation.NSObject
 import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSStringFromClass
 import platform.Foundation.NSUserDefaults
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationDelegateProtocol
+import platform.UIKit.UIApplicationMain
 import platform.UIKit.UIScreen
 import platform.UIKit.UIWindow
 import kotlin.native.concurrent.Worker
