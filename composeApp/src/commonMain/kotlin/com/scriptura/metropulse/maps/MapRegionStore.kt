@@ -11,7 +11,7 @@ package com.scriptura.metropulse.maps
 
 class MapInstalledRegion(val id: String, val artifacts: List<String>)
 
-expect class MapRegionStore {
+expect class MapRegionStore() {
     /** Copies the bundled demo region (Liechtenstein) into app storage on
      * first use so Maps works offline right after install. Safe to call
      * repeatedly; skips when the demo already exists. */
