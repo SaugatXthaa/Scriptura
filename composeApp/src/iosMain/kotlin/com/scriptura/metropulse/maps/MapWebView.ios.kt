@@ -120,8 +120,8 @@ internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), 
             "Access-Control-Allow-Origin" to "*",
         )
         val response = NSHTTPURLResponse(url, statusCode, "HTTP/1.1", allHeaders)
-        task.didReceive(response)
-        if (body.isNotEmpty()) task.didReceive(body.toNSData())
+        task.didReceiveURLResponse(response)
+        if (body.isNotEmpty()) task.didReceiveData(body.toNSData())
         task.didFinish()
     }
 

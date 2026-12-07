@@ -3,6 +3,7 @@ package com.scriptura.metropulse.maps
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArrayOf
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.free
@@ -22,6 +23,7 @@ import platform.Foundation.NSNumber
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
+import platform.Foundation.writeToFile
 import platform.CoreCrypto.CC_SHA256
 import platform.CoreCrypto.CC_SHA256_CTX
 import platform.CoreCrypto.CC_SHA256_Final
@@ -42,9 +44,9 @@ internal fun NSData.toByteArray(): ByteArray {
 }
 
 @OptIn(ExperimentalForeignApi::class)
-internal fun ByteArray.toNSData(): NSData {
-    val pinned = this.refTo(0)
-    return NSData.create(bytes = pinned, length = size.convert())
+internal fun ByteArray.toNSData(): NSData = memScoped {
+    val ptr = allocArrayOf(this@toNSData)
+    NSData.create(bytes = ptr, length = size.convert())
 }
 
 @OptIn(ExperimentalForeignApi::class)
