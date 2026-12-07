@@ -1,10 +1,10 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
 
 package com.scriptura.metropulse
 
 import com.scriptura.metropulse.core.CrashBox
-import kotlinx.cinterop.OverrideInit
 import kotlinx.cinterop.autoreleasepool
+import kotlinx.cinterop.cstr
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.toCValues
 import platform.Foundation.NSBundle
@@ -102,7 +102,7 @@ fun main() {
 class MetroAppDelegate : UIResponder, UIApplicationDelegateProtocol {
     companion object : UIResponderMeta(), UIApplicationDelegateProtocolMeta
 
-    @OverrideInit
+    @kotlinx.cinterop.ObjCObjectBase.OverrideInit
     constructor() : super()
 
     /* UIApplicationDelegateProtocol window property — keeps the window alive
