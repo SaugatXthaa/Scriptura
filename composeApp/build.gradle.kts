@@ -34,6 +34,16 @@ kotlin {
             // page-in of a bad code page, seconds after the UI appears).
             isStatic = false
         }
+        // Framework-free single-binary IPA variant (MetroPulse-<version>-kt.ipa):
+        // links the whole app (Kotlin + Compose + Skia) into ONE Mach-O executable
+        // driven by the pure-Kotlin UIApplicationMain entry in KotlinMain.kt —
+        // no Swift compiler, no Xcode, and crucially NO embedded framework for
+        // on-device re-signing tools to corrupt (the v1.9.x diagnostic reports
+        // show the kill happens when a corrupted framework code page first
+        // executes; a single-binary .app removes that failure path entirely).
+        iosTarget.binaries.executable {
+            entryPoint = "com.scriptura.metropulse.main"
+        }
     }
 
     sourceSets {

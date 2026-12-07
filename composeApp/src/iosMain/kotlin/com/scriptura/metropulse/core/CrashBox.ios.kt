@@ -18,10 +18,12 @@ private const val KEY_PREV_STAGE = "mp_prev_stage"
 
 /* Stages written by Swift: "boot" (process started), "active" (foreground),
  * "suspended" (clean background). "compose" is written here when the first
- * composition runs, "ota-done" when the launch coroutine finished. A leftover
+ * composition runs, "ota-done" when the launch coroutine finished. The
+ * framework-free Kotlin entry (KotlinMain.kt) writes "boot-ui" between the
+ * UIApplicationMain bootstrap and the first composition. A leftover
  * foreground stage with no crash keys means the process died without leaving
  * an app-level exception trace. */
-private val FOREGROUND_STAGES = setOf("boot", "compose", "active", "ota-start", "ota-done")
+private val FOREGROUND_STAGES = setOf("boot", "boot-ui", "compose", "active", "ota-start", "ota-done")
 
 @OptIn(ExperimentalNativeApi::class)
 actual object CrashBox {

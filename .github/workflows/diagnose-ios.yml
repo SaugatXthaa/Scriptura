@@ -11,6 +11,116 @@ on:
     branches: [diag-ios]
 
 jobs:
+  # RUNTIME VERIFICATION of the framework-free pure-Kotlin entry (KotlinMain.kt,
+  # the single-binary kt IPA). Boots the app on a real iOS simulator and
+  # requires it to survive two launches — this proves the UIApplicationMain
+  # bootstrap, the Kotlin AppDelegate, the Compose host and the crash black
+  # box all work WITHOUT the Swift shell before the user tests on device.
+  simulator-kotlin-entry:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Link kt executable (iOS simulator, arm64)
+        run: gradle :composeApp:linkReleaseExecutableIosSimulatorArm64 --stacktrace
+
+      - name: Assemble single-binary .app
+        run: |
+          EXE=$(find composeApp/build/bin/iosSimulatorArm64/releaseExecutable -maxdepth 1 -type f | head -1)
+          if [ -z "$EXE" ]; then
+            echo "!! no executable found" >&2
+            ls -la composeApp/build/bin/iosSimulatorArm64/releaseExecutable >&2 || true
+            exit 1
+          fi
+          echo "kt simulator executable: $EXE ($(stat -f%z "$EXE") bytes)"
+          mkdir -p build/diag-kt/MetroPulse.app
+          cp "$EXE" build/diag-kt/MetroPulse.app/MetroPulse
+          cp iosApp/Support/Info.plist build/diag-kt/MetroPulse.app/Info.plist
+          lipo -info build/diag-kt/MetroPulse.app/MetroPulse
+          if otool -l build/diag-kt/MetroPulse.app/MetroPulse | grep -q 'ComposeApp.framework'; then
+            echo "!! kt binary must NOT link ComposeApp.framework" >&2
+            exit 1
+          fi
+          # simulator installs accept an ad-hoc signature
+          codesign --force --sign - build/diag-kt/MetroPulse.app
+
+      - name: Boot an iPhone simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -oE '[0-9A-F-]{36}' | head -1)
+          echo "Using simulator UDID: $DEVICE"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          echo "SIM_UDID=$DEVICE" >> "$GITHUB_ENV"
+
+      - name: Install and launch kt app (45 s survival window)
+        id: launch
+        run: |
+          set +e
+          xcrun simctl install "$SIM_UDID" build/diag-kt/MetroPulse.app
+          xcrun simctl launch --console-pty "$SIM_UDID" com.scriptura.metropulse > kt-console.log 2>&1 &
+          CONSOLE_PID=$!
+          sleep 45
+          if kill -0 "$CONSOLE_PID" 2>/dev/null; then
+            echo "KT ENTRY STILL RUNNING after 45 s — pure-Kotlin UIApplicationMain entry WORKS"
+            kill "$CONSOLE_PID" 2>/dev/null
+            EXITCODE=124
+          else
+            wait "$CONSOLE_PID"
+            EXITCODE=$?
+            echo "KT ENTRY DIED with code $EXITCODE"
+          fi
+          echo "exitcode=$EXITCODE" >> "$GITHUB_OUTPUT"
+          cat kt-console.log
+
+      - name: Restart test (second launch after terminate)
+        id: relaunch
+        run: |
+          set +e
+          xcrun simctl terminate "$SIM_UDID" com.scriptura.metropulse 2>/dev/null || true
+          sleep 3
+          xcrun simctl launch --console-pty "$SIM_UDID" com.scriptura.metropulse > kt-console2.log 2>&1 &
+          CONSOLE_PID=$!
+          sleep 30
+          if kill -0 "$CONSOLE_PID" 2>/dev/null; then
+            echo "KT RELAUNCH OK — still running after 30 s"
+            kill "$CONSOLE_PID" 2>/dev/null
+            EXITCODE=124
+          else
+            wait "$CONSOLE_PID"
+            EXITCODE=$?
+            echo "KT RELAUNCH DIED with code $EXITCODE"
+          fi
+          echo "exitcode=$EXITCODE" >> "$GITHUB_OUTPUT"
+          cat kt-console2.log
+
+      - name: Dump crash black box (NSUserDefaults mp_* keys)
+        if: always()
+        run: |
+          set +e
+          xcrun simctl spawn "$SIM_UDID" defaults read com.scriptura.metropulse 2>/dev/null \
+            | grep -E 'mp_(stage|prev_stage|crash_kotlin|crash_objc|hb|sig|ver)' \
+            || echo "(no mp_* keys present — clean)"
+
+      - name: Verdict
+        run: |
+          CODE="${{ steps.launch.outputs.exitcode }}"
+          RECODE="${{ steps.relaunch.outputs.exitcode }}"
+          if [ "$CODE" = "124" ] && [ "$RECODE" = "124" ]; then
+            echo "PASS: framework-free Kotlin entry survived BOTH simulator launches."
+          else
+            echo "FAIL: kt entry died (first launch exit $CODE, relaunch exit $RECODE). Console output above."
+            exit 1
+          fi
+
   simulator:
     runs-on: macos-15
     steps:

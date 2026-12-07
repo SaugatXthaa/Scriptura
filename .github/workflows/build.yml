@@ -185,11 +185,33 @@ jobs:
             --sign "$APPLE_IDENTITY" \
             --profile app.mobileprovision
 
+      # ── Framework-free single-binary IPA (pure Kotlin/Native entry) ─────
+      # The v1.9.x diagnostic reports prove the user's re-signing tool kills
+      # the app when a corrupted EMBEDDED FRAMEWORK code page first executes.
+      # This variant links the whole app into ONE Mach-O executable via the
+      # pure-Kotlin UIApplicationMain entry — no Swift, no Xcode, no embedded
+      # framework, nothing left for a signing tool to corrupt.
+      - name: Build Kotlin/Native executable (framework-free variant)
+        run: gradle :composeApp:linkReleaseExecutableIosArm64 --stacktrace
+
+      - name: Pack framework-free kt IPA (single binary)
+        run: |
+          chmod +x iosApp/build-kt-ipa.sh
+          EXE=$(find composeApp/build/bin/iosArm64/releaseExecutable -maxdepth 1 -type f | head -1)
+          if [ -z "$EXE" ]; then
+            echo "!! no executable found in releaseExecutable" >&2
+            ls -la composeApp/build/bin/iosArm64/releaseExecutable >&2 || true
+            exit 1
+          fi
+          echo "kt executable: $EXE ($(stat -f%z "$EXE") bytes)"
+          ./iosApp/build-kt-ipa.sh "$EXE" "MetroPulse-${{ steps.version.outputs.version }}-kt.ipa"
+
       - name: Collect IPAs
         run: |
           mkdir -p out
           cp MetroPulse-*-unsigned.ipa out/
           cp MetroPulse-*-adhoc.ipa out/
+          cp MetroPulse-*-kt.ipa out/
           if [ -f MetroPulse-*-signed.ipa ]; then cp MetroPulse-*-signed.ipa out/; fi
           ls -la out
 
