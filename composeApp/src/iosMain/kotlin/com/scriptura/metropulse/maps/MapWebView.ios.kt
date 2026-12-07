@@ -121,11 +121,13 @@ internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), 
         body: ByteArray,
     ) {
         if (isStopped(task)) return
-        val allHeaders = headers + mapOf(
-            "Content-Type" to contentType,
-            "Access-Control-Allow-Origin" to "*",
-        )
-        val headerFields: Map<Any?, Any?> = allHeaders
+        /* Map's key type is INVARIANT — the cinterop constructor wants
+         * Map<Any?, *>, so the string-keyed headers must be rebuilt */
+        val headerFields: Map<Any?, Any?> = buildMap {
+            headers.forEach { (k, v) -> put(k, v) }
+            put("Content-Type", contentType)
+            put("Access-Control-Allow-Origin", "*")
+        }
         task.didReceiveResponse(
             NSHTTPURLResponse(
                 uRL = task.request.URL ?: NSURL.create(string = ""),
