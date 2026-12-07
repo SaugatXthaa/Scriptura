@@ -6,8 +6,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCSignatureOverride
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSData
+import platform.Foundation.NSDictionary
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSNumber
@@ -67,8 +69,9 @@ actual fun PlatformMapWebView(
             if (loaded[key] != true) {
                 loaded.clear()
                 loaded[key] = true
-                val url = NSURL.URLWithString(pageUrl) ?: return@update
-                webView.loadRequest(NSURLRequest.requestWithURL(url))
+                NSURL.URLWithString(pageUrl)?.let { url ->
+                    webView.loadRequest(NSURLRequest.requestWithURL(url))
+                }
             }
         },
     )
@@ -79,10 +82,12 @@ internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), 
 
     private val stopped = mutableSetOf<String>()
 
+    @ObjCSignatureOverride
     override fun webView(webView: WKWebView, startURLSchemeTask: WKURLSchemeTaskProtocol) {
         runCatching { serve(startURLSchemeTask) }
     }
 
+    @ObjCSignatureOverride
     override fun webView(webView: WKWebView, stopURLSchemeTask: WKURLSchemeTaskProtocol) {
         runCatching {
             taskKey(stopURLSchemeTask)?.let { stopped.add(it) }
@@ -119,7 +124,7 @@ internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), 
             "Content-Type" to contentType,
             "Access-Control-Allow-Origin" to "*",
         )
-        val response = NSHTTPURLResponse(url, statusCode, "HTTP/1.1", allHeaders)
+        val response = NSHTTPURLResponse(url, statusCode.toLong(), "HTTP/1.1", allHeaders)
         task.didReceiveURLResponse(response)
         if (body.isNotEmpty()) task.didReceiveData(body.toNSData())
         task.didFinish()
@@ -147,7 +152,8 @@ internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), 
         val filePath = store.regionFilePath(regionId, artifact) ?: return respond404(task, url)
         val attrs = NSFileManager.defaultManager.attributesOfItemAtPath(filePath, error = null)
         val size = (attrs?.get("NSFileSize") as? NSNumber)?.longLongValue ?: 0
-        val rangeHeader = task.request.allHTTPHeaderFields?.get("Range") as? String
+        val rangeHeader = (task.request.valueForKey("allHTTPHeaderFields") as? NSDictionary)
+            ?.get("Range") as? String
         val rangeStart = rangeStartFromHeader(rangeHeader)
 
         if (rangeStart in 0 until size) {
