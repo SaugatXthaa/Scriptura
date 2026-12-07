@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package com.scriptura.metropulse
 
 import com.scriptura.metropulse.core.CrashBox
@@ -87,7 +89,7 @@ fun main() {
 class MetroAppDelegate : NSObject(), UIApplicationDelegateProtocol {
     override fun application(
         application: UIApplication,
-        didFinishLaunchingWithOptions launchOptions: Map<Any?, *>?
+        didFinishLaunchingWithOptions: Map<Any?, *>?
     ): Boolean {
         CrashBox.markStage("boot-ui")
         val window = UIWindow(frame = UIScreen.mainScreen.bounds)
