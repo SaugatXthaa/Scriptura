@@ -1,0 +1,173 @@
+package com.scriptura.metropulse.maps
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.UIKitView
+import kotlinx.cinterop.ExperimentalForeignApi
+import platform.CoreGraphics.CGRectMake
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSHTTPURLResponse
+import platform.Foundation.NSNumber
+import platform.Foundation.NSObject
+import platform.Foundation.NSString
+import platform.Foundation.NSUTF8StringEncoding
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLRequest
+import platform.Foundation.NSURLSchemeTask
+import platform.Foundation.create
+import platform.Foundation.requestWithURL
+import platform.Foundation.stringByReplacingPercentEscapesUsingEncoding
+import platform.WebKit.WKURLSchemeHandlerProtocol
+import platform.WebKit.WKURLSchemeTask
+import platform.WebKit.WKWebView
+import platform.WebKit.WKWebViewConfiguration
+
+/* iOS map host: a WKWebView loading the "metropulse://app" origin. Every
+ * request under the scheme is served by [MpSchemeHandler] from bundled
+ * assets / region files (HTTP Range supported for PMTiles) — the page never
+ * touches the network. Capacitor-style custom-scheme serving, no extra
+ * native framework linked (keeps the IPA shape signing-safe). */
+
+internal fun mapPageUrl(regionId: String, style: String, bounds: List<Double>): String {
+    val b = if (bounds.size == 4) bounds.joinToString(",") { "%.6f".format(it) } else ""
+    return "metropulse://app/index.html?region=$regionId&style=$style&bounds=$b"
+}
+
+@OptIn(ExperimentalForeignApi::class)
+@Composable
+actual fun PlatformMapWebView(
+    regionId: String,
+    initialStyle: String,
+    bounds: List<Double>,
+    reloadKey: Int,
+    modifier: Modifier,
+) {
+    val store = remember { MapRegionStore() }
+    val handler = remember { MpSchemeHandler(store) }
+    val pageUrl = mapPageUrl(regionId, initialStyle, bounds)
+    val loaded = remember { mutableStateMapOf<String, Boolean>() }
+
+    UIKitView(
+        factory = {
+            val config = WKWebViewConfiguration()
+            config.setURLSchemeHandler(URLSchemeHandler = handler, forScheme = "metropulse")
+            WKWebView(CGRectMake(0.0, 0.0, 300.0, 300.0), configuration = config)
+        },
+        modifier = modifier,
+        update = { webView ->
+            val key = "$reloadKey|$pageUrl"
+            if (loaded[key] != true) {
+                loaded.clear()
+                loaded[key] = true
+                val url = NSURL.URLWithString(pageUrl) ?: return@update
+                webView.loadRequest(NSURLRequest.requestWithURL(url))
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalForeignApi::class)
+internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), WKURLSchemeHandlerProtocol {
+
+    private val stopped = mutableSetOf<String>()
+
+    override fun webView(webView: WKWebView, startURLSchemeTask: WKURLSchemeTask) {
+        runCatching { serve(startURLSchemeTask) }
+    }
+
+    override fun webView(webView: WKWebView, stopURLSchemeTask: WKURLSchemeTask) {
+        runCatching {
+            taskKey(stopURLSchemeTask)?.let { stopped.add(it) }
+        }
+    }
+
+    private fun taskKey(task: WKURLSchemeTask): String? = task.request.URL?.absoluteString
+
+    private fun isStopped(task: WKURLSchemeTask): Boolean = taskKey(task)?.let { stopped.contains(it) } == true
+
+    private fun serve(task: WKURLSchemeTask) {
+        val url = task.request.URL ?: return
+        var path = url.path ?: ""
+        if (path.startsWith("/")) path = path.substring(1)
+        val requestPath = runCatching {
+            NSString.create(string = path).stringByReplacingPercentEscapesUsingEncoding(NSUTF8StringEncoding)
+        }.getOrNull() ?: path
+        if (requestPath == null) return
+
+        if (requestPath.startsWith("data/")) serveRegionFile(task, url, requestPath)
+        else serveBundled(task, url, requestPath)
+    }
+
+    private fun respond(
+        task: WKURLSchemeTask,
+        url: NSURL,
+        statusCode: Int,
+        contentType: String,
+        headers: Map<String, String>,
+        body: ByteArray,
+    ) {
+        if (isStopped(task)) return
+        val allHeaders = headers + mapOf(
+            "Content-Type" to contentType,
+            "Access-Control-Allow-Origin" to "*",
+        )
+        val response = NSHTTPURLResponse(
+            url = url,
+            statusCode = statusCode,
+            HTTPVersion = "HTTP/1.1",
+            headerFields = allHeaders,
+        )
+        task.didReceive(response)
+        if (body.isNotEmpty()) task.didReceive(body.toNSData())
+        task.didFinish()
+    }
+
+    private fun respond404(task: WKURLSchemeTask, url: NSURL) {
+        respond(task, url, 404, "text/plain", emptyMap(), "not found".encodeToByteArray())
+    }
+
+    private fun serveBundled(task: WKURLSchemeTask, url: NSURL, requestPath: String) {
+        val assetPath = bundledAssetPathFor(requestPath) ?: return respond404(task, url)
+        val bytes = store.bundledAssetBytes(assetPath) ?: return respond404(task, url)
+        respond(
+            task, url, 200, contentTypeFor(assetPath),
+            mapOf("Content-Length" to bytes.size.toString()), bytes,
+        )
+    }
+
+    private fun serveRegionFile(task: WKURLSchemeTask, url: NSURL, requestPath: String) {
+        val parts = requestPath.removePrefix("data/").split('/', limit = 2)
+        if (parts.size != 2) return respond404(task, url)
+        val regionId = parts[0]
+        val artifact = parts[1]
+        if (regionId.contains("..") || artifact.contains("..") || artifact.contains('/')) return respond404(task, url)
+        val filePath = store.regionFilePath(regionId, artifact) ?: return respond404(task, url)
+        val attrs = NSFileManager.defaultManager.attributesOfItemAtPath(filePath, error = null)
+        val size = (attrs?.get("NSFileSize") as? NSNumber)?.longLongValue ?: 0
+        val rangeHeader = task.request.allHTTPHeaderFields?.get("Range") as? String
+        val rangeStart = rangeStartFromHeader(rangeHeader)
+
+        if (rangeStart in 0 until size) {
+            val length = (size - rangeStart).coerceAtMost(16 * 1024 * 1024L)
+            val body = store.readRegionRange(filePath, rangeStart, length) ?: return respond404(task, url)
+            respond(
+                task, url, 206, "application/octet-stream",
+                mapOf(
+                    "Accept-Ranges" to "bytes",
+                    "Content-Range" to "bytes $rangeStart-${rangeStart + length - 1}/$size",
+                    "Content-Length" to length.toString(),
+                ),
+                body,
+            )
+        } else {
+            val body = store.readRegionRange(filePath, 0, size) ?: return respond404(task, url)
+            respond(
+                task, url, 200, "application/octet-stream",
+                mapOf("Accept-Ranges" to "bytes", "Content-Length" to size.toString()),
+                body,
+            )
+        }
+    }
+}

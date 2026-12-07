@@ -241,7 +241,7 @@ private fun VerseOfTheDaySection(store: ScripturaStore) {
     }
 }
 
-/* ── Quick Access (web: 2-col grid, 5 tiles) ───────────────────────────── */
+/* ── Quick Access (web: 2-col grid, 5 tiles + the offline Maps tile) ───── */
 
 private data class QuickTile(
     val id: String,
@@ -258,6 +258,7 @@ private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Uni
         QuickTile("notes", "Notes", Color(0xFFF59E0B)) { m, c -> ScNoteIcon(m, c) },
         QuickTile("chords", "Chords Library", Color(0xFFA855F7)) { m, c -> ScGuitarIcon(m, c) },
         QuickTile("metronome", "Metronome", Color(0xFF6366F1)) { m, c -> ScClockIcon(m, c) },
+        QuickTile("maps", "Maps", Color(0xFF10B981)) { m, c -> ScMapIcon(m, c) },
     )
     val bookmarkCount = store.bookmarks().size
     Column {
@@ -287,6 +288,7 @@ private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Uni
                                     "notes" -> onOpenTab("notes")
                                     "chords" -> onOpenGuitarTool("chords")
                                     "metronome" -> onOpenGuitarTool("metronome")
+                                    "maps" -> onOpenTab("maps")
                                 }
                             }
                             .padding(14.dp),

@@ -56,6 +56,14 @@ android {
     namespace = "com.scriptura.metropulse"
     compileSdk = 35
 
+    // MetroPulse Maps offline assets (MapLibre GL JS + glyphs + demo PMTiles
+    // region) live outside src/ so build-ipa.sh can reuse the same files for
+    // the iOS bundle (Web/ + Data/).
+    sourceSets.getByName("main") {
+        assets.srcDir("map-assets")
+    }
+
+
     defaultConfig {
         applicationId = "com.scriptura.metropulse"
         minSdk = 24
