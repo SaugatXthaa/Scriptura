@@ -84,7 +84,9 @@ private class MapInterceptorClient(private val store: MapRegionStore) : WebViewC
         }
     }
 
-    /* Web assets: index.html, app.js, vendor/*, glyphs/* */
+    /* Web assets: index.html, app.js, vendor and glyphs files.
+     * (Never write "vendor/+" style globs inside a Kotlin block comment —
+     * Kotlin block comments nest and an inner star-slash swallows the file.) */
     private fun serveBundled(path: String): WebResourceResponse? {
         val assetPath = bundledAssetPathFor(path) ?: return null
         val bytes = store.bundledAssetBytes(assetPath) ?: return null
