@@ -4,8 +4,15 @@
 #
 # Usage:
 #   ./iosApp/build-ipa.sh <framework-dir> <output.ipa>
-#       → unsigned IPA (ad-hoc "sign -"): sideload with AltStore / Sideloadly
+#       → ad-hoc "sign -" IPA: sideload with AltStore / Sideloadly
 #         / Xcode, or re-sign later with sign-ipa.sh.
+#
+#   ./iosApp/build-ipa.sh <framework-dir> <output.ipa> --virgin
+#       → VIRGIN IPA: every pre-existing signature (linker ad-hoc, _CodeSignature)
+#         is stripped, so re-signing tools start from zero. On-device signers
+#         (ESign/SideStore class) are known to corrupt the replacement of an
+#         existing signature blob on LARGE binaries — this variant avoids that
+#         path entirely.
 #
 #   ./iosApp/build-ipa.sh <framework-dir> <output.ipa> \
 #         --sign "<distribution identity>" --profile <path.mobileprovision>
@@ -22,12 +29,14 @@ shift 2
 SIGN_IDENTITY=""
 PROFILE=""
 BUNDLE_ID=""
+VIRGIN=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --sign)    SIGN_IDENTITY="${2:?--sign needs an identity}"; shift 2 ;;
     --profile) PROFILE="${2:?--profile needs a .mobileprovision}"; shift 2 ;;
     --bundle-id) BUNDLE_ID="${2:?--bundle-id needs a value}"; shift 2 ;;
+    --virgin)  VIRGIN=1; shift ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -113,17 +122,39 @@ if [ -n "$SIGN_IDENTITY" ]; then
   codesign --verify --strict --verbose=1 "$APP"
   codesign -dvv "$APP" 2>&1 | sed 's/^/    /'
 else
-  echo "▸ ad-hoc signing (unsigned IPA — sideload via AltStore/Sideloadly/Xcode)"
-  # sign nested code first (the dynamic framework), then the app bundle —
-  # same order the real-signing path uses
-  find "$APP/Frameworks" -name "*.framework" -print0 2>/dev/null | while IFS= read -r -d '' fw; do
-    codesign --force --sign - --timestamp=none "$fw"
-  done
-  codesign --force --sign - --timestamp=none "$APP" >/dev/null 2>&1 || codesign --force --sign - "$APP"
-  # structural integrity gate: a broken ad-hoc signature would make every
-  # re-signing tool start from a corrupt CodeDirectory
-  codesign --verify --strict --verbose=1 "$APP"
-  echo "  ad-hoc signature verified OK"
+  if [ "$VIRGIN" = "1" ]; then
+    # VIRGIN variant: strip EVERY pre-existing signature so the user's signing
+    # tool signs from zero instead of replacing an existing blob — the
+    # replacement path is what corrupts large binaries on on-device signers.
+    echo "▸ virgin mode — stripping every pre-existing signature"
+    codesign --remove-signature "$APP/MetroPulse" 2>/dev/null || true
+    find "$APP/Frameworks" -name "*.framework" -print0 2>/dev/null | while IFS= read -r -d '' fw; do
+      codesign --remove-signature "$fw" 2>/dev/null || true
+    done
+    rm -rf "$APP/_CodeSignature"
+    if otool -l "$APP/MetroPulse" | grep -q LC_CODE_SIGNATURE; then
+      echo "!! main binary still carries LC_CODE_SIGNATURE — virgin strip failed" >&2
+      exit 1
+    fi
+    FW_BIN="$APP/Frameworks/ComposeApp.framework/ComposeApp"
+    if otool -l "$FW_BIN" | grep -q LC_CODE_SIGNATURE; then
+      echo "!! framework binary still carries LC_CODE_SIGNATURE — virgin strip failed" >&2
+      exit 1
+    fi
+    echo "  main binary + framework carry zero code signatures"
+  else
+    echo "▸ ad-hoc signing (unsigned IPA — sideload via AltStore/Sideloadly/Xcode)"
+    # sign nested code first (the dynamic framework), then the app bundle —
+    # same order the real-signing path uses
+    find "$APP/Frameworks" -name "*.framework" -print0 2>/dev/null | while IFS= read -r -d '' fw; do
+      codesign --force --sign - --timestamp=none "$fw"
+    done
+    codesign --force --sign - --timestamp=none "$APP" >/dev/null 2>&1 || codesign --force --sign - "$APP"
+    # structural integrity gate: a broken ad-hoc signature would make every
+    # re-signing tool start from a corrupt CodeDirectory
+    codesign --verify --strict --verbose=1 "$APP"
+    echo "  ad-hoc signature verified OK"
+  fi
 fi
 
 # ── Structure gate: prove the IPA has the re-signing-tool-friendly shape ──

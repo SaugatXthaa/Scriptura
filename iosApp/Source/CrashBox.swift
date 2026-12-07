@@ -29,6 +29,7 @@ enum CrashBox {
     static let kPrevStage = "mp_prev_stage"
     static let kHb = "mp_hb"
     static let kSig = "mp_sig"
+    static let kVer = "mp_ver"
 
     /* signal-handler scratch space — allocated ONCE at install(), never freed */
     static var sigPath: UnsafeMutablePointer<CChar>? = nil
@@ -49,6 +50,10 @@ enum CrashBox {
             d.removeObject(forKey: kPrevStage)
         }
         d.set("boot", forKey: kStage)
+        // stamp the build version so every forensic verdict names the exact
+        // IPA the user tested
+        let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        d.set(ver, forKey: kVer)
         d.synchronize()
 
         /* pre-allocate the signal-report path and one fixed message per signal
@@ -118,19 +123,25 @@ enum CrashBox {
         }
     }
 
+    /* v3: 4 Hz heartbeat with a rolling history — a 1 s kill window is now
+     * sampled 4x, so the verdict shows the last-alive instant precisely. */
     static func startHeartbeat() {
         Thread.detachNewThread {
             let start = Date()
+            var hist: [String] = []
             while true {
-                Thread.sleep(forTimeInterval: 1.0)
-                let t = Int(Date().timeIntervalSince(start))
+                Thread.sleep(forTimeInterval: 0.25)
+                let tMs = Int(Date().timeIntervalSince(start) * 1000)
                 let availMb = Int(os_proc_available_memory() / 1_048_576)
                 // mirror the current stage (written by Swift OR Kotlin) into
                 // the signal-safe buffer and the heartbeat record
                 let stage = UserDefaults.standard.string(forKey: kStage) ?? "boot"
                 updateStageBuffer(stage)
+                hist.append("\(tMs)/\(availMb)")
+                if hist.count > 12 { hist.removeFirst(hist.count - 12) }
                 let ud = UserDefaults.standard
-                ud.set("t=\(t)s avail=\(availMb)MB stage=\(stage)", forKey: kHb)
+                ud.set("t=\(tMs)ms avail=\(availMb)MB stage=\(stage) hist=(ms/MB) \(hist.joined(separator: " "))",
+                       forKey: kHb)
                 ud.synchronize()
             }
         }

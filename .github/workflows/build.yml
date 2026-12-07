@@ -162,12 +162,19 @@ jobs:
           echo "APPLE_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
           echo "Imported identity: $IDENTITY"
 
-      - name: Pack unsigned IPA
+      - name: Pack unsigned IPA (virgin — zero pre-existing signatures)
         run: |
           chmod +x iosApp/build-ipa.sh
           ./iosApp/build-ipa.sh \
             composeApp/build/bin/iosArm64/releaseFramework \
-            MetroPulse-${{ steps.version.outputs.version }}-unsigned.ipa
+            MetroPulse-${{ steps.version.outputs.version }}-unsigned.ipa \
+            --virgin
+
+      - name: Pack ad-hoc IPA (fallback for signers that need an existing blob)
+        run: |
+          ./iosApp/build-ipa.sh \
+            composeApp/build/bin/iosArm64/releaseFramework \
+            MetroPulse-${{ steps.version.outputs.version }}-adhoc.ipa
 
       - name: Pack fully signed IPA
         if: steps.signcheck.outputs.available == 'true'
@@ -182,6 +189,7 @@ jobs:
         run: |
           mkdir -p out
           cp MetroPulse-*-unsigned.ipa out/
+          cp MetroPulse-*-adhoc.ipa out/
           if [ -f MetroPulse-*-signed.ipa ]; then cp MetroPulse-*-signed.ipa out/; fi
           ls -la out
 

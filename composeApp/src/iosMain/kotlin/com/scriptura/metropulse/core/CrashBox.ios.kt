@@ -64,11 +64,12 @@ actual object CrashBox {
         val sig = d.stringForKey(KEY_SIG)
         val hb = d.stringForKey(KEY_HB)
         val prevStage = d.stringForKey(KEY_PREV_STAGE)
+        val ver = d.stringForKey("mp_ver") ?: "?"
 
         if (kt != null || objc != null || sig != null) {
             return@runCatching buildString {
                 append("CRASH REPORT — captured from the previous run\n")
-                append("(the exception/signal below killed the app)\n")
+                append("(app v$ver — the exception/signal below killed the app)\n")
                 append("──────────────────────────────\n")
                 if (sig != null) {
                     append("Native signal death: ").append(sig.trim())
@@ -91,6 +92,7 @@ actual object CrashBox {
         if (prevStage != null && prevStage in FOREGROUND_STAGES) {
             return@runCatching buildString {
                 append("NO app-level exception or signal was captured.\n\n")
+                append("App version tested: v$ver\n\n")
                 append("The previous run was killed externally while the app was in the foreground")
                 append(" (last stage: ").append(prevStage).append(").\n\n")
                 if (hb != null) append("Last heartbeat: ").append(hb).append("\n\n")
@@ -98,14 +100,18 @@ actual object CrashBox {
                 append("Kotlin/ObjC runtime. Most common causes, in order:\n")
                 append("1. The re-signing produced a broken code signature — launch\n")
                 append("   validation passes, the UI appears, and the system kills the\n")
-                append("   process when later code pages first execute (typical uptime\n")
-                append("   1-3 s, healthy avail=MB). Re-sign again, or try a different\n")
-                append("   signer (AltStore / Sideloadly / Xcode).\n")
+                append("   process when later code pages first execute. On-device\n")
+                append("   signers (ESign/SideStore class) are known to corrupt LARGE\n")
+                append("   binaries. Re-sign again, try the OTHER IPA variant from the\n")
+                append("   release (-unsigned first, then -adhoc), or sign on a PC with\n")
+                append("   Sideloadly / AltStore.\n")
                 append("2. Provisioning profile / certificate expired or revoked —\n")
                 append("   re-sign with a fresh profile; check Settings > General >\n")
                 append("   VPN & Device Management for the certificate state.\n")
-                append("3. Memory kill — indicated by a small avail=MB in the heartbeat\n")
-                append("   shrinking over several seconds.\n")
+                append("3. Memory kill — only if avail=MB is small and shrinking.\n\n")
+                append("Definitive evidence: Settings > Privacy & Security >\n")
+                append("Analytics & Improvements > Analytics Data — open the newest\n")
+                append("MetroPulse-….ips file and share its TERMINATION REASON line.\n")
             }
         }
         null
