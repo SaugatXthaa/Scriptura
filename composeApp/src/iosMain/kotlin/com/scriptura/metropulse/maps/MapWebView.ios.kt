@@ -17,6 +17,7 @@ import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
+import platform.Foundation.allHTTPHeaderFields
 import platform.Foundation.create
 import platform.Foundation.stringByReplacingPercentEscapesUsingEncoding
 import platform.WebKit.WKURLSchemeHandlerProtocol
@@ -124,8 +125,14 @@ internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), 
             "Content-Type" to contentType,
             "Access-Control-Allow-Origin" to "*",
         )
-        val response = NSHTTPURLResponse(url, statusCode.toLong(), "HTTP/1.1", allHeaders)
-        task.didReceiveURLResponse(response)
+        task.didReceiveResponse(
+            NSHTTPURLResponse(
+                task.request.URL ?: NSURL(string = ""),
+                statusCode.toLong(),
+                "HTTP/1.1",
+                allHeaders,
+            )
+        )
         if (body.isNotEmpty()) task.didReceiveData(body.toNSData())
         task.didFinish()
     }
@@ -152,8 +159,7 @@ internal class MpSchemeHandler(private val store: MapRegionStore) : NSObject(), 
         val filePath = store.regionFilePath(regionId, artifact) ?: return respond404(task, url)
         val attrs = NSFileManager.defaultManager.attributesOfItemAtPath(filePath, error = null)
         val size = (attrs?.get("NSFileSize") as? NSNumber)?.longLongValue ?: 0
-        val rangeHeader = (task.request.valueForKey("allHTTPHeaderFields") as? NSDictionary)
-            ?.get("Range") as? String
+        val rangeHeader = task.request.allHTTPHeaderFields?.objectForKey("Range") as? String
         val rangeStart = rangeStartFromHeader(rangeHeader)
 
         if (rangeStart in 0 until size) {
