@@ -102,6 +102,10 @@ if [ -n "$SIGN_IDENTITY" ]; then
 else
   echo "▸ ad-hoc signing (unsigned IPA — sideload via AltStore/Sideloadly/Xcode)"
   codesign --force --sign - --timestamp=none "$APP" >/dev/null 2>&1 || codesign --force --sign - "$APP"
+  # structural integrity gate: a broken ad-hoc signature would make every
+  # re-signing tool start from a corrupt CodeDirectory
+  codesign --verify --strict --verbose=1 "$APP"
+  echo "  ad-hoc signature verified OK"
 fi
 
 echo "▸ packing $OUT_IPA"

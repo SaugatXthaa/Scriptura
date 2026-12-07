@@ -1,24 +1,28 @@
 package com.scriptura.metropulse.core
 
-/* In-app crash black box — the device-only iOS crash discriminator.
+/* In-app crash black box — the device-only iOS crash discriminator (v2).
  *
- * The iOS app dies instantly after the home screen on the user's device,
- * while the CI simulator (diagnose-ios.yml) survives 45 s on the same code.
- * Static analysis of the released binary rules out version-sensitive symbol
- * traps, and the whole startup path is audited — so the two remaining
- * possibilities are (a) an app-level exception that only fires on-device, or
- * (b) the PROCESS being terminated externally (expired/revoked provisioning
- * profile validation, watchdog, memory kill). This black box tells them
- * apart with hard evidence captured on the user's own device:
+ * The iOS app dies on the user's device while the CI simulator (diagnose-ios.yml)
+ * survives on the same code. Death classes that leave NO Kotlin exception and
+ * NO ObjC NSException — POSIX signal faults (Metal/Skia, std::terminate),
+ * jetsam, and external kills (broken re-sign page enforcement, watchdog) —
+ * are captured by the v2 Swift shell:
  *
- *   - ObjC NSExceptions are captured by the Swift side (uncatchable in Kotlin)
- *     and persisted under "mp_crash_objc".
- *   - Uncaught Kotlin exceptions are captured by a native hook and persisted
- *     under "mp_crash_kotlin".
- *   - [collect] returns a report: either the captured crash, or — when a run
- *     died in the foreground with NO captured exception — a definitive
- *     "terminated externally" verdict pointing at the signing environment.
- *   - The report is shown once at the next launch and cleared on dismiss.
+ *   - ObjC NSExceptions → persisted under "mp_crash_objc" (Swift)
+ *   - POSIX signal deaths (SIGSEGV/SIGABRT/SIGBUS/…) → "mp_sig" via an
+ *     async-signal-safe handler, then re-raised so the system still logs .ips
+ *   - A 1 Hz heartbeat: "t=<uptime>s avail=<jetsam headroom>MB" → "mp_hb"
+ *   - Lifecycle stage ("boot"/"compose"/"active"/"suspended") → "mp_stage"
+ *
+ * and by the v2 Kotlin hook:
+ *
+ *   - Uncaught Kotlin exceptions → "mp_crash_kotlin"
+ *
+ * [collect] assembles the verdict: a captured exception/signal + heartbeat,
+ * or — when a run died in the foreground with no trace — the external-kill
+ * report with the heartbeat numbers that discriminate a broken re-sign
+ * (1-3 s uptime, healthy memory) from a jetsam kill (shrinking headroom).
+ * The report is shown once at the next launch and cleared on dismiss.
  *
  * Android is unaffected: the actual is a no-op (null report, ever). */
 

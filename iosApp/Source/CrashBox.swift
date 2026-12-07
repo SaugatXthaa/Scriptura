@@ -1,22 +1,44 @@
 import Foundation
 import UIKit
+import Darwin
+import os
 
-/* MetroPulse crash black box (Swift side).
+/* MetroPulse crash black box (Swift side) — v2.
  *
- * Captures ObjC NSExceptions — which Kotlin try/catch CANNOT see — into
- * NSUserDefaults so the app can report them at the next launch. Also tracks
- * the lifecycle stage ("boot" / "active" / "suspended") so the app can tell
- * an app-level crash apart from the process being terminated externally
- * (expired/revoked provisioning profile validation, watchdog, memory kill):
- * a leftover foreground stage with no crash keys = external termination.
+ * Captures four independent traces so ANY death leaves evidence:
+ *   1. ObjC NSExceptions (uncatchable from Kotlin) → "mp_crash_objc"
+ *   2. POSIX signal deaths (SIGSEGV/SIGABRT/SIGBUS/SIGILL/SIGTRAP/SIGFPE).
+ *      Metal/Skia faults and C++ std::terminate leave NO NSException and NO
+ *      Kotlin exception — they previously looked like "external kills".
+ *      The handler is async-signal-safe: it only calls open()/write()/close()
+ *      on memory pre-allocated at install(), then re-raises the default
+ *      action so the system still writes its own .ips report → "mp_sig"
+ *   3. A 1 Hz heartbeat: uptime + os_proc_available_memory (the jetsam
+ *      headroom) → "mp_hb". A silent death can now be classified:
+ *      low avail = memory kill; tiny uptime + normal avail = external kill
+ *      (signature/profile enforcement) or an untraced native fault
+ *   4. The lifecycle stage ("boot"/"compose"/"active"/"suspended") →
+ *      "mp_stage", mirrored into a signal-safe buffer for the handler
  *
- * Everything must be crash-safe: plain NSUserDefaults + synchronize, no
- * dependencies on the Kotlin runtime. */
+ * The Kotlin side (CrashBox.ios.kt) captures uncaught Kotlin exceptions and
+ * assembles the forensic verdict from these keys at the next launch. */
 
 enum CrashBox {
     static let kObjc = "mp_crash_objc"
     static let kStage = "mp_stage"
     static let kPrevStage = "mp_prev_stage"
+    static let kHb = "mp_hb"
+    static let kSig = "mp_sig"
+
+    /* signal-handler scratch space — allocated ONCE at install(), never freed */
+    static var sigPath: UnsafeMutablePointer<CChar>? = nil
+    static var sigMsg: [UnsafeMutablePointer<CChar>?] = .init(repeating: nil, count: 32)
+    static var sigMsgLen: [Int] = .init(repeating: 0, count: 32)
+    static var stageBuf: UnsafeMutablePointer<CChar>? = nil
+    static var stageLen: Int = 0
+    static var stagePrefix: UnsafeMutablePointer<CChar>? = nil
+    static var stagePrefixLen: Int = 0
+    static let watchSignals: [Int32] = [SIGILL, SIGTRAP, SIGABRT, SIGBUS, SIGFPE, SIGSEGV]
 
     static func install() {
         let d = UserDefaults.standard
@@ -29,6 +51,39 @@ enum CrashBox {
         d.set("boot", forKey: kStage)
         d.synchronize()
 
+        /* pre-allocate the signal-report path and one fixed message per signal
+         * so the handler never allocates */
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        if let caches = caches {
+            let path = caches.appendingPathComponent("mp_signal.txt").path
+            let p = UnsafeMutablePointer<CChar>.allocate(capacity: path.utf8.count + 1)
+            strcpy(p, path)
+            sigPath = p
+        }
+        let names: [Int32: String] = [
+            SIGILL: "SIG=ILL\n", SIGTRAP: "SIG=TRAP\n", SIGABRT: "SIG=ABRT\n",
+            SIGBUS: "SIG=BUS\n", SIGFPE: "SIG=FPE\n", SIGSEGV: "SIG=SEGV\n",
+        ]
+        for s in watchSignals {
+            let msg = names[s] ?? "SIG=?\n"
+            let p = UnsafeMutablePointer<CChar>.allocate(capacity: msg.utf8.count + 1)
+            strcpy(p, msg)
+            sigMsg[Int(s)] = p
+            sigMsgLen[Int(s)] = msg.utf8.count
+        }
+        let prefix = "stage="
+        let q = UnsafeMutablePointer<CChar>.allocate(capacity: prefix.utf8.count + 1)
+        strcpy(q, prefix)
+        stagePrefix = q
+        stagePrefixLen = prefix.utf8.count
+        stageBuf = UnsafeMutablePointer<CChar>.allocate(capacity: 64)
+        stageLen = 0
+        updateStageBuffer("boot")
+
+        for s in watchSignals {
+            signal(s, mpSignalHandler)
+        }
+
         // ObjC NSExceptions (uncatchable from Kotlin) — persist and let the
         // runtime abort. C-function-pointer closure: captures no local state.
         NSSetUncaughtExceptionHandler { exception in
@@ -40,11 +95,64 @@ enum CrashBox {
                    forKey: CrashBox.kObjc)
             ud.synchronize()
         }
+
+        startHeartbeat()
     }
 
+    /* C-compatible signal handler. Order matters: persist the minimal trace,
+     * then restore the default action and re-raise so the system still
+     * records the death (.ips). open/write/close are async-signal-safe. */
     static func stage(_ s: String) {
         let d = UserDefaults.standard
         d.set(s, forKey: kStage)
         d.synchronize()
+        updateStageBuffer(s)
     }
+
+    static func updateStageBuffer(_ s: String) {
+        if let buf = stageBuf {
+            let bytes = Array(s.utf8.prefix(63))
+            for (i, b) in bytes.enumerated() { buf[i] = CChar(bitPattern: b) }
+            buf[bytes.count] = 0
+            stageLen = bytes.count
+        }
+    }
+
+    static func startHeartbeat() {
+        Thread.detachNewThread {
+            let start = Date()
+            while true {
+                Thread.sleep(forTimeInterval: 1.0)
+                let t = Int(Date().timeIntervalSince(start))
+                let availMb = Int(os_proc_available_memory() / 1_048_576)
+                // mirror the current stage (written by Swift OR Kotlin) into
+                // the signal-safe buffer and the heartbeat record
+                let stage = UserDefaults.standard.string(forKey: kStage) ?? "boot"
+                updateStageBuffer(stage)
+                let ud = UserDefaults.standard
+                ud.set("t=\(t)s avail=\(availMb)MB stage=\(stage)", forKey: kHb)
+                ud.synchronize()
+            }
+        }
+    }
+}
+
+/* file-scope so it converts to a C function pointer without captures */
+func mpSignalHandler(_ sig: Int32) {
+    if let p = CrashBox.sigPath {
+        let fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+        if fd >= 0 {
+            let idx = Int(sig)
+            if idx >= 0 && idx < CrashBox.sigMsg.count, let m = CrashBox.sigMsg[idx] {
+                _ = write(fd, m, CrashBox.sigMsgLen[idx])
+            }
+            if CrashBox.stageLen > 0, let sp = CrashBox.stagePrefix, let sb = CrashBox.stageBuf {
+                _ = write(fd, sp, CrashBox.stagePrefixLen)
+                _ = write(fd, sb, CrashBox.stageLen)
+            }
+            close(fd)
+        }
+    }
+    signal(sig, SIG_DFL)
+    raise(sig)
 }

@@ -6,18 +6,22 @@ import kotlin.native.setUnhandledExceptionHook
 
 /* iOS crash black box backed by NSUserDefaults (survives process death when
  * synchronized before the abort). The Swift shell (iosApp/Source/CrashBox.swift)
- * captures ObjC NSExceptions and tracks the lifecycle stage; this side captures
+ * captures ObjC NSExceptions, POSIX signal deaths, a 1 Hz heartbeat
+ * (uptime + jetsam headroom) and the lifecycle stage; this side captures
  * uncaught Kotlin exceptions. collect() assembles the forensic verdict. */
 
 private const val KEY_CRASH_KOTLIN = "mp_crash_kotlin"
 private const val KEY_CRASH_OBJC = "mp_crash_objc"
+private const val KEY_SIG = "mp_sig"
+private const val KEY_HB = "mp_hb"
 private const val KEY_PREV_STAGE = "mp_prev_stage"
 
 /* Stages written by Swift: "boot" (process started), "active" (foreground),
  * "suspended" (clean background). "compose" is written here when the first
- * composition runs. A leftover foreground stage with no crash keys means the
- * process died without any app-level exception — an external termination. */
-private val FOREGROUND_STAGES = setOf("boot", "compose", "active")
+ * composition runs, "ota-done" when the launch coroutine finished. A leftover
+ * foreground stage with no crash keys means the process died without leaving
+ * an app-level exception trace. */
+private val FOREGROUND_STAGES = setOf("boot", "compose", "active", "ota-start", "ota-done")
 
 @OptIn(ExperimentalNativeApi::class)
 actual object CrashBox {
@@ -42,7 +46,7 @@ actual object CrashBox {
                 }
             }
         } catch (_: Throwable) {
-            // hook unsupported on this runtime — the Swift side still covers ObjC
+            // hook unsupported on this runtime — the Swift side still covers ObjC + signals
         }
     }
 
@@ -57,34 +61,51 @@ actual object CrashBox {
         val d = NSUserDefaults.standardUserDefaults
         val kt = d.stringForKey(KEY_CRASH_KOTLIN)
         val objc = d.stringForKey(KEY_CRASH_OBJC)
+        val sig = d.stringForKey(KEY_SIG)
+        val hb = d.stringForKey(KEY_HB)
         val prevStage = d.stringForKey(KEY_PREV_STAGE)
 
-        if (kt != null || objc != null) {
+        if (kt != null || objc != null || sig != null) {
             return@runCatching buildString {
                 append("CRASH REPORT — captured from the previous run\n")
-                append("(the app-level exception below killed the app)\n")
+                append("(the exception/signal below killed the app)\n")
                 append("──────────────────────────────\n")
+                if (sig != null) {
+                    append("Native signal death: ").append(sig.trim())
+                    append("\n→ the app binary itself faulted (Metal/Skia or native code)")
+                    append(" — the heartbeat line shows how far it got.\n\n")
+                }
+                if (hb != null) append("Last heartbeat: ").append(hb).append("\n")
                 if (kt != null) append(kt).append("\n\n")
                 if (objc != null) append("ObjC NSException:\n").append(objc)
             }
         }
-        /* No exception captured, but the previous run never reached a clean
-         * background state: the process was terminated by the system while
-         * in the foreground. Nothing in app code can cause a death without
-         * leaving one of the two crash traces above — so this verdict points
-         * at the install environment (signature/profile validation, watchdog
-         * or jetsam), not at the app. */
+        /* No exception and no signal captured, but the previous run never
+         * reached a clean background state: the process was terminated by the
+         * system while in the foreground. With the heartbeat we can say how
+         * long it survived and what memory headroom it had:
+         *  - tiny uptime + healthy avail  → external kill (signature/profile
+         *    enforcement — a re-sign with broken page hashes passes launch
+         *    validation and dies when later code pages first execute)
+         *  - shrinking avail over seconds → memory kill (jetsam) */
         if (prevStage != null && prevStage in FOREGROUND_STAGES) {
             return@runCatching buildString {
-                append("NO app-level exception was captured.\n\n")
+                append("NO app-level exception or signal was captured.\n\n")
                 append("The previous run was killed externally while the app was in the foreground")
                 append(" (last stage: ").append(prevStage).append(").\n\n")
-                append("This pattern means the termination came from OUTSIDE the app: ")
-                append("expired or revoked provisioning profile / enterprise certificate, ")
-                append("signature validation, or a system watchdog/memory kill — ")
-                append("NOT from app code. Re-sign with a valid, non-revoked profile ")
-                append("(check Settings > General > VPN & Device Management for the ")
-                append("certificate state) and try again.")
+                if (hb != null) append("Last heartbeat: ").append(hb).append("\n\n")
+                append("A silent kill (no exception, no signal) comes from outside the\n")
+                append("Kotlin/ObjC runtime. Most common causes, in order:\n")
+                append("1. The re-signing produced a broken code signature — launch\n")
+                append("   validation passes, the UI appears, and the system kills the\n")
+                append("   process when later code pages first execute (typical uptime\n")
+                append("   1-3 s, healthy avail=MB). Re-sign again, or try a different\n")
+                append("   signer (AltStore / Sideloadly / Xcode).\n")
+                append("2. Provisioning profile / certificate expired or revoked —\n")
+                append("   re-sign with a fresh profile; check Settings > General >\n")
+                append("   VPN & Device Management for the certificate state.\n")
+                append("3. Memory kill — indicated by a small avail=MB in the heartbeat\n")
+                append("   shrinking over several seconds.\n")
             }
         }
         null
@@ -95,6 +116,8 @@ actual object CrashBox {
             val d = NSUserDefaults.standardUserDefaults
             d.removeObjectForKey(KEY_CRASH_KOTLIN)
             d.removeObjectForKey(KEY_CRASH_OBJC)
+            d.removeObjectForKey(KEY_SIG)
+            d.removeObjectForKey(KEY_HB)
             d.setObject("suspended", KEY_PREV_STAGE) // consumed — no repeat banner
             d.synchronize()
         }

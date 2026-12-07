@@ -123,11 +123,13 @@ fun App() {
     /* In-app OTA updates: attach persistence and (when enabled) silently
      * check GitHub for a newer build once per launch, then offer to install. */
     LaunchedEffect(Unit) {
+        CrashBox.markStage("ota-start")
         UpdateCenter.attach(settings)
         if (UpdateCenter.autoCheck) {
             UpdateCenter.check()
             UpdateCenter.maybeShowPrompt()
         }
+        CrashBox.markStage("ota-done")
     }
 
     fun openChapter(bookId: String, chapter: Int) {
