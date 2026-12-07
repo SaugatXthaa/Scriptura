@@ -43,7 +43,7 @@ jobs:
             -target arm64-apple-ios14.0-simulator \
             -parse-as-library \
             -framework ComposeApp -F "$FW" \
-            -rpath @executable_path/Frameworks \
+            -Xlinker -rpath -Xlinker @executable_path/Frameworks \
             iosApp/Source/*.swift \
             -o build/diag/MetroPulse.app/MetroPulse
           cp iosApp/Support/Info.plist build/diag/MetroPulse.app/Info.plist

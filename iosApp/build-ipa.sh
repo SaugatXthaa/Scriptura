@@ -48,7 +48,7 @@ xcrun -sdk iphoneos swiftc \
   -target arm64-apple-ios14.0 \
   -parse-as-library \
   -framework ComposeApp -F "$FRAMEWORK_DIR" \
-  -rpath @executable_path/Frameworks \
+  -Xlinker -rpath -Xlinker @executable_path/Frameworks \
   "$HERE"/Source/*.swift \
   -o "$APP/MetroPulse"
 
