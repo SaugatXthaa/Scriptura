@@ -55,14 +55,18 @@ actual class MetronomeEngine actual constructor() {
     private var sessionReady = false
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
-    private val engine = AVAudioEngine()
-    private val player = AVAudioPlayerNode()
+    /* Construction must not touch iOS audio hardware: the engine object is
+     * created lazily on first use (inside start()/preview()/playReferenceTone
+     * via ensureRunning). App() only builds a MetronomeEngine when the Guitar
+     * / Metronome screen opens, and even that constructor now allocates
+     * nothing native — so app launch never touches AVAudioSession. */
+    private val engine: AVAudioEngine by lazy { AVAudioEngine() }
+    private val player: AVAudioPlayerNode by lazy { AVAudioPlayerNode() }
 
-    /* The audio graph is wired on first use, NOT at construction: App() builds
-     * a MetronomeEngine eagerly on the first frame, and attach/connect plus a
-     * force-unwrapped AVAudioFormat here used to run ObjC calls that can raise
-     * NSExceptions (uncatchable from Kotlin) at app launch — killing the app
-     * the moment the IPA opens. Construction now only allocates plain nodes. */
+    /* The audio graph is wired on first use, NOT at construction: attach/
+     * connect plus the AVAudioFormat here used to run ObjC calls that can
+     * raise NSExceptions (uncatchable from Kotlin) at app launch — killing
+     * the app the moment the IPA opens. */
     private var format: AVAudioFormat? = null
     private var graphReady = false
 
@@ -201,8 +205,12 @@ actual class MetronomeEngine actual constructor() {
         stopped = true
         job?.cancel()
         job = null
-        try { player.stop() } catch (_: Exception) {}
-        try { engine.stop() } catch (_: Exception) {}
+        /* only touch the native graph when it was actually wired up — a
+         * stop() before any start() must not construct AVAudioEngine */
+        if (graphReady) {
+            try { player.stop() } catch (_: Exception) {}
+            try { engine.stop() } catch (_: Exception) {}
+        }
         _playing.value = false
         _beat.value = -1
     }

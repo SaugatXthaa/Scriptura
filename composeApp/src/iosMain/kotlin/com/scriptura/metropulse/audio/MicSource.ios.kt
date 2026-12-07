@@ -19,13 +19,17 @@ import platform.Foundation.NSError
 /* iOS mic source — a dedicated AVAudioEngine tapping the input node.
  * Mic permission is requested on first start; when granted the session is
  * switched to play-and-record and frames stream at the hardware sample rate
- * to the tuner's pitch detector. */
+ * to the tuner's pitch detector. The AVAudioEngine itself is lazy: the
+ * constructor allocates nothing native, so app startup (which builds a
+ * MicSource for the tuner UI) never touches the audio stack — inputNode is
+ * only accessed inside setupAndRun(), i.e. after the user explicitly starts
+ * the tuner. */
 @OptIn(ExperimentalForeignApi::class)
 actual class MicSource actual constructor() {
 
     actual var onFrame: ((FloatArray, Int) -> Unit)? = null
 
-    private val engine = AVAudioEngine()
+    private val engine: AVAudioEngine by lazy { AVAudioEngine() }
     @Volatile private var tapped = false
     @Volatile private var started = false
 
@@ -101,14 +105,18 @@ actual class MicSource actual constructor() {
 
     actual fun stop() {
         started = false
-        try { engine.inputNode.removeTapOnBus(0uL) } catch (_: Exception) {}
-        tapped = false
-        try { engine.stop() } catch (_: Exception) {}
-        try {
-            memScoped {
-                val err = alloc<ObjCObjectVar<NSError?>>()
-                AVAudioSession.sharedInstance().setActive(false, error = err.ptr)
-            }
-        } catch (_: Exception) {}
+        /* only unwind the native graph when start() actually wired it up —
+         * stop() before start() must not touch AVAudioEngine at all */
+        if (tapped) {
+            try { engine.inputNode.removeTapOnBus(0uL) } catch (_: Exception) {}
+            tapped = false
+            try { engine.stop() } catch (_: Exception) {}
+            try {
+                memScoped {
+                    val err = alloc<ObjCObjectVar<NSError?>>()
+                    AVAudioSession.sharedInstance().setActive(false, error = err.ptr)
+                }
+            } catch (_: Exception) {}
+        }
     }
 }
