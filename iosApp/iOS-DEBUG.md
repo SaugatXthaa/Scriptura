@@ -76,14 +76,14 @@ If THIS build runs, the app was never the problem — the on-device re-signing
 was. If it STILL dies, save the .ips file (below) and send it; that means the
 failure is elsewhere and the file will name it exactly.
 
-### 5. Get the system's own verdict (.ips crash log)
+### 7. Get the system's own verdict (.ips crash log)
 iOS records every kill: **Settings → Privacy & Security → Analytics &
 Improvements → Analytics Data** → scroll to files named
 `MetroPulse-2026-…-.ips` → open the newest one → share/copy it to me. The line
 `terminationReason` (e.g. `CODESIGNING …`, `Jetsam …`, watchdog) ends the
 guessing permanently.
 
-### 6. With a Mac: run from Xcode
+### 8. With a Mac: run from Xcode
 Open `iosApp/` in Xcode, set your team in Signing & Capabilities, Run on
 device. Xcode signs natively with your free certificate. If it runs from Xcode
 but never from the re-signed IPA, it is 100% the signer.
