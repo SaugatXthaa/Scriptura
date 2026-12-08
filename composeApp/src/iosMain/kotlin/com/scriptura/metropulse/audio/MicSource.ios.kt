@@ -11,6 +11,7 @@ import platform.AVFAudio.AVAudioEngine
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionRecordPermissionDenied
 import platform.AVFAudio.AVAudioSessionRecordPermissionGranted
+import platform.Foundation.NSError
 
 /* iOS mic source — a dedicated AVAudioEngine tapping the input node.
  * Mic permission is requested on first start; when granted the shared

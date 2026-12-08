@@ -62,37 +62,35 @@ object IosAudioSession {
     private val watchers = mutableListOf<() -> Unit>()
     private var observersInstalled = false
 
+    /* Main-thread confined: every entry point (AVPlayer/engine starts,
+     * Compose UI, permission callbacks, and the notification blocks —
+     * which are dispatched onto the main queue below) runs on the main
+     * thread, so plain fields need no locking. */
     fun activatePlayback() {
-        synchronized(this) {
-            if (recorders == 0) setCategory(record = false)
-            activate()
-        }
+        if (recorders == 0) setCategory(record = false)
+        activate()
     }
 
     fun beginRecording() {
-        synchronized(this) {
-            recorders++
-            setCategory(record = true)
-            activate()
-        }
+        recorders++
+        setCategory(record = true)
+        activate()
     }
 
     fun endRecording() {
-        synchronized(this) {
-            if (recorders > 0) recorders--
-            if (recorders == 0) setCategory(record = false)
-            activate()
-        }
+        if (recorders > 0) recorders--
+        if (recorders == 0) setCategory(record = false)
+        activate()
     }
 
     /** Registers a route-change watcher (invoked on the main thread).
      *  Returns true when the watcher was newly added so callers can guard
      *  against double registration. */
-    fun onRouteChanged(watcher: () -> Unit): Boolean = synchronized(this) {
+    fun onRouteChanged(watcher: () -> Unit): Boolean {
         installObserversIfNeeded()
         val already = watchers.any { it === watcher }
         if (!already) watchers.add(watcher)
-        !already
+        return !already
     }
 
     private fun installObserversIfNeeded() {
@@ -110,7 +108,7 @@ object IosAudioSession {
     private fun notifyWatchers() {
         // restarts touch AVAudioEngine — do them on the main queue
         dispatch_async(dispatch_get_main_queue()) {
-            val snapshot = synchronized(this) { watchers.toList() }
+            val snapshot = watchers.toList()
             snapshot.forEach { w ->
                 try { w() } catch (_: Throwable) {}
             }
