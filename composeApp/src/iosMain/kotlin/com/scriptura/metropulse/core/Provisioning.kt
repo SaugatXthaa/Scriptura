@@ -4,6 +4,7 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readBytes
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
+import platform.Foundation.create
 
 /* Reads the embedded.mobileprovision inside the installed .app and extracts
  * the fields the silent-kill verdict needs: profile name, team, expiry,
