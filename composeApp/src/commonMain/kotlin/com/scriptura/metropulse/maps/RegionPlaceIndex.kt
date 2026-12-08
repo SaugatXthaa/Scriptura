@@ -26,21 +26,23 @@ object RegionPlaceIndex {
                 (nameLatin?.lowercase()?.contains(queryLower) == true)
     }
 
-    private val cache = HashMap<String, Pair<Long, List<Row>>>()
-    private val lock = Any()
+    /* Single-entry cache — one installed region is the real usage pattern.
+     * A concurrent double-build is harmless (the second build wins). */
+    @Volatile
+    private var cacheEntry: Pair<String, Pair<Long, List<Row>>>? = null
 
     /** Loads (or reuses) the index for a region artifact file. */
     fun rowsFor(regionPath: String): List<Row> {
-        synchronized(lock) {
-            val len = runCatching {
-                PlatformRandomReader(regionPath).use { r -> r.length }
-            }.getOrDefault(0L)
-            val cached = cache[regionPath]
-            if (cached != null && cached.first == len) return cached.second
-            val rows = buildIndex(regionPath)
-            cache[regionPath] = len to rows
-            return rows
+        val len = runCatching {
+            PlatformRandomReader(regionPath).use { r -> r.length }
+        }.getOrDefault(0L)
+        val cached = cacheEntry
+        if (cached != null && cached.first == regionPath && cached.second.first == len) {
+            return cached.second.second
         }
+        val rows = buildIndex(regionPath)
+        cacheEntry = regionPath to (len to rows)
+        return rows
     }
 
     private inline fun <T> PlatformRandomReader.use(block: (PlatformRandomReader) -> T): T {
@@ -157,7 +159,7 @@ object RegionPlaceIndex {
     private fun latToTileY(z: Int, lat: Double): Int {
         val n = 1 shl z
         val rad = lat * kotlin.math.PI / 180.0
-        val y = (1.0 - kotlin.math.ln(kotlin.math.tan(rad) + 1.0 / kotlin.math.cos(rad)) / Math.PI) / 2.0 * n
+        val y = (1.0 - kotlin.math.ln(kotlin.math.tan(rad) + 1.0 / kotlin.math.cos(rad)) / kotlin.math.PI) / 2.0 * n
         return y.toInt().coerceIn(0, n - 1)
     }
 }

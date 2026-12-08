@@ -1,18 +1,21 @@
 package com.scriptura.metropulse.songs
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.CoreGraphics.CGRectMake
-import platform.Foundation.NSString
 import platform.Foundation.NSURL
+import platform.Foundation.NSURLRequest
 import platform.Foundation.create
-import platform.Foundation.NSUTF8StringEncoding
+import platform.WebKit.WKAudiovisualMediaTypeNone
+import platform.WebKit.WKUserContentController
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
-import platform.WebKit.WKUserContentController
-import platform.WebKit.WKAudiovisualMediaTypes
 
 /* iOS in-app YouTube embed — WKWebView with inline autoplay enabled
  * (allowsInlineMediaPlayback + no user-gesture requirement), the same
@@ -21,30 +24,30 @@ import platform.WebKit.WKAudiovisualMediaTypes
 @OptIn(ExperimentalForeignApi::class)
 @Composable
 actual fun SongVideoPlayer(videoId: String, modifier: Modifier) {
+    val web = remember {
+        val config = WKWebViewConfiguration().apply {
+            allowsInlineMediaPlayback = true
+            mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone
+            userContentController = WKUserContentController()
+        }
+        WKWebView(CGRectMake(0.0, 0.0, 300.0, 300.0), configuration = config)
+    }
+    var loadedId by remember { mutableStateOf("") }
+
     UIKitView(
-        modifier = modifier,
-        factory = {
-            val config = WKWebViewConfiguration().apply {
-                allowsInlineMediaPlayback = true
-                mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypes.WKAudiovisualMediaTypeNone
-                userContentController = WKUserContentController()
-            }
-            val web = WKWebView(CGRectMake(0.0, 0.0, 300.0, 300.0), configuration = config)
-            web.accessibilityIdentifier = videoId
-            loadEmbed(web, videoId)
-            web
-        },
-        update = { web ->
-            if ((web.accessibilityIdentifier ?: "") != videoId) {
-                web.accessibilityIdentifier = videoId
+        factory = { web },
+        update = {
+            if (loadedId != videoId) {
+                loadedId = videoId
                 loadEmbed(web, videoId)
             }
         },
+        onRelease = { runCatching { web.stopLoading() } },
+        modifier = modifier,
     )
 }
 
 @OptIn(ExperimentalForeignApi::class)
 private fun loadEmbed(web: WKWebView, videoId: String) {
-    val html = NSString.create(string = embedHtml(videoId))
-    web.loadHTMLString(html, baseURL = NSURL.URLWithString("https://www.youtube-nocookie.com/"))
+    web.loadHTMLString(embedHtml(videoId), baseURL = NSURL.URLWithString("https://www.youtube-nocookie.com/"))
 }

@@ -50,7 +50,7 @@ class PmtilesArchive(private val reader: PlatformRandomReader) {
 
     init {
         val head = reader.readAt(0, 127) ?: error("PMTiles: cannot read header")
-        val magic = String(head, 0, 7, Charsets.UTF_8)
+        val magic = head.decodeToString(0, 7)
         require(magic == "PMTiles") { "not a PMTiles archive" }
         val version = head[7].toInt() and 0xFF
         require(version == 3) { "unsupported PMTiles version $version" }

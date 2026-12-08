@@ -558,12 +558,12 @@ object OfflineRouter {
 
     /** Initial bearing from a → b in degrees (0 = north, clockwise). */
     private fun initialBearing(a: DoubleArray, b: DoubleArray): Double {
-        val lat1 = a[1] * Math.PI / 180.0
-        val lat2 = b[1] * Math.PI / 180.0
-        val dLng = (b[0] - a[0]) * Math.PI / 180.0
+        val lat1 = a[1] * kotlin.math.PI / 180.0
+        val lat2 = b[1] * kotlin.math.PI / 180.0
+        val dLng = (b[0] - a[0]) * kotlin.math.PI / 180.0
         val y = sin(dLng) * cos(lat2)
         val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLng)
-        return (atan2(y, x) * 180.0 / Math.PI + 360.0) % 360.0
+        return (kotlin.math.atan2(y, x) * 180.0 / kotlin.math.PI + 360.0) % 360.0
     }
 
     /** Signed shortest rotation a→b in degrees (-180..180, positive = right). */
@@ -581,7 +581,7 @@ object OfflineRouter {
     private fun latToTileY(z: Int, lat: Double): Int {
         val n = 1 shl z
         val rad = lat * kotlin.math.PI / 180.0
-        val y = (1.0 - kotlin.math.ln(kotlin.math.tan(rad) + 1.0 / kotlin.math.cos(rad)) / Math.PI) / 2.0 * n
+        val y = (1.0 - kotlin.math.ln(kotlin.math.tan(rad) + 1.0 / kotlin.math.cos(rad)) / kotlin.math.PI) / 2.0 * n
         return y.toInt().coerceIn(0, n - 1)
     }
 }

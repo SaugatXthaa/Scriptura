@@ -1,6 +1,9 @@
 package com.scriptura.metropulse.maps
 
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.convert
+import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.memScoped
 import platform.posix.SEEK_END
 import platform.posix.SEEK_SET

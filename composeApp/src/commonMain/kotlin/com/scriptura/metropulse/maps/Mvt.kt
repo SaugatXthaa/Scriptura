@@ -51,9 +51,9 @@ object Mvt {
         while (p.hasMore()) {
             val field = p.readTag()
             when (field.fieldNo) {
-                1 -> if (field.wireType == 2) name = String(p.readBytes(), Charsets.UTF_8)
+                1 -> if (field.wireType == 2) name = p.readBytes().decodeToString()
                 2 -> if (field.wireType == 2) featuresRaw.add(p.readBytes())
-                3 -> if (field.wireType == 2) keys.add(String(p.readBytes(), Charsets.UTF_8))
+                3 -> if (field.wireType == 2) keys.add(p.readBytes().decodeToString())
                 4 -> if (field.wireType == 2) values.add(decodeValue(p.readBytes()))
                 5 -> if (field.wireType == 0) extent = p.readVarint().toInt()
                 else -> p.skipField(field.wireType)
@@ -70,7 +70,7 @@ object Mvt {
         while (p.hasMore()) {
             val field = p.readTag()
             when (field.fieldNo to field.wireType) {
-                1 to 2 -> return String(p.readBytes(), Charsets.UTF_8)
+                1 to 2 -> return p.readBytes().decodeToString()
                 2 to 5 -> {
                     val bits = p.readFixed32()
                     return trimFloat(Float.fromBits(bits).toDouble())
@@ -190,8 +190,8 @@ object Mvt {
         val fx = (x + px / extent) / n
         val fy = (y + py / extent) / n
         val lng = fx * 360.0 - 180.0
-        val latN = Math.PI - 2.0 * Math.PI * fy
-        val lat = 180.0 / Math.PI * kotlin.math.atan(0.5 * (kotlin.math.exp(latN) - kotlin.math.exp(-latN)))
+        val latN = kotlin.math.PI - 2.0 * kotlin.math.PI * fy
+        val lat = 180.0 / kotlin.math.PI * kotlin.math.atan(0.5 * (kotlin.math.exp(latN) - kotlin.math.exp(-latN)))
         return doubleArrayOf(lng, lat)
     }
 }

@@ -4,14 +4,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
+import com.scriptura.metropulse.core.asArrItems
+import com.scriptura.metropulse.core.get
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.allocArray
-import kotlinx.cinterop.convert
+import kotlinx.cinterop.interpretPointed
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.place
+import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.useContents
-import kotlin.math.pow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.launch
 import platform.CoreGraphics.CGRectMake
 import platform.CoreLocation.CLLocationCoordinate2D
 import platform.CoreLocation.CLLocationCoordinate2DMake
@@ -19,30 +25,31 @@ import platform.Foundation.NSSelectorFromString
 import platform.MapKit.MKAnnotationView
 import platform.MapKit.MKMapView
 import platform.MapKit.MKMapViewDelegateProtocol
-import platform.MapKit.MKMapType
-import platform.MapKit.MKMapCamera
 import platform.MapKit.MKOverlayProtocol
 import platform.MapKit.MKOverlayRenderer
 import platform.MapKit.MKPointAnnotation
 import platform.MapKit.MKPolyline
 import platform.MapKit.MKPolylineRenderer
-import platform.MapKit.MKUserTrackingMode
+import platform.MapKit.MKMapTypeSatellite
+import platform.MapKit.MKMapTypeStandard
+import platform.MapKit.MKMapTypeMutedStandard
+import platform.MapKit.MKUserTrackingModeNone
 import platform.UIKit.UIColor
 import platform.UIKit.UIGestureRecognizer
 import platform.UIKit.UIGestureRecognizerStateEnded
 import platform.UIKit.UITapGestureRecognizer
-import platform.UIKit.UIUserInterfaceStyle
+import platform.UIKit.UIUserInterfaceStyleDark
+import platform.UIKit.UIUserInterfaceStyleLight
 import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
-import platform.Foundation.NSDate
 
 /* ── iOS native map canvas — Apple MapKit (no webview) ──────────────────
  * v1.10.0 replaces the old MapLibre-GL-JS-in-a-WKWebView canvas with the
  * REAL Apple Maps engine (MKMapView): Apple's vector map, place POIs,
- * satellite imagery, flyover 3D terrain and buildings, dark mode — the
- * literal "like Apple Maps" rendering. No external framework is linked, so
- * the framework-free kt.ipa pipeline stays exactly as it is.
+ * satellite imagery, 3D buildings + camera pitch, dark mode — the literal
+ * "like Apple Maps" rendering. No external framework is linked, so the
+ * framework-free kt.ipa pipeline stays exactly as it is.
  *
  * Every MapBridge command is interpreted natively (camera flights, fit
  * bounds, markers, the route polyline, my-location dot) and events are
@@ -93,7 +100,7 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
     private var cfgMapType: String = "default"
     private var cfgDark: Boolean = false
     private var cfgRegionPath: String? = null
-    private var lastCamSent = 0L
+    private var lastCamMark: kotlin.time.TimeSource.Monotonic.ValueTimeMark? = null
 
     fun attach(mv: MKMapView) {
         mapView = mv
@@ -141,13 +148,12 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
     private fun applyMapType(mv: MKMapView, type: String, dark: Boolean) {
         runCatching {
             mv.mapType = when (type) {
-                "satellite" -> MKMapType.MKMapTypeSatellite
-                "terrain" -> MKMapType.MKMapTypeStandard
-                else -> if (dark) MKMapType.MKMapTypeMutedStandard else MKMapType.MKMapTypeStandard
+                "satellite" -> MKMapTypeSatellite
+                "terrain" -> MKMapTypeStandard
+                else -> if (dark) MKMapTypeMutedStandard else MKMapTypeStandard
             }
             mv.overrideUserInterfaceStyle =
-                if (dark) UIUserInterfaceStyle.UIUserInterfaceStyleDark
-                else UIUserInterfaceStyle.UIUserInterfaceStyleLight
+                if (dark) UIUserInterfaceStyleDark else UIUserInterfaceStyleLight
         }
     }
 
@@ -156,9 +162,21 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
     private fun viewportWidth(mv: MKMapView): Double =
         mv.bounds.useContents { size.width }.coerceAtLeast(320.0)
 
+    /** The on-screen north-south metres of the visible region — used as the
+     *  camera altitude (MKMapCamera's eye height) for zoom-like moves. */
+    private fun visibleMetres(mv: MKMapView): Double =
+        mv.region.useContents { span.latitudeDelta * 111_320.0 }.coerceAtLeast(50.0)
+
+    private fun cameraAt(mv: MKMapView, lat: Double, lng: Double, altitude: Double, pitch: Double, heading: Double) =
+        platform.MapKit.MKMapCamera.camera().apply {
+            centerCoordinate = CLLocationCoordinate2DMake(lat, lng)
+            this.altitude = altitude
+            this.pitch = pitch.coerceIn(0.0, 80.0)
+            this.heading = heading
+        }
+
     private fun fitToBounds(mv: MKMapView, bounds: List<Double>, padding: Double, maxZoom: Double) {
         runCatching {
-            val w = bounds[0]; val s = bounds[1]; val e = bounds[2]; val n = bounds[3]
             val (cx, cy) = boundsCenter(bounds)
             val zoom = fitZoomForBounds(
                 viewportWidth(mv).toFloat(),
@@ -168,14 +186,10 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
                 maxZoom,
             )
             val viewportM = metersPerPixel(cy, zoom) * viewportWidth(mv)
-            val camera = MKMapCamera.cameraLookingAtCenterCoordinate(
-                centerCoordinate = CLLocationCoordinate2DMake(cy, cx),
-                fromEyeCoordinate = CLLocationCoordinate2DMake(cy, cx),
-                forAltitude = viewportM * 1.2,
-                pitch = 0.0,
-                heading = 0.0,
+            mv.setCamera(
+                cameraAt(mv, cy, cx, viewportM * 1.2, 0.0, 0.0),
+                animated = true,
             )
-            mv.setCamera(camera, animated = true)
         }
     }
 
@@ -190,30 +204,31 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
     ) {
         runCatching {
             val dist = metersPerPixel(lat, zoom) * viewportWidth(mv)
-            val camera = MKMapCamera.cameraLookingAtCenterCoordinate(
-                centerCoordinate = CLLocationCoordinate2DMake(lat, lng),
-                fromEyeCoordinate = CLLocationCoordinate2DMake(lat, lng),
-                forAltitude = dist * 1.2,
-                pitch = (pitch ?: mv.camera.pitch).coerceIn(0.0, 80.0),
-                heading = bearing ?: mv.camera.heading,
+            mv.setCamera(
+                cameraAt(
+                    mv, lat, lng, dist * 1.2,
+                    pitch ?: mv.camera.pitch,
+                    bearing ?: mv.camera.heading,
+                ),
+                animated = animated,
             )
-            mv.setCamera(camera, animated = animated)
         }
     }
 
     private fun zoomBy(mv: MKMapView, delta: Int) {
         runCatching {
             val factor = 2.0.pw(-delta.toDouble())
-            val dist = mv.centerCoordinateDistance * factor
-            val c = mv.camera
-            val camera = MKMapCamera.cameraLookingAtCenterCoordinate(
-                centerCoordinate = mv.centerCoordinate,
-                fromEyeCoordinate = mv.centerCoordinate,
-                forAltitude = dist,
-                pitch = c.pitch,
-                heading = c.heading,
+            mv.setCamera(
+                cameraAt(
+                    mv,
+                    mv.centerCoordinate.useContents { latitude },
+                    mv.centerCoordinate.useContents { longitude },
+                    visibleMetres(mv) * factor,
+                    mv.camera.pitch,
+                    mv.camera.heading,
+                ),
+                animated = true,
             )
-            mv.setCamera(camera, animated = true)
         }
     }
 
@@ -245,35 +260,35 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
             is MapOp.FlyToCam -> flyTo(mv, op.lat, op.lng, op.zoom, op.bearing, op.pitch, op.duration > 150)
             is MapOp.JumpTo -> flyTo(mv, op.lat, op.lng, op.zoom, mv.camera.heading, mv.camera.pitch, false)
             is MapOp.ZoomBy -> zoomBy(mv, op.delta)
-            is MapOp.ResetNorth -> {
-                val c = mv.camera
-                val cam = MKMapCamera.cameraLookingAtCenterCoordinate(
-                    centerCoordinate = mv.centerCoordinate,
-                    fromEyeCoordinate = mv.centerCoordinate,
-                    forAltitude = mv.centerCoordinateDistance,
-                    pitch = c.pitch,
-                    heading = 0.0,
-                )
-                mv.setCamera(cam, animated = true)
-            }
-            is MapOp.SetPitch -> {
-                val c = mv.camera
-                val cam = MKMapCamera.cameraLookingAtCenterCoordinate(
-                    centerCoordinate = mv.centerCoordinate,
-                    fromEyeCoordinate = mv.centerCoordinate,
-                    forAltitude = mv.centerCoordinateDistance,
-                    pitch = if (op.enabled) 55.0 else 0.0,
-                    heading = c.heading,
-                )
-                mv.setCamera(cam, animated = true)
-            }
+            is MapOp.ResetNorth -> mv.setCamera(
+                cameraAt(
+                    mv,
+                    mv.centerCoordinate.useContents { latitude },
+                    mv.centerCoordinate.useContents { longitude },
+                    visibleMetres(mv),
+                    mv.camera.pitch,
+                    0.0,
+                ),
+                animated = true,
+            )
+            is MapOp.SetPitch -> mv.setCamera(
+                cameraAt(
+                    mv,
+                    mv.centerCoordinate.useContents { latitude },
+                    mv.centerCoordinate.useContents { longitude },
+                    visibleMetres(mv),
+                    if (op.enabled) 55.0 else 0.0,
+                    mv.camera.heading,
+                ),
+                animated = true,
+            )
             is MapOp.Buildings3d -> mv.showsBuildings = op.visible
             is MapOp.Layer -> { /* Apple's own layer set — no overlay toggles */ }
             is MapOp.Marker -> {
                 val ann = MpMarkerAnnotation().apply {
                     mpLabel = op.label
-                    coordinate = CLLocationCoordinate2DMake(op.lat, op.lng)
-                    title = op.label
+                    setCoordinate(CLLocationCoordinate2DMake(op.lat, op.lng))
+                    setTitle(op.label)
                 }
                 markers.add(ann)
                 mv.addAnnotation(ann)
@@ -288,11 +303,12 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
                 if (coords != null && coords.size >= 2) {
                     val line = memScoped {
                         val arr = allocArray<CLLocationCoordinate2D>(coords.size)
-                        coords.forEachIndexed { i, c ->
-                            (arr + i).pointed.latitude = c[1]
-                            (arr + i).pointed.longitude = c[0]
+                        coords.forEachIndexed { index, c ->
+                            val cl = CLLocationCoordinate2DMake(c[1], c[0])
+                            val pointer = arr.rawValue + index * sizeOf<CLLocationCoordinate2D>()
+                            cl.place(interpretPointed<CLLocationCoordinate2D>(pointer).ptr)
                         }
-                        MKPolyline.polylineWithCoordinates(arr, coords.size.convert())
+                        MKPolyline.polylineWithCoordinates(coords = arr, count = coords.size.toULong())
                     }
                     mv.addOverlay(line)
                     routeOverlay = line
@@ -308,7 +324,7 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
                     mv.showsUserLocation = true
                     userLocationOn = true
                 }
-                mv.setUserTrackingMode(MKUserTrackingMode.MKUserTrackingModeNone, animated = false)
+                mv.setUserTrackingMode(MKUserTrackingModeNone, animated = false)
                 mv.setCenterCoordinate(CLLocationCoordinate2DMake(op.lat, op.lng), animated = op.follow)
             }
             is MapOp.MyLocationHide -> {
@@ -321,7 +337,7 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
                     bridge.onEvent(placesEventJson(emptyList()))
                     return
                 }
-                kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                GlobalScope.launch(Dispatchers.Default) {
                     val hits = runCatching {
                         RegionPlaceIndex.search(path, op.query).map {
                             PlaceHit(it.name, it.kind, it.lat, it.lng)
@@ -365,7 +381,6 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
         }
     }
 
-    @ObjCSignatureOverride
     override fun mapView(mapView: MKMapView, didSelectAnnotationView: MKAnnotationView) {
         val ann = didSelectAnnotationView.annotation as? MKPointAnnotation ?: return
         val title = ann.title ?: return
@@ -376,27 +391,27 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
         runCatching { mapView.deselectAnnotation(ann, animated = false) }
     }
 
+    @Suppress("CONFLICTING_OVERLOADS", "PARAMETER_NAME_CHANGED_ON_OVERRIDE")
     @ObjCSignatureOverride
-    override fun mapView(mapView: MKMapView, rendererFor: MKOverlayProtocol): MKOverlayRenderer {
-        if (rendererFor is MKPolyline) {
-            val r = MKPolylineRenderer(rendererFor)
-            r.strokeColor = UIColor.colorWithRed(0.102, green = 0.451, blue = 0.910, alpha = 1.0)
-            r.lineWidth = 6.0
-            return r
+    override fun mapView(mapView: MKMapView, rendererForOverlay: MKOverlayProtocol): MKOverlayRenderer {
+        val polyline = rendererForOverlay as? MKPolyline ?: return MKOverlayRenderer(rendererForOverlay)
+        val r = MKPolylineRenderer(polyline).apply {
+            setStrokeColor(UIColor.colorWithRed(0.102, green = 0.451, blue = 0.910, alpha = 1.0))
+            setLineWidth(6.0)
         }
-        return MKOverlayRenderer(rendererFor)
+        return r
     }
 
-    @ObjCSignatureOverride
     override fun mapView(mapView: MKMapView, regionDidChangeAnimated: Boolean) {
-        val now = (NSDate().timeIntervalSince1970 * 1000).toLong()
-        if (now - lastCamSent < 180) return
-        lastCamSent = now
+        val mark = kotlin.time.TimeSource.Monotonic.markNow()
+        val sinceLast = lastCamMark?.elapsedNow()?.inWholeMilliseconds ?: Long.MAX_VALUE
+        if (sinceLast < 180) return
+        lastCamMark = mark
         runCatching {
             val heightPx = mapView.bounds.useContents { size.height }.coerceAtLeast(1.0)
             val metersPerPx = mapView.region.useContents { span.latitudeDelta * 110_574.0 / heightPx }
             mapView.centerCoordinate.useContents {
-                val zoom = kotlin.math.log2(156543.03392 * kotlin.math.cos(this.latitude * Math.PI / 180.0) / metersPerPx)
+                val zoom = kotlin.math.log2(156543.03392 * kotlin.math.cos(this.latitude * kotlin.math.PI / 180.0) / metersPerPx)
                 bridge.onEvent(
                     cameraEventJson(
                         this.longitude, this.latitude,
