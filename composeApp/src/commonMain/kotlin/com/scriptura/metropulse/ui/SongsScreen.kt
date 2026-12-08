@@ -12,9 +12,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -389,11 +395,21 @@ private fun SongRow(song: SongEntry, onOpen: () -> Unit) {
     }
 }
 
-/* ── song detail (web _z) ──────────────────────────────────────────────── */
+/* ── song detail (web SongLyricsView parity) ─────────────────────────────
+ * Header (back / centered title / ⋮ menu), metadata bar (number circle +
+ * book label + in-app YouTube / audio toggles), info bar (Scale |
+ * नेपाली·English pill | Beat), centered lyric column, sliders FAB and the
+ * settings sheet — pixel-matched to the website. Media plays INSIDE the
+ * app: videos embed the youtube-nocookie player (SongVideoPlayer, the same
+ * iframe the site uses) and audio streams through the shared
+ * AudioStreamPlayer behind a seekable mini-player bar. The
+ * chord-above-lyric renderer further below is untouched. */
+
+private val SongYouTubeRed = androidx.compose.ui.graphics.Color(0xFFEF4444)
 
 @Composable
 private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
-    var lang by remember { mutableStateOf(if (song.hasNepali) "nepali" else "roman") }
+    var songLang by remember { mutableStateOf(if (song.hasNepali) "nepali" else "roman") }
     // web tH sheet state: transpose, auto scroll speed, font size (12..32),
     // show chords toggle — defaults exactly like the web
     var transpose by remember { mutableIntStateOf(0) }
@@ -401,10 +417,47 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
     var fontSize by remember { mutableIntStateOf(18) }
     var showChords by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     var tappedChord by remember { mutableStateOf<String?>(null) }
+    var media by remember { mutableStateOf<String?>(null) } // null | "audio" | "video"
     var lyrics by remember { mutableStateOf<com.scriptura.metropulse.songs.SongLyrics?>(null) }
     var loading by remember { mutableStateOf(true) }
     val scrollState = rememberScrollState()
+
+    /* ── in-app audio (web SongInlineMedia audio mode) ─────────────────── */
+    val player = remember(song.id) { com.scriptura.metropulse.audio.createAudioStreamPlayer() }
+    var audioPlaying by remember { mutableStateOf(false) }
+    var audioPos by remember { mutableStateOf(0f) }
+    var audioDur by remember { mutableStateOf(0f) }
+    var seeking by remember { mutableStateOf(false) }
+
+    DisposableEffect(song.id) {
+        onDispose { runCatching { player.stop() } }
+    }
+    // the web calls au.play() the moment the audio bar attaches
+    LaunchedEffect(media, song.id) {
+        if (media == "audio" && song.audioUrl != null) {
+            runCatching { player.play(song.audioUrl!!) }
+        }
+    }
+    // timeupdate ticker — position/duration while the bar is open
+    LaunchedEffect(media, song.id) {
+        if (media == "audio") {
+            while (true) {
+                val p = runCatching { player.position() }.getOrDefault(0f to 0f)
+                if (!seeking) {
+                    audioPos = p.first
+                    audioDur = p.second
+                }
+                audioPlaying = runCatching { player.playing }.getOrDefault(false)
+                if (audioDur > 0 && audioPos >= audioDur - 0.3f && !audioPlaying) {
+                    audioPos = 0f
+                    audioPlaying = false
+                }
+                kotlinx.coroutines.delay(350)
+            }
+        }
+    }
 
     LaunchedEffect(song.id) {
         lyrics = SongsRepo.lyrics(song)
@@ -413,14 +466,16 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
 
     val baseKey = song.key ?: song.chords.firstOrNull() ?: ""
     val scale = if (baseKey.isEmpty()) "" else transposeChord(baseKey, transpose)
+    val beat = song.beat ?: "4/4"
     val bookLabel = when (song.book) {
         "english" -> "English"; "tagalog" -> "Tagalog"; "bhajan" -> "Bhajan"; "chorus" -> "Chorus"; "kids" -> "Baal Chorus"; else -> "Others"
     }
     // web Xz: nepali shows ne||ro; romanized/english shows ro||ne (fallback chain)
-    val lines: List<LyricLine> = when (lang) {
+    val lines: List<LyricLine> = when (songLang) {
         "nepali" -> lyrics?.nepali?.takeIf { it.isNotEmpty() } ?: lyrics?.roman ?: emptyList()
         else -> lyrics?.roman?.takeIf { it.isNotEmpty() } ?: lyrics?.nepali ?: emptyList()
     }
+    val isNepaliScript = songLang == "nepali"
 
     // web auto-scroll: scrollBy(top: min(speed,10)*0.6) every 40ms
     LaunchedEffect(autoScroll) {
@@ -433,111 +488,437 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(scColors().background)) {
-        // top bar: back / title / settings (web: X, title, slider button)
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ScIconButton({ m2, c2 -> ScArrowLeft(m2, c2) }, onClose, size = 36.dp)
-            Text(
-                song.title,
-                fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                color = scColors().foreground, maxLines = 1,
-                modifier = Modifier.weight(1f),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
-            ScIconButton({ m2, c2 -> ScSettingsIcon(m2, c2) }, { showSettings = true }, size = 36.dp)
-        }
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 32.dp),
-        ) {
-            // badges row (web: Bhajan #N · Scale · Beat)
-            Row(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ScChip(if (scale.isEmpty()) bookLabel else "$bookLabel · $scale", false) {}
-                if (song.beat != null) ScChip("Beat ${song.beat}", false) {}
-                if (song.number != null) ScChip("#${song.number}", false) {}
-            }
-            // language toggle (web: नेपाली / English pills)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(scColors().muted.copy(alpha = 0.3f))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (song.hasNepali) {
-                    ScToggle("नेपाली", lang == "nepali", Modifier.weight(1f)) { lang = "nepali" }
-                }
-                if (song.hasRoman) {
-                    ScToggle(
-                        when (song.book) {
-                            "english" -> "English"
-                            "tagalog" -> "Tagalog"
-                            else -> "Romanized"
-                        },
-                        lang == "roman", Modifier.weight(1f),
-                    ) { lang = "roman" }
-                }
-            }
-            // YouTube / audio quick actions (web header icons)
-            if (song.youtube != null || song.audioUrl != null) {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (song.youtube != null) {
-                        ScChip("▶ YouTube", false) { com.scriptura.metropulse.update.openInBrowser(song.youtube) }
-                    }
-                    if (song.audioUrl != null) {
-                        ScChip("♪ Audio", false) { com.scriptura.metropulse.update.openInBrowser(song.audioUrl) }
-                    }
-                }
-            }
-            // lyrics — chords stacked ABOVE the text they precede (web Zz)
-            Spacer(Modifier.height(16.dp))
-            when {
-                loading -> Text("Loading lyrics…", fontFamily = ScBody, fontSize = 14.sp, color = scColors().mutedFg)
-                lines.isEmpty() -> ScEmptyState({ m2, c2 -> ScLyricsIcon(m2, c2) }, "Lyrics not found for this song")
-                else -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    lines.forEach { line ->
-                        ChordLyricRow(
-                            line = line,
-                            transpose = transpose,
-                            fontSize = fontSize.sp,
-                            showChords = showChords,
-                            isNepaliScript = lang == "nepali",
-                            onChordTap = { tappedChord = it },
-                        )
-                    }
-                }
+    fun toggleAudioPlay() {
+        val url = song.audioUrl ?: return
+        runCatching {
+            if (player.playing) {
+                player.pause()
+            } else if (audioDur > 0 && audioPos >= audioDur - 0.3f) {
+                player.play(url) // web: ended → replay from the top
+            } else {
+                player.resume()
             }
         }
     }
 
-    // web tH — song settings bottom sheet
-    if (showSettings) {
-        ScSheet(open = true, onDismiss = { showSettings = false }, title = "Settings") {
-            Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SongSettingStepper("Transpose", transpose) { transpose = it.coerceIn(-11, 11) }
-                SongSettingStepper("Auto Scroll", autoScroll) { autoScroll = it.coerceIn(0, 10) }
-                SongSettingStepper("Font Size", fontSize) { fontSize = it.coerceIn(12, 32) }
+    fun downloadSongText() {
+        // web handleDownload — title / meta / inline-bracket lyrics, transposed
+        val plain = lines.joinToString("\n") { line ->
+            val sb = StringBuilder(line.text)
+            line.chords.sortedByDescending { it.first }.forEach { (off, ch) ->
+                val safe = off.coerceIn(0, sb.length)
+                sb.insert(safe, "[${transposeChord(ch, transpose)}]")
+            }
+            sb.toString()
+        }
+        val header = "${song.title}\n$bookLabel${song.number?.let { " #$it" } ?: ""}\n" +
+            "Scale: ${scale.ifEmpty { baseKey }} | Beat: $beat\n\n"
+        com.scriptura.metropulse.core.shareText(header + plain)
+    }
+
+    Box(Modifier.fillMaxSize().background(scColors().background)) {
+        Column(Modifier.fillMaxSize()) {
+            // top bar: back / title / ⋮ menu (web wH)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ScIconButton({ m2, c2 -> ScArrowLeft(m2, c2) }, onClose, size = 36.dp)
+                Text(
+                    song.title,
+                    fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    color = scColors().foreground, maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                ScIconButton({ m2, c2 -> ScMoreVertGlyph(m2, c2) }, { menuOpen = !menuOpen }, size = 36.dp)
+            }
+
+            // metadata bar: number circle + book + in-app media toggles
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape).background(scColors().primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        song.number?.toString() ?: "♪",
+                        fontFamily = ScDisplay, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        color = scColors().primaryFg,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(bookLabel, fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
+                Spacer(Modifier.weight(1f))
+                if (song.youtube != null) {
+                    val videoActive = media == "video"
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (videoActive) SongYouTubeRed.copy(alpha = 0.10f) else androidx.compose.ui.graphics.Color.Transparent)
+                            .clickable { media = if (videoActive) null else "video" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ScYoutubeGlyph(
+                            Modifier.size(20.dp),
+                            if (videoActive) SongYouTubeRed else scColors().mutedFg,
+                        )
+                    }
+                }
+                if (song.audioUrl != null) {
+                    Spacer(Modifier.width(6.dp))
+                    val audioActive = media == "audio"
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (audioActive) scColors().primary.copy(alpha = 0.10f) else androidx.compose.ui.graphics.Color.Transparent)
+                            .clickable { media = if (audioActive) null else "audio" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ScVolumeGlyph(
+                            Modifier.size(20.dp),
+                            if (audioActive) scColors().primary else scColors().mutedFg,
+                        )
+                    }
+                }
+            }
+
+            // info bar: Scale | language pill toggle | Beat (web layout)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.width(56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        scale.ifEmpty { "—" },
+                        fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        color = scColors().foreground,
+                    )
+                    Text("Scale", fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg)
+                }
+                Spacer(Modifier.weight(1f))
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scColors().muted.copy(alpha = 0.3f)).padding(horizontal = 12.dp, vertical = 10.dp),
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(scColors().muted.copy(alpha = 0.40f))
+                        .padding(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Show Chords", fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = scColors().foreground, modifier = Modifier.weight(1f))
-                    ToggleSwitch(showChords, scColors().primary, scColors().muted) { showChords = !showChords }
+                    if (song.hasNepali) {
+                        LangPill("नेपाली", songLang == "nepali") { songLang = "nepali" }
+                    }
+                    if (song.hasRoman) {
+                        LangPill("English", songLang == "roman") { songLang = "roman" }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Column(Modifier.width(56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        beat,
+                        fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        color = scColors().foreground,
+                    )
+                    Text("Beat", fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg)
+                }
+            }
+
+            // lyrics column (web: centered max-w-2xl, title + artists + rows)
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 112.dp),
+            ) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    song.title,
+                    fontFamily = if (isNepaliScript) ScBody else ScDisplay,
+                    fontSize = if (isNepaliScript) 22.sp else 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = scColors().foreground,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                )
+                if (song.artists.isNotEmpty()) {
+                    Text(
+                        song.artists.joinToString(", "),
+                        fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                when {
+                    loading -> Text("Loading lyrics…", fontFamily = ScBody, fontSize = 14.sp, color = scColors().mutedFg)
+                    lines.isEmpty() -> ScEmptyState({ m2, c2 -> ScLyricsIcon(m2, c2) }, "Lyrics not found for this song")
+                    else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        lines.forEach { line ->
+                            ChordLyricRow(
+                                line = line,
+                                transpose = transpose,
+                                fontSize = fontSize.sp,
+                                showChords = showChords,
+                                isNepaliScript = isNepaliScript,
+                                onChordTap = { tappedChord = it },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // ⋮ dropdown menu (web DropdownMenu: transpose, reset, chords,
+        // download, settings)
+        if (menuOpen) {
+            val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(indication = null, interactionSource = interaction) { menuOpen = false },
+            )
+            Column(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 46.dp, end = 8.dp)
+                    .widthIn(min = 210.dp)
+                    .shadow(8.dp, RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(scColors().card)
+                    .border(0.5.dp, scColors().border.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                    .padding(vertical = 6.dp),
+            ) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Text(
+                        "TRANSPOSE",
+                        fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp, color = scColors().mutedFg,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SongStepperSquare("−") { transpose = (transpose - 1).coerceIn(-11, 11) }
+                        Text(
+                            if (transpose > 0) "+$transpose" else "$transpose",
+                            fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            color = scColors().foreground,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SongStepperSquare("+") { transpose = (transpose + 1).coerceIn(-11, 11) }
+                    }
+                }
+                if (transpose != 0) {
+                    SongMenuRow({ m2, c2 -> ScRefreshIcon(m2, c2) }, "Reset Transpose") {
+                        transpose = 0
+                        menuOpen = false
+                    }
+                }
+                SongMenuRow({ m2, c2 -> ScMusicNoteIcon(m2, c2) }, if (showChords) "Hide Chords" else "Show Chords") {
+                    showChords = !showChords
+                    menuOpen = false
+                }
+                SongMenuRow({ m2, c2 -> ScDownloadGlyph(m2, c2) }, "Download") {
+                    menuOpen = false
+                    downloadSongText()
+                }
+                SongMenuRow({ m2, c2 -> ScSettingsIcon(m2, c2) }, "Settings") {
+                    showSettings = true
+                    menuOpen = false
+                }
+            }
+        }
+
+        // FAB — web: fixed bottom-right rounded-2xl primary with sliders
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 20.dp)
+                .size(48.dp)
+                .shadow(8.dp, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(scColors().primary)
+                .clickable { showSettings = !showSettings },
+            contentAlignment = Alignment.Center,
+        ) {
+            ScSlidersGlyph(Modifier.size(20.dp), scColors().primaryFg)
+        }
+
+        // in-app video panel (web SongInlineMedia video mode)
+        if (media == "video") {
+            val videoId = song.youtube?.let { ytVideoId(it) }
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(androidx.compose.ui.graphics.Color.Black)
+                    .border(0.5.dp, scColors().border.copy(alpha = 0.3f), RoundedCornerShape(16.dp)),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        song.title,
+                        fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = androidx.compose.ui.graphics.Color.White,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        Modifier.clickable { media = null }.padding(horizontal = 4.dp),
+                    ) {
+                        Text("✕", fontFamily = ScBody, fontSize = 15.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f))
+                    }
+                }
+                if (videoId != null) {
+                    com.scriptura.metropulse.songs.SongVideoPlayer(
+                        videoId,
+                        Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                    )
+                } else {
+                    Text(
+                        "Open video externally ↗",
+                        fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { song.youtube?.let { com.scriptura.metropulse.update.openInBrowser(it) } }
+                            .padding(vertical = 22.dp),
+                    )
+                }
+            }
+        }
+
+        // in-app audio bar (web SongInlineMedia audio mode — mini player)
+        if (media == "audio") {
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.90f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.clickable { media = null }) {
+                    ScArrowLeft(Modifier.size(20.dp), androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f))
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    Modifier.clickable { toggleAudioPlay() }.padding(2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (audioPlaying) {
+                        ScPauseSolidGlyph(Modifier.size(22.dp), androidx.compose.ui.graphics.Color.White)
+                    } else {
+                        ScPlaySolidGlyph(Modifier.size(22.dp), androidx.compose.ui.graphics.Color.White)
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    fmtSongTime(audioPos),
+                    fontFamily = ScBody, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.width(38.dp),
+                )
+                androidx.compose.material3.Slider(
+                    value = if (audioDur > 0) (audioPos / audioDur).coerceIn(0f, 1f) else 0f,
+                    onValueChange = {
+                        if (audioDur > 0) {
+                            seeking = true
+                            audioPos = it * audioDur
+                        }
+                    },
+                    onValueChangeFinished = {
+                        if (audioDur > 0) runCatching { player.seekTo(audioPos) }
+                        seeking = false
+                    },
+                    colors = androidx.compose.material3.SliderDefaults.colors(
+                        thumbColor = androidx.compose.ui.graphics.Color.White,
+                        activeTrackColor = androidx.compose.ui.graphics.Color.White,
+                        inactiveTrackColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.25f),
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (audioDur > 0) fmtSongTime(audioDur) else "--:--",
+                    fontFamily = ScBody, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.width(38.dp),
+                )
+            }
+        }
+    }
+
+    // web tH — settings bottom sheet (2×2 card grid)
+    if (showSettings) {
+        ScSheet(open = true, onDismiss = { showSettings = false }, title = "Settings") {
+            Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SongSettingCard("Transpose", Modifier.weight(1f)) {
+                        SongStepperSquare("−") { transpose = (transpose - 1).coerceIn(-11, 11) }
+                        Text(
+                            "$transpose",
+                            fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            color = scColors().foreground,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SongStepperSquare("+") { transpose = (transpose + 1).coerceIn(-11, 11) }
+                    }
+                    SongSettingCard("Auto Scroll", Modifier.weight(1f)) {
+                        SongStepperSquare("−") { autoScroll = (autoScroll - 1).coerceIn(0, 10) }
+                        Text(
+                            "$autoScroll",
+                            fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            color = scColors().foreground,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SongStepperSquare("+") { autoScroll = (autoScroll + 1).coerceIn(0, 10) }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SongSettingCard("Font Size", Modifier.weight(1f)) {
+                        SongStepperSquare("−") { fontSize = (fontSize - 1).coerceIn(12, 32) }
+                        Text(
+                            "$fontSize",
+                            fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            color = scColors().foreground,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SongStepperSquare("+") { fontSize = (fontSize + 1).coerceIn(12, 32) }
+                    }
+                    SongSettingCard("Show Chords", Modifier.weight(1f)) {
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (showChords) scColors().primary else scColors().muted.copy(alpha = 0.5f),
+                                )
+                                .then(
+                                    if (showChords) Modifier else Modifier.border(1.dp, scColors().border, RoundedCornerShape(12.dp)),
+                                )
+                                .clickable { showChords = !showChords },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (showChords) ScCheckIcon(Modifier.size(16.dp), scColors().primaryFg)
+                        }
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -571,30 +952,240 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
     }
 }
 
-/* one setting row of the web tH sheet: label + [-] value [+] */
+/** YouTube video id from any common url shape (youtu.be, watch?v=, shorts,
+ *  embed) — the web ytVideoId() regex. */
+internal fun ytVideoId(url: String?): String? =
+    Regex("(?:youtu\\.be/|v=|shorts/|embed/)([A-Za-z0-9_-]{11})").find(url ?: "")?.groupValues?.get(1)
+
+private fun fmtSongTime(s: Float): String {
+    val t = s.toInt().coerceAtLeast(0)
+    return "${t / 60}:${(t % 60).toString().padStart(2, '0')}"
+}
+
+/* language pill of the info bar — web: rounded-full px-3.5 py-1.5, active
+ * bg-primary shadow-sm */
 @Composable
-private fun SongSettingStepper(label: String, value: Int, onValue: (Int) -> Unit) {
+private fun LangPill(label: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .padding(horizontal = 2.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (active) scColors().primary else androidx.compose.ui.graphics.Color.Transparent)
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            color = if (active) scColors().primaryFg else scColors().mutedFg,
+        )
+    }
+}
+
+/* ⋮ menu row — icon + label */
+@Composable
+private fun SongMenuRow(icon: @Composable (Modifier, androidx.compose.ui.graphics.Color) -> Unit, label: String, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(scColors().muted.copy(alpha = 0.3f))
+            .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = scColors().foreground, modifier = Modifier.weight(1f))
-        Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(scColors().primary).clickable { onValue(value - 1) }, contentAlignment = Alignment.Center) {
-            Text("−", fontFamily = ScBody, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = scColors().primaryFg)
-        }
+        icon(Modifier.size(16.dp), scColors().mutedFg)
+        Spacer(Modifier.width(12.dp))
+        Text(label, fontFamily = ScBody, fontSize = 14.sp, color = scColors().foreground)
+    }
+}
+
+/* settings card of the web sheet — bg-muted/30 rounded-2xl p-3 with an
+ * uppercase label above the controls */
+@Composable
+private fun SongSettingCard(
+    label: String,
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(scColors().muted.copy(alpha = 0.30f))
+            .padding(12.dp),
+    ) {
         Text(
-            "$value",
-            fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = scColors().foreground,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.width(56.dp),
+            label.uppercase(),
+            fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg,
+            modifier = Modifier.padding(bottom = 10.dp),
         )
-        Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(scColors().primary).clickable { onValue(value + 1) }, contentAlignment = Alignment.Center) {
-            Text("+", fontFamily = ScBody, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = scColors().primaryFg)
+        Row(verticalAlignment = Alignment.CenterVertically, content = content)
+    }
+}
+
+/* [-] / [+] stepper of the web sheet (w-8 h-8 rounded-lg bg-muted) */
+@Composable
+private fun SongStepperSquare(symbol: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(32.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(scColors().muted.copy(alpha = 0.55f))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(symbol, fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = scColors().foreground)
+    }
+}
+
+/* ── small glyphs (lucide parity, drawn inline so no icon dep is needed) ── */
+
+@Composable
+private fun ScMoreVertGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color) {
+    androidx.compose.foundation.Canvas(m) {
+        val r = 2.0.dp.toPx()
+        listOf(0.20f, 0.50f, 0.80f).forEach { f ->
+            drawCircle(c, r, center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height * f))
         }
+    }
+}
+
+@Composable
+private fun ScYoutubeGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color) {
+    androidx.compose.foundation.Canvas(m) {
+        val w = size.width
+        val h = size.height
+        val rectH = w * 0.72f
+        val top = (h - rectH) / 2f
+        val stroke = 1.8.dp.toPx()
+        drawRoundRect(
+            color = c,
+            topLeft = androidx.compose.ui.geometry.Offset(0f, top),
+            size = androidx.compose.ui.geometry.Size(w, rectH),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(rectH * 0.34f, rectH * 0.34f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+        )
+        val tri = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.40f, top + rectH * 0.30f)
+            lineTo(w * 0.40f, top + rectH * 0.70f)
+            lineTo(w * 0.66f, top + rectH * 0.50f)
+            close()
+        }
+        drawPath(tri, c)
+    }
+}
+
+@Composable
+private fun ScVolumeGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color) {
+    androidx.compose.foundation.Canvas(m) {
+        val w = size.width
+        val h = size.height
+        val body = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.06f, h * 0.40f)
+            lineTo(w * 0.28f, h * 0.40f)
+            lineTo(w * 0.52f, h * 0.20f)
+            lineTo(w * 0.52f, h * 0.80f)
+            lineTo(w * 0.28f, h * 0.60f)
+            lineTo(w * 0.06f, h * 0.60f)
+            close()
+        }
+        drawPath(body, c)
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawArc(
+            c, startAngle = -55f, sweepAngle = 55f, useCenter = false,
+            topLeft = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.34f),
+            size = androidx.compose.ui.geometry.Size(w * 0.26f, h * 0.32f),
+            style = stroke,
+        )
+        drawArc(
+            c, startAngle = -55f, sweepAngle = 55f, useCenter = false,
+            topLeft = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.24f),
+            size = androidx.compose.ui.geometry.Size(w * 0.42f, h * 0.52f),
+            style = stroke,
+        )
+    }
+}
+
+@Composable
+private fun ScSlidersGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color) {
+    androidx.compose.foundation.Canvas(m) {
+        val stroke = 2.0.dp.toPx()
+        listOf(0.25f, 0.50f, 0.75f).forEachIndexed { i, yf ->
+            val y = size.height * yf
+            drawLine(
+                c,
+                start = androidx.compose.ui.geometry.Offset(size.width * 0.12f, y),
+                end = androidx.compose.ui.geometry.Offset(size.width * 0.88f, y),
+                strokeWidth = stroke,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+            val kx = when (i) {
+                0 -> 0.62f
+                1 -> 0.32f
+                else -> 0.72f
+            }
+            drawCircle(c, 3.0.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * kx, y))
+        }
+    }
+}
+
+@Composable
+private fun ScDownloadGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color) {
+    androidx.compose.foundation.Canvas(m) {
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        val w = size.width
+        val h = size.height
+        drawLine(
+            c,
+            start = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.10f),
+            end = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.58f),
+            strokeWidth = stroke.width,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+        )
+        val arrow = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.30f, h * 0.40f)
+            lineTo(w * 0.50f, h * 0.60f)
+            lineTo(w * 0.70f, h * 0.40f)
+        }
+        drawPath(arrow, c, style = stroke)
+        val tray = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.14f, h * 0.72f)
+            lineTo(w * 0.14f, h * 0.88f)
+            lineTo(w * 0.86f, h * 0.88f)
+            lineTo(w * 0.86f, h * 0.72f)
+        }
+        drawPath(tray, c, style = stroke)
+    }
+}
+
+@Composable
+private fun ScPlaySolidGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color) {
+    androidx.compose.foundation.Canvas(m) {
+        val p = androidx.compose.ui.graphics.Path().apply {
+            moveTo(size.width * 0.30f, size.height * 0.14f)
+            lineTo(size.width * 0.88f, size.height * 0.50f)
+            lineTo(size.width * 0.30f, size.height * 0.86f)
+            close()
+        }
+        drawPath(p, c)
+    }
+}
+
+@Composable
+private fun ScPauseSolidGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color) {
+    androidx.compose.foundation.Canvas(m) {
+        val bar = size.width * 0.22f
+        drawRoundRect(
+            c,
+            topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.22f, size.height * 0.12f),
+            size = androidx.compose.ui.geometry.Size(bar, size.height * 0.76f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.0.dp.toPx(), 2.0.dp.toPx()),
+        )
+        drawRoundRect(
+            c,
+            topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.56f, size.height * 0.12f),
+            size = androidx.compose.ui.geometry.Size(bar, size.height * 0.76f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.0.dp.toPx(), 2.0.dp.toPx()),
+        )
     }
 }
 
@@ -905,23 +1496,5 @@ private fun ChordLyricRow(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ScToggle(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (active) scColors().primary else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable { onClick() }
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-            color = if (active) scColors().primaryFg else scColors().mutedFg,
-        )
     }
 }
