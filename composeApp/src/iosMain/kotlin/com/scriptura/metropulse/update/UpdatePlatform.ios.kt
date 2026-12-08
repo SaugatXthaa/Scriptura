@@ -38,7 +38,7 @@ actual suspend fun httpGetString(url: String, readTimeoutMs: Int): String? =
                 return@suspendCancellableCoroutine
             }
             val request = NSMutableURLRequest.requestWithURL(nsUrl).apply {
-                timeoutInterval = readTimeoutMs / 1000.0
+                setTimeoutInterval(readTimeoutMs / 1000.0)
             }
             val session = NSURLSession.sharedSession
             val task = session.dataTaskWithRequest(
