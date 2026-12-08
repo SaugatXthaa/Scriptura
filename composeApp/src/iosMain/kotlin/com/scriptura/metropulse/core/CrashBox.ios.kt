@@ -1,6 +1,5 @@
 package com.scriptura.metropulse.core
 
-import platform.Foundation.NSDate
 import platform.Foundation.NSBundle
 import platform.Foundation.NSUserDefaults
 import kotlin.experimental.ExperimentalNativeApi
@@ -91,7 +90,11 @@ actual object CrashBox {
     private fun appendStageHistory(d: NSUserDefaults, stage: String) {
         val t0 = d.doubleForKey(KEY_T0)
         val atMs = if (t0 > 0) {
-            (NSDate().timeIntervalSince1970 * 1000).toLong() - t0.toLong()
+            // epochMillis() = the proven cinterop helper (Platform.ios.kt,
+            // which carries the non-obvious timeIntervalSince1970 extension
+            // import) — NSDate().timeIntervalSince1970 inline does NOT
+            // resolve without that import and broke the macOS CI build.
+            epochMillis() - t0.toLong()
         } else {
             fallbackMark.elapsedNow().inWholeMilliseconds
         }

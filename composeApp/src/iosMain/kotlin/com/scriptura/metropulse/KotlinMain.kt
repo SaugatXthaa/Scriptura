@@ -3,12 +3,12 @@
 package com.scriptura.metropulse
 
 import com.scriptura.metropulse.core.CrashBox
+import com.scriptura.metropulse.core.epochMillis
 import kotlinx.cinterop.autoreleasepool
 import kotlinx.cinterop.cstr
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.toCValues
 import platform.Foundation.NSBundle
-import platform.Foundation.NSDate
 import platform.Foundation.NSStringFromClass
 import platform.Foundation.NSUserDefaults
 import platform.UIKit.UIApplication
@@ -100,7 +100,10 @@ fun main() {
     d.removeObjectForKey("mp_hist")
     // Time base for the stage timeline — Swift install() writes the same key
     // on the standard IPA; every stage entry is a delta from this instant.
-    d.setObject(NSDate().timeIntervalSince1970 * 1000.0, forKey = "mp_t0")
+    // epochMillis() is the proven cinterop helper (Platform.ios.kt) — the
+    // inline NSDate().timeIntervalSince1970 form does not resolve without
+    // the non-obvious extension-property import and broke the macOS CI build.
+    d.setObject(epochMillis().toDouble(), forKey = "mp_t0")
     // Stamp the build version so every forensic verdict names the exact IPA.
     (NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String)
         ?.let { ver -> d.setObject(ver, forKey = "mp_ver") }
