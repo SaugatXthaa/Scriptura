@@ -11,6 +11,8 @@ import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.refTo
+import kotlinx.cinterop.convert
 import kotlinx.cinterop.sizeOf
 import kotlin.math.pow
 import kotlinx.cinterop.useContents
@@ -313,16 +315,18 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
                             packDoubleLE(c[1], pair, 0)   // latitude
                             packDoubleLE(c[0], pair, 8)   // longitude
                             memcpy(
-                                arr.rawValue + index * sizeOf<CLLocationCoordinate2D>(),
+                                arr + (index * sizeOf<CLLocationCoordinate2D>()),
                                 pair.refTo(0),
                                 sizeOf<CLLocationCoordinate2D>().convert(),
                             )
                         }
                         MKPolyline.polylineWithCoordinates(coords = arr, count = coords.size.toULong())
                     }
-                    mv.addOverlay(line)
-                    routeOverlay = line
-                    if (op.bounds.size == 4) fitToBounds(mv, op.bounds, 64.0, 16.0)
+                    if (line != null) {
+                        mv.addOverlay(line)
+                        routeOverlay = line
+                        if (op.bounds.size == 4) fitToBounds(mv, op.bounds, 64.0, 16.0)
+                    }
                 }
             }
             is MapOp.RouteClear -> {
