@@ -124,6 +124,7 @@ fun AppHeader(
 fun BibleSidebar(
     dark: Boolean,
     open: Boolean,
+    nepaliNames: Boolean,
     selectedBook: BibleBook?,
     selectedChapter: Int,
     onClose: () -> Unit,
@@ -153,7 +154,7 @@ fun BibleSidebar(
                     .background(scColors().card)
                     .padding(vertical = 6.dp),
             ) {
-                SidebarContent(selectedBook, selectedChapter, onClose, onSelectChapter)
+                SidebarContent(selectedBook, selectedChapter, onClose, onSelectChapter, nepaliNames)
             }
         }
     }
@@ -165,6 +166,7 @@ private fun SidebarContent(
     selectedChapter: Int,
     onClose: () -> Unit,
     onSelectChapter: (BibleBook, Int) -> Unit,
+    nepaliNames: Boolean,
 ) {
     // web: opening via the logo shows the book list first (w8); the chapter
     // list (j8) appears only after picking a book
@@ -182,7 +184,8 @@ private fun SidebarContent(
             ScArrowLeft(Modifier.size(16.dp), scColors().primary)
             Spacer(Modifier.width(8.dp))
             Text(
-                book.name,
+                // web ChapterPicker.jsx: chapter-view header follows the bible language
+                if (nepaliNames) book.nepali else book.name,
                 fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 color = scColors().foreground,
             )
@@ -223,7 +226,11 @@ private fun SidebarContent(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
         )
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
-            listOf("Old Testament" to BIBLE_OLD_TESTAMENT, "New Testament" to BIBLE_NEW_TESTAMENT).forEach { (label, books) ->
+            listOf(
+                // web BookSelector.jsx: section labels follow the bible language
+                (if (nepaliNames) "पुरानो नियम" else "Old Testament") to BIBLE_OLD_TESTAMENT,
+                (if (nepaliNames) "नयाँ नियम" else "New Testament") to BIBLE_NEW_TESTAMENT,
+            ).forEach { (label, books) ->
                 Text(
                     label.uppercase(),
                     fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
@@ -247,7 +254,8 @@ private fun SidebarContent(
                         ScBibleIcon(Modifier.size(14.dp), scColors().mutedFg)
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            "${b.name} (${b.chapters})",
+                            // web BookSelector.jsx: names follow the bible language
+                            if (nepaliNames) "${b.nepali} (${b.chapters})" else "${b.name} (${b.chapters})",
                             fontFamily = ScBody, fontSize = 13.5.sp,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (active) scColors().primary else scColors().foreground,

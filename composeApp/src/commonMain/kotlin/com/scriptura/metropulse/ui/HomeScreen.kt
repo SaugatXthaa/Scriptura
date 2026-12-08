@@ -51,6 +51,7 @@ private const val PRAYER_TIME_CHIPS = "06:00,09:00,12:00,15:00,18:00,21:00"
 fun HomeScreen(
     store: ScripturaStore,
     dark: Boolean,
+    nepaliNames: Boolean,
     onReadChapter: (String, Int) -> Unit,
     onOpenTab: (String) -> Unit,
     onOpenGuitarTool: (String) -> Unit,
@@ -65,7 +66,7 @@ fun HomeScreen(
         Box(Modifier.padding(horizontal = 16.dp)) {
             Column {
                 Spacer(Modifier.height(20.dp))
-                ReadingProgressSection(store, onReadChapter)
+                ReadingProgressSection(store, onReadChapter, nepaliNames)
                 Spacer(Modifier.height(28.dp))
                 VerseOfTheDaySection(store)
                 Spacer(Modifier.height(28.dp))
@@ -82,7 +83,11 @@ fun HomeScreen(
 /* ── Reading Progress (web HB) ─────────────────────────────────────────── */
 
 @Composable
-private fun ReadingProgressSection(store: ScripturaStore, onReadChapter: (String, Int) -> Unit) {
+private fun ReadingProgressSection(
+    store: ScripturaStore,
+    onReadChapter: (String, Int) -> Unit,
+    nepaliNames: Boolean,
+) {
     var expanded by remember { mutableStateOf(false) }
     // Recompute on each entry so marking chapters read reflects instantly.
     val total = BIBLE_ALL_BOOKS.sumOf { it.chapters }
@@ -132,7 +137,9 @@ private fun ReadingProgressSection(store: ScripturaStore, onReadChapter: (String
                 Column(Modifier.weight(1f)) {
                     Text("NEXT CHAPTER", fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp, color = scColors().mutedFg)
                     Text(
-                        "${nextBook.name} Chapter $nextChapter",
+                        // web ReadingProgress.jsx: book name follows the bible
+                        // language — Nepali bible → "नेपाली" name + "अध्याय N"
+                        "${if (nepaliNames) nextBook.nepali else nextBook.name} ${if (nepaliNames) "अध्याय $nextChapter" else "Chapter $nextChapter"}",
                         fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground,
                         modifier = Modifier.padding(top = 2.dp),
                     )
@@ -164,7 +171,7 @@ private fun ReadingProgressSection(store: ScripturaStore, onReadChapter: (String
                 ) {
                     Column(Modifier.weight(1f)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(b.name, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().foreground, maxLines = 1)
+                            Text(if (nepaliNames) b.nepali else b.name, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().foreground, maxLines = 1)
                             Text("$r/${b.chapters}", fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg)
                         }
                         Spacer(Modifier.height(6.dp))

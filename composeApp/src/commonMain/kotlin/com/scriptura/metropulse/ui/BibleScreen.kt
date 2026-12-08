@@ -83,6 +83,8 @@ fun BibleScreen(
     dark: Boolean,
     initialBook: BibleBook?,
     initialChapter: Int,
+    initialTransId: String = "BSB",
+    onTransIdChanged: (String) -> Unit = {},
 ) {
     scripturaTheme(dark)
     // fall back to the last position when opened without a target
@@ -96,7 +98,10 @@ fun BibleScreen(
     }
     var book by remember { mutableStateOf(fallbackBook) }
     var chapter by remember { mutableIntStateOf(fallbackChapter) }
-    var transId by remember { mutableStateOf("BSB") }
+    // translation starts from the session state App holds (web: Home.jsx owns
+    // the same state) and reports every change back, so the sidebar + Home
+    // book lists switch to Nepali/English names together with the reader
+    var transId by remember { mutableStateOf(initialTransId) }
     var trans2Id by remember { mutableStateOf("NNRV") }
     var sideBySide by remember { mutableStateOf(false) }
     // WH dropdown visibility (web: one open at a time)
@@ -176,7 +181,8 @@ fun BibleScreen(
                 ) {
                     ScBibleIcon(Modifier.size(14.dp), scColors().mutedFg)
                     Text(
-                        bk?.name ?: "Book",
+                        // web ChapterNav.jsx: current-book label follows the bible language
+                        bk?.let { if (isNe) it.nepali else it.name } ?: "Book",
                         fontFamily = ScBody, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
                         color = scColors().foreground, maxLines = 1,
                         modifier = Modifier.widthIn(max = 112.dp),
@@ -185,7 +191,7 @@ fun BibleScreen(
                 }
                 if (showBooks) {
                     DropdownPopup(onDismiss = { showBooks = false }) {
-                        BooksDropdown(bk?.id) { b ->
+                        BooksDropdown(bk?.id, isNe) { b ->
                             showBooks = false
                             book = b
                             chapter = 1
@@ -292,6 +298,9 @@ fun BibleScreen(
                     DropdownPopup(onDismiss = { showTrans = false }, endAligned = true) {
                         TranslationsDropdown(transId) {
                             transId = it
+                            // keep App's session state in sync so the sidebar +
+                            // Home book lists switch language with the reader
+                            onTransIdChanged(it)
                             showTrans = false
                             reloadKey++
                         }
@@ -949,7 +958,7 @@ private fun DropdownPopup(endAligned: Boolean = false, onDismiss: () -> Unit, co
 /* Book picker (web WH): single scrollable list with OLD/NEW TESTAMENT
  * sections; rows show "Name (chapters)" and highlight the selection. */
 @Composable
-private fun BooksDropdown(selectedId: String?, onSelect: (BibleBook) -> Unit) {
+private fun BooksDropdown(selectedId: String?, nepaliNames: Boolean, onSelect: (BibleBook) -> Unit) {
     Column(
         Modifier
             .width(296.dp)
@@ -962,7 +971,8 @@ private fun BooksDropdown(selectedId: String?, onSelect: (BibleBook) -> Unit) {
     ) {
         @Composable fun section(label: String, books: List<BibleBook>) {
             Text(
-                label.uppercase(),
+                // web BookSelector.jsx: section labels follow the bible language
+                if (nepaliNames) label else label.uppercase(),
                 fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.2.sp, color = scColors().mutedFg,
                 modifier = Modifier
@@ -973,7 +983,8 @@ private fun BooksDropdown(selectedId: String?, onSelect: (BibleBook) -> Unit) {
             books.forEach { b ->
                 val active = b.id == selectedId
                 Text(
-                    "${b.name} (${b.chapters})",
+                    // web BookSelector.jsx: names follow the bible language
+                    if (nepaliNames) "${b.nepali} (${b.chapters})" else "${b.name} (${b.chapters})",
                     fontFamily = ScBody,
                     fontSize = 13.5.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
@@ -987,8 +998,8 @@ private fun BooksDropdown(selectedId: String?, onSelect: (BibleBook) -> Unit) {
                 )
             }
         }
-        section("Old Testament", BIBLE_OLD_TESTAMENT)
-        section("New Testament", BIBLE_NEW_TESTAMENT)
+        section(if (nepaliNames) "पुरानो नियम" else "Old Testament", BIBLE_OLD_TESTAMENT)
+        section(if (nepaliNames) "नयाँ नियम" else "New Testament", BIBLE_NEW_TESTAMENT)
     }
 }
 

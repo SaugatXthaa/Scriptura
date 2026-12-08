@@ -38,6 +38,7 @@ import androidx.compose.ui.window.Dialog
 import com.scriptura.metropulse.audio.MetronomeEngine
 import com.scriptura.metropulse.maps.MapsScreen
 import com.scriptura.metropulse.audio.MicSource
+import com.scriptura.metropulse.bible.translation
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
 import com.scriptura.metropulse.core.CrashBox
 import kotlinx.coroutines.withTimeoutOrNull
@@ -122,6 +123,11 @@ fun App() {
     // pending "open chapter" target for the Bible tab (Home → Read Chapter)
     var bibleBookId by remember { mutableStateOf<String?>(null) }
     var bibleChapter by remember { mutableStateOf(1) }
+    // Selected Bible translation for the whole session (web: Home.jsx holds the
+    // same session-scoped state). It drives the BOOK-NAME language everywhere:
+    // Nepali bible selected → sidebar/book-list names render in Nepali,
+    // English bible → English names (web BookSelector `language === "ne"`).
+    var bibleTransId by remember { mutableStateOf("BSB") }
     // header-driven overlays (web Z6): logo → sidebar, pill → search, gear → settings
     var sidebarOpen by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf(AppScreen.MAIN) }
@@ -213,6 +219,7 @@ fun App() {
                                     AppTab.DAILY -> HomeScreen(
                                         store,
                                         dark,
+                                        nepaliNames = translation(bibleTransId).nepali,
                                         onReadChapter = ::openChapter,
                                         onOpenTab = { route ->
                                             when (route) {
@@ -229,7 +236,11 @@ fun App() {
                                     )
                                     AppTab.READ -> {
                                         val book = BIBLE_ALL_BOOKS.firstOrNull { it.id == bibleBookId }
-                                        BibleScreen(store, dark, book, bibleChapter)
+                                        BibleScreen(
+                                            store, dark, book, bibleChapter,
+                                            initialTransId = bibleTransId,
+                                            onTransIdChanged = { bibleTransId = it },
+                                        )
                                     }
                                     AppTab.SONGS -> SongsScreen(store, dark)
                                     AppTab.FRIENDS -> FriendsScreen(store, dark, onStartChat = { tab = AppTab.CHATS })
@@ -249,6 +260,7 @@ fun App() {
                     BibleSidebar(
                         dark = dark,
                         open = sidebarOpen,
+                        nepaliNames = translation(bibleTransId).nepali,
                         selectedBook = sb,
                         selectedChapter = bibleChapter,
                         onClose = { sidebarOpen = false },
