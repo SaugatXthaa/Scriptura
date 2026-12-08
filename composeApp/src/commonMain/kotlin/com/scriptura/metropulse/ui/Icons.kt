@@ -192,40 +192,6 @@ fun PreviewPlayIcon(modifier: Modifier, tint: Color, playing: Boolean) {
     }
 }
 
-@Composable
-fun StickMiniIcon(modifier: Modifier, tint: Color) {
-    // the little −o− glyph next to STICK
-    Canvas(modifier) {
-        scale(size.width / 24f, size.height / 24f, Offset.Zero) {
-            drawPath(Path().apply {
-                moveTo(3f, 12f); lineTo(8.4f, 12f)
-                moveTo(15.6f, 12f); lineTo(21f, 12f)
-            }, tint, style = stroke(1.6f))
-            drawCircle(tint, 2.4f, Offset(12f, 12f), style = stroke(1.6f))
-        }
-    }
-}
-
-@Composable
-fun FlatSharpIcon(modifier: Modifier, tint: Color, flat: Boolean) {
-    Canvas(modifier) {
-        scale(size.width / 24f, size.height / 24f, Offset.Zero) {
-            if (flat) {
-                drawPath(Path().apply {
-                    moveTo(10f, 4f); lineTo(10f, 20f)
-                    cubicTo(12.5f, 18.2f, 14.5f, 16.4f, 14.5f, 13.6f)
-                    cubicTo(14.5f, 11.6f, 12.6f, 10.8f, 10f, 12.2f)
-                }, tint, style = stroke(1.8f))
-            } else {
-                drawPath(Path().apply {
-                    moveTo(11f, 4f); lineTo(11f, 20f)
-                    moveTo(11f, 9f); lineTo(16.5f, 6.6f)
-                    moveTo(11f, 15f); lineTo(16.5f, 12.6f)
-                }, tint, style = stroke(1.8f))
-            }
-        }
-    }
-}
 
 private fun cos(a: Float): Float = kotlin.math.cos(a)
 private fun sin(a: Float): Float = kotlin.math.sin(a)

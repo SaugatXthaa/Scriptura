@@ -268,14 +268,6 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
     drawCircle(c, 3.2f, Offset(12f, 12f), style = scStroke())
 })
 
-@Composable fun ScMicIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(5.5f, 11.5f)
-    cubicTo(5.5f, 14.8f, 8.4f, 17.2f, 12f, 17.2f)
-    cubicTo(15.6f, 17.2f, 18.5f, 14.8f, 18.5f, 11.5f)
-    moveTo(12f, 17.2f); lineTo(12f, 21f)
-}, {
-    drawRoundRect(c, topLeft = Offset(9f, 2.8f), size = Size(6f, 11f), cornerRadius = CornerRadius(3f), style = scStroke())
-})
 
 @Composable fun ScMusicNoteIcon(m: Modifier, c: Color) = scDraw(m, c, {
     moveTo(9f, 18.5f); lineTo(9f, 5f); lineTo(19f, 3.4f); lineTo(19f, 16.5f)
@@ -289,11 +281,4 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
     moveTo(4f, 9.5f); lineTo(16f, 9.5f)
     moveTo(4f, 14.5f); lineTo(20f, 14.5f)
     moveTo(4f, 19.5f); lineTo(13f, 19.5f)
-})
-
-@Composable fun ScMapIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(3f, 6.5f); lineTo(9f, 4f); lineTo(15f, 6.5f); lineTo(21f, 4f)
-    lineTo(21f, 17.5f); lineTo(15f, 20f); lineTo(9f, 17.5f); lineTo(3f, 20f); close()
-    moveTo(9f, 4f); lineTo(9f, 17.5f)
-    moveTo(15f, 6.5f); lineTo(15f, 20f)
 })

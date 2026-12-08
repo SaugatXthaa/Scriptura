@@ -3,6 +3,7 @@ package com.scriptura.metropulse.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,10 +40,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import com.scriptura.metropulse.audio.audioPreparePlayback
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
@@ -51,6 +61,7 @@ import com.scriptura.metropulse.songs.LyricLine
 import com.scriptura.metropulse.songs.SongEntry
 import com.scriptura.metropulse.songs.SongsRepo
 import com.scriptura.metropulse.songs.transposeChord
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /* Songs tab — port of the web songbook (iH): Bhajan/Chorus/Baal Chorus chips,
@@ -747,50 +758,106 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
             ScSlidersGlyph(Modifier.size(20.dp), scColors().primaryFg)
         }
 
-        // in-app video panel (web SongInlineMedia video mode)
+        // in-app video panel (web SongInlineMedia video mode) — floating
+        // PIP box: drag the header/frame to move it anywhere, pinch to zoom
+        // in/out. The video plays automatically the moment the box appears.
         if (media == "video") {
             val videoId = song.youtube?.let { ytVideoId(it) }
-            Column(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(androidx.compose.ui.graphics.Color.Black)
-                    .border(0.5.dp, scColors().border.copy(alpha = 0.3f), RoundedCornerShape(16.dp)),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        song.title,
-                        fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                        color = androidx.compose.ui.graphics.Color.White,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f),
+            val density = LocalDensity.current
+            var videoOffset by remember(song.id) { mutableStateOf(Offset.Zero) }
+            var videoScale by remember(song.id) { mutableStateOf(1f) }
+            var videoPlaced by remember(song.id) { mutableStateOf(false) }
+            var videoBoxPx by remember(song.id) { mutableStateOf(IntSize.Zero) }
+            var containerPx by remember(song.id) { mutableStateOf(IntSize.Zero) }
+
+            // first layout: place the box where the old fixed panel sat
+            // (bottom center, above the navigation bar)
+            LaunchedEffect(videoPlaced, videoBoxPx, containerPx) {
+                if (!videoPlaced && videoBoxPx != IntSize.Zero && containerPx != IntSize.Zero) {
+                    videoOffset = Offset(
+                        (containerPx.width - videoBoxPx.width) / 2f,
+                        (containerPx.height - videoBoxPx.height - with(density) { 12.dp.toPx() }).coerceAtLeast(0f),
                     )
-                    Box(
-                        Modifier.clickable { media = null }.padding(horizontal = 4.dp),
-                    ) {
-                        Text("✕", fontFamily = ScBody, fontSize = 15.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f))
-                    }
+                    videoPlaced = true
                 }
-                if (videoId != null) {
-                    com.scriptura.metropulse.songs.SongVideoPlayer(
-                        videoId,
-                        Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                    )
-                } else {
-                    Text(
-                        "Open video externally ↗",
-                        fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { song.youtube?.let { com.scriptura.metropulse.update.openInBrowser(it) } }
-                            .padding(vertical = 22.dp),
-                    )
+            }
+            // shared playback session so the video's audio routes to
+            // earphones/Bluetooth (iOS session management)
+            LaunchedEffect(media, song.id) { if (media == "video") audioPreparePlayback() }
+
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
+                    .onSizeChanged { containerPx = it },
+            ) {
+                val baseWidthPx = (containerPx.width - with(density) { 24.dp.toPx() }).coerceAtLeast(200f)
+                val boxWidth = with(density) { (baseWidthPx * videoScale).toDp() }
+                Column(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .offset { IntOffset(videoOffset.x.roundToInt(), videoOffset.y.roundToInt()) }
+                        .width(boxWidth)
+                        .onSizeChanged { videoBoxPx = it }
+                        // hidden until first layout positions it at the bottom
+                        .alpha(if (videoPlaced) 1f else 0f)
+                        .pointerInput(song.id) {
+                            // drag + pinch on the box frame (the YouTube
+                            // surface itself keeps its own touch controls)
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                videoScale = (videoScale * zoom).coerceIn(0.4f, 2.6f)
+                                videoOffset += pan
+                                // clamp: keep a strip of the box on screen
+                                val bw = videoBoxPx.width.toFloat()
+                                if (containerPx.width > 0 && bw > 0f) {
+                                    videoOffset = Offset(
+                                        videoOffset.x.coerceIn(72f - bw, containerPx.width - 72f),
+                                        videoOffset.y.coerceIn(24f, containerPx.height - 72f),
+                                    )
+                                }
+                            }
+                        }
+                        .shadow(18.dp, RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(androidx.compose.ui.graphics.Color.Black)
+                        .border(0.5.dp, scColors().border.copy(alpha = 0.3f), RoundedCornerShape(16.dp)),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            song.title,
+                            fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = androidx.compose.ui.graphics.Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            Modifier.clickable { media = null }.padding(horizontal = 4.dp),
+                        ) {
+                            Text("✕", fontFamily = ScBody, fontSize = 15.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f))
+                        }
+                    }
+                    if (videoId != null) {
+                        com.scriptura.metropulse.songs.SongVideoPlayer(
+                            videoId,
+                            Modifier
+                                .padding(6.dp)
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f),
+                        )
+                    } else {
+                        Text(
+                            "Open video externally ↗",
+                            fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { song.youtube?.let { com.scriptura.metropulse.update.openInBrowser(it) } }
+                                .padding(vertical = 22.dp),
+                        )
+                    }
                 }
             }
         }

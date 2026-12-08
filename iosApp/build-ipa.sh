@@ -96,23 +96,6 @@ if [ -d "$HERE/Icons" ]; then
   cp "$HERE/Icons/"*.png "$APP/"
 fi
 
-# MetroPulse Maps offline web assets + bundled demo region — served to the
-# in-app WKWebView through the metropulse:// scheme handler (no network).
-MAP_ASSETS="$HERE/../composeApp/map-assets"
-if [ -d "$MAP_ASSETS/web" ]; then
-  cp -R "$MAP_ASSETS/web" "$APP/Web"
-  echo "  packed Web/ map assets: $(du -sh "$APP/Web" | cut -f1)"
-fi
-if [ -d "$MAP_ASSETS/data" ]; then
-  mkdir -p "$APP/Data"
-  cp -R "$MAP_ASSETS/data" "$APP/Data/"
-  echo "  packed Data/ demo region: $(du -sh "$APP/Data" | cut -f1)"
-fi
-# glyph PBF ranges for map labels (served by the metropulse:// scheme handler)
-if [ -d "$MAP_ASSETS/glyphs" ]; then
-  cp -R "$MAP_ASSETS/glyphs" "$APP/Glyphs"
-  echo "  packed Glyphs/ map label fonts: $(du -sh "$APP/Glyphs" | cut -f1)"
-fi
 
 if [ -n "$SIGN_IDENTITY" ]; then
   echo "▸ signing (identity: $SIGN_IDENTITY)"

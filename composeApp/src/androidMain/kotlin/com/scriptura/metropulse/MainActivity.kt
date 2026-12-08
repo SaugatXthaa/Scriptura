@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import com.scriptura.metropulse.maps.MapLocationProvider
 
 /* MainActivity — requests the display's highest refresh mode first, so the UI
  * runs at up to 144 Hz (Compose renders per Choreographer = display rate).
@@ -68,23 +67,6 @@ class MainActivity : ComponentActivity() {
             }
         } catch (_: Exception) {
             // devices without mode switching simply run at their default rate
-        }
-    }
-
-    /* Maps "My Location" + voice navigation use the classic
-     * requestPermissions path (fired from the Maps screen on demand); the
-     * result is forwarded to the pending MapLocationProvider callbacks. */
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<String>,
-        grantResults: IntArray,
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == MapLocationProvider.PERMISSION_REQUEST_CODE) {
-            MapLocationProvider.dispatchPermissionResult(
-                grantResults.isNotEmpty() &&
-                    grantResults[0] == PackageManager.PERMISSION_GRANTED,
-            )
         }
     }
 

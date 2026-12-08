@@ -35,6 +35,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -136,6 +137,10 @@ fun MetronomeScreen(engine: MetronomeEngine, settings: SettingsStore) {
 
     val config = buildConfig(st)
     LaunchedEffect(st) { engine.update(config) }
+    /* leaving the metronome screen stops the click — a metronome left
+     * running in the background after a tab switch is confusing and holds
+     * the audio route open. */
+    DisposableEffect(Unit) { onDispose { if (playing) engine.stop() } }
 
     val palette = metroPalette(st.pal, st.theme)
     val beats = TS_BEATS[TS_LIST[st.tsIdx]] ?: 4

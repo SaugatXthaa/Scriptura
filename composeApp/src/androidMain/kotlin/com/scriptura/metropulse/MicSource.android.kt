@@ -1,7 +1,11 @@
 package com.scriptura.metropulse.audio
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import androidx.core.content.ContextCompat
@@ -9,7 +13,16 @@ import com.scriptura.metropulse.AppContext
 import kotlin.concurrent.thread
 
 /* Android mic source — AudioRecord streaming mono PCM, delivered as float
- * frames on a background thread (drives the tuner's pitch detector). */
+ * frames on a background thread (drives the tuner's pitch detector).
+ *
+ * Earphone resilience: when the input device changes (EarPods plugged,
+ * BT headset connected/removed) the system may reroute or stop the
+ * capture stream, which used to kill the tuner silently. An
+ * AudioDeviceCallback detects input-device changes while the tuner is
+ * live and transparently restarts the AudioRecord so it binds to the
+ * NEW device (e.g. the wired headset mic) — the tuner keeps working
+ * when headphones come and go. The first (registration echo) callback
+ * is swallowed to avoid a pointless restart on every start(). */
 actual class MicSource actual constructor() {
 
     actual var onFrame: ((FloatArray, Int) -> Unit)? = null
@@ -17,8 +30,35 @@ actual class MicSource actual constructor() {
     @Volatile private var record: AudioRecord? = null
     @Volatile private var worker: Thread? = null
     @Volatile private var stopped = true
+    @Volatile private var restarting = false
+    @Volatile private var swallowFirstCallback = false
+    private var deviceCallback: AudioDeviceCallback? = null
 
     actual val running: Boolean get() = !stopped && record != null
+
+    private fun inputDeviceChanged(devices: Array<out AudioDeviceInfo>?) {
+        if (swallowFirstCallback) { swallowFirstCallback = false; return }
+        // only INPUT devices (mic-bearing headsets, BT, built-in) matter
+        val touchesInput = devices?.any { d -> runCatching { d.isSource }.getOrDefault(false) } == true
+        if (!touchesInput) return
+        restartForDeviceChange()
+    }
+
+    /* transparently rebind the capture stream to the new input device */
+    private fun restartForDeviceChange() {
+        if (stopped || restarting) return
+        restarting = true
+        thread(name = "mic-restart") {
+            try { Thread.sleep(250) } catch (_: InterruptedException) {}
+            try {
+                stop()
+                start { /* silent restart */ }
+            } catch (_: Exception) {
+            } finally {
+                restarting = false
+            }
+        }
+    }
 
     @SuppressLint("MissingPermission")
     actual fun start(onError: (String) -> Unit): Boolean {
@@ -55,6 +95,7 @@ actual class MicSource actual constructor() {
             onError("Tap to enable the microphone")
             return false
         }
+        registerDeviceCallback()
 
         worker = thread(name = "mic-reader") {
             val chunk = 1024
@@ -71,12 +112,44 @@ actual class MicSource actual constructor() {
         return true
     }
 
+    private fun registerDeviceCallback() {
+        if (deviceCallback != null) return
+        try {
+            val am = AppContext.get().getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            val cb = object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                    inputDeviceChanged(addedDevices)
+                }
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                    inputDeviceChanged(removedDevices)
+                }
+            }
+            // the system immediately replays the CURRENT device list on
+            // registration — swallow that first echo
+            swallowFirstCallback = true
+            am?.registerAudioDeviceCallback(cb, null)
+            deviceCallback = cb
+        } catch (_: Exception) {
+            swallowFirstCallback = false
+            deviceCallback = null
+        }
+    }
+
+    private fun unregisterDeviceCallback() {
+        try {
+            val am = AppContext.get().getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            deviceCallback?.let { am?.unregisterAudioDeviceCallback(it) }
+        } catch (_: Exception) {}
+        deviceCallback = null
+    }
+
     actual fun stop() {
         stopped = true
         worker?.let { try { it.join(150) } catch (_: InterruptedException) {} }
         worker = null
         record?.let { try { it.stop(); it.release() } catch (_: Exception) {} }
         record = null
+        unregisterDeviceCallback()
     }
 
     private companion object {

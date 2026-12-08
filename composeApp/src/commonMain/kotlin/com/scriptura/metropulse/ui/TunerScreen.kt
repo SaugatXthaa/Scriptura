@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,6 +74,11 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
     controller.manualIdx = manualIdx
     LaunchedEffect(tuningId, instKey) { controller.resetForNewTargets() }
     LaunchedEffect(Unit) { controller.start() }
+    /* leaving the tuner screen MUST release the mic + the play-and-record
+     * session: a live recorder after the tuner closes is what blocked
+     * Bluetooth A2DP (songs silent in BT earbuds, BT disconnecting) and
+     * held the route hostage when the user switched to Songs. */
+    DisposableEffect(Unit) { onDispose { controller.stop() } }
 
     val detIdx = tunerState.targetIdx
     val showIdx = if (detIdx != null) detIdx else manualIdx

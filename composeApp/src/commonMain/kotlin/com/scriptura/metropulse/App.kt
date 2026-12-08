@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.scriptura.metropulse.audio.MetronomeEngine
-import com.scriptura.metropulse.maps.MapsScreen
 import com.scriptura.metropulse.audio.MicSource
 import com.scriptura.metropulse.bible.translation
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
@@ -92,7 +91,7 @@ private enum class AppTab(val id: String, val label: String, val icon: @Composab
     GUITAR("guitar", "Guitar", { m2, c2 -> ScGuitarIcon(m2, c2) }),
 }
 
-private enum class Overlay { NONE, PRAYER, FAVORITES, NOTES, MAPS }
+private enum class Overlay { NONE, PRAYER, FAVORITES, NOTES }
 
 /* full-screen overlays the header opens (web: settings q6, full search) */
 private enum class AppScreen { MAIN, SETTINGS, SEARCH }
@@ -211,7 +210,6 @@ fun App() {
                             Overlay.PRAYER -> PrayerScreen(store, dark) { overlay = Overlay.NONE }
                             Overlay.FAVORITES -> FavoritesScreen(store, dark, { overlay = Overlay.NONE }, ::openChapter)
                             Overlay.NOTES -> NotesScreen(store, dark, { overlay = Overlay.NONE }, ::openChapter)
-                            Overlay.MAPS -> MapsScreen(dark) { overlay = Overlay.NONE }
                             Overlay.NONE -> when (screen) {
                                 AppScreen.SETTINGS -> SettingsScreen(
                                     store, dark,
@@ -235,7 +233,6 @@ fun App() {
                                                 "prayer" -> overlay = Overlay.PRAYER
                                                 "favorites" -> overlay = Overlay.FAVORITES
                                                 "notes" -> overlay = Overlay.NOTES
-                                                "maps" -> overlay = Overlay.MAPS
                                             }
                                         },
                                         onOpenGuitarTool = { tool ->

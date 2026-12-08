@@ -29,6 +29,9 @@ class IosAudioStreamPlayer : AudioStreamPlayer {
         private set
 
     override fun play(url: String) {
+        // shared session: playback category + Bluetooth routes, activated on
+        // demand — fixes songs being silent / dropping BT after the tuner
+        audioPreparePlayback()
         if (url == currentUrl) {
             resume()
             return
@@ -47,6 +50,7 @@ class IosAudioStreamPlayer : AudioStreamPlayer {
     }
 
     override fun resume() {
+        audioPreparePlayback()
         player.play()
         player.rate = speed
         playing = true

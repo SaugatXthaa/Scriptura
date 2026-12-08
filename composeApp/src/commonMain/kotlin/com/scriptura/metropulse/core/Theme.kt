@@ -1,6 +1,5 @@
 package com.scriptura.metropulse.core
 
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /* MetroPulse palettes — ported from the web app THEMES + METAL overrides.
@@ -49,8 +48,6 @@ private val METAL_LIGHT = MetroPalette(
 fun metroPalette(pal: String, theme: String): MetroPalette =
     if (pal == "metal") (if (theme == "light") METAL_LIGHT else METAL_DARK)
     else (if (theme == "light") COLD_LIGHT else COLD_DARK)
-
-val LocalMetroPalette = staticCompositionLocalOf { COLD_DARK }
 
 /* Tuner page palette (light, like the reference) */
 object TunerColors {

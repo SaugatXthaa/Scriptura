@@ -42,7 +42,11 @@ actual fun SongVideoPlayer(videoId: String, modifier: Modifier) {
                 loadEmbed(web, videoId)
             }
         },
-        onRelease = { runCatching { web.stopLoading() } },
+        onRelease = {
+            // the PIP box closed — stop the media so audio never lingers
+            runCatching { web.stopLoading() }
+            runCatching { loadEmbed(web, "") }
+        },
         modifier = modifier,
     )
 }

@@ -236,5 +236,3 @@ val DAILY_VERSES: List<DailyVerseEntry> = listOf(
     DailyVerseEntry("gen", "Genesis", 1, 1, "Genesis 1:1", "उत्पत्ति १:१", "In the beginning God created the heaven and the earth.", "शुरूमा परमेश्वरले आकाश र पृथ्वीको सृष्टि गर्नुभयो।"),
     DailyVerseEntry("jhn", "John", 1, 1, "John 1:1", "यूहन्ना १:१", "In the beginning was the Word, and the Word was with God, and the Word was God.", "शुरूमा वचन हुनुहुन्थ्यो, वचन परमेश्वरसँग हुनुहुन्थ्यो, र वचन परमेश्वर हुनुहुन्थ्यो।"),
 )
-
-fun dailyVerseFor(dayOfYear: Int): DailyVerseEntry = DAILY_VERSES[dayOfYear % DAILY_VERSES.size]

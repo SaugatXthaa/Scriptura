@@ -327,26 +327,6 @@ fun ScProgressBar(fraction: Float, modifier: Modifier = Modifier, height: Dp = 8
     }
 }
 
-/* Small avatar circle with initials — web: w-10 h-10 rounded-full bg-primary */
-@Composable
-fun ScNumberBadge(number: String, modifier: Modifier = Modifier, size: Dp = 40.dp) {
-    Box(
-        modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(scColors().primary),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            number,
-            fontFamily = ScDisplay,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = scColors().primaryFg,
-        )
-    }
-}
-
 /** Horizontal divider used between sections (web: h-px bg-border). */
 @Composable
 fun ScDivider(alpha: Float = 1f) {

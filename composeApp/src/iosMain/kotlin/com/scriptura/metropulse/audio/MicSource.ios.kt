@@ -9,21 +9,26 @@ import kotlinx.cinterop.ptr
 import kotlin.concurrent.Volatile
 import platform.AVFAudio.AVAudioEngine
 import platform.AVFAudio.AVAudioSession
-import platform.AVFAudio.AVAudioSessionCategoryOptionDefaultToSpeaker
-import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
 import platform.AVFAudio.AVAudioSessionRecordPermissionDenied
 import platform.AVFAudio.AVAudioSessionRecordPermissionGranted
-import platform.AVFAudio.setActive
-import platform.Foundation.NSError
 
 /* iOS mic source — a dedicated AVAudioEngine tapping the input node.
- * Mic permission is requested on first start; when granted the session is
- * switched to play-and-record and frames stream at the hardware sample rate
- * to the tuner's pitch detector. The AVAudioEngine itself is lazy: the
+ * Mic permission is requested on first start; when granted the shared
+ * IosAudioSession switches to play-and-record (with Bluetooth HFP/A2DP
+ * routes allowed) and frames stream at the hardware sample rate to the
+ * tuner's pitch detector. The AVAudioEngine itself is lazy: the
  * constructor allocates nothing native, so app startup (which builds a
  * MicSource for the tuner UI) never touches the audio stack — inputNode is
  * only accessed inside setupAndRun(), i.e. after the user explicitly starts
- * the tuner. */
+ * the tuner.
+ *
+ * Earphone/Bluetooth resilience: audio-route changes (EarPods plugged,
+ * BT connected) stop the engine and change the input format, which used
+ * to kill the tuner silently. The shared IosAudioSession broadcasts those
+ * changes here, and restartForRouteChange() re-taps the input node with
+ * the NEW format and restarts the engine — the tuner keeps working when
+ * headphones come and go. Stopping no longer deactivates the session
+ * (deactivation is what disconnected Bluetooth earbuds). */
 @OptIn(ExperimentalForeignApi::class)
 actual class MicSource actual constructor() {
 
@@ -32,23 +37,18 @@ actual class MicSource actual constructor() {
     private val engine: AVAudioEngine by lazy { AVAudioEngine() }
     @Volatile private var tapped = false
     @Volatile private var started = false
+    @Volatile private var sessionBegun = false
+    @Volatile private var routeWatcherRegistered = false
 
     actual val running: Boolean get() = started
 
+    /* stable identity so IosAudioSession can dedupe it */
+    private val routeWatcher: () -> Unit = { restartForRouteChange() }
+
     private fun setupAndRun(onError: (String) -> Unit) {
-        val session = AVAudioSession.sharedInstance()
-        try {
-            memScoped {
-                val err = alloc<ObjCObjectVar<NSError?>>()
-                session.setCategory(
-                    AVAudioSessionCategoryPlayAndRecord,
-                    withOptions = AVAudioSessionCategoryOptionDefaultToSpeaker,
-                    error = err.ptr,
-                )
-                session.setActive(true, error = err.ptr)
-            }
-        } catch (_: Exception) {
-            // fall through — engine start will surface problems
+        if (!sessionBegun) {
+            audioBeginRecording()   // shared session: play-and-record + BT routes
+            sessionBegun = true
         }
         try {
             val input = engine.inputNode
@@ -83,8 +83,23 @@ actual class MicSource actual constructor() {
         }
     }
 
+    /* Route changed (EarPods plugged/unplugged, BT connect/disconnect):
+     * rebuild the tap with the new input format and restart the engine. */
+    fun restartForRouteChange() {
+        if (!started) return
+        try {
+            if (tapped) engine.inputNode.removeTapOnBus(0uL)
+        } catch (_: Exception) {}
+        tapped = false
+        try { engine.stop() } catch (_: Exception) {}
+        setupAndRun { } // silent restart — the tuner UI keeps its state
+    }
+
     actual fun start(onError: (String) -> Unit): Boolean {
         if (started) return true
+        if (!routeWatcherRegistered) {
+            routeWatcherRegistered = IosAudioSession.onRouteChanged(routeWatcher)
+        }
         when (AVAudioSession.sharedInstance().recordPermission) {
             AVAudioSessionRecordPermissionGranted -> setupAndRun(onError)
             AVAudioSessionRecordPermissionDenied ->
@@ -111,12 +126,13 @@ actual class MicSource actual constructor() {
             try { engine.inputNode.removeTapOnBus(0uL) } catch (_: Exception) {}
             tapped = false
             try { engine.stop() } catch (_: Exception) {}
-            try {
-                memScoped {
-                    val err = alloc<ObjCObjectVar<NSError?>>()
-                    AVAudioSession.sharedInstance().setActive(false, error = err.ptr)
-                }
-            } catch (_: Exception) {}
+        }
+        if (sessionBegun) {
+            // release the play-and-record ref; the shared session drops
+            // back to playback WITHOUT ever being deactivated, so Bluetooth
+            // stays connected
+            sessionBegun = false
+            audioEndRecording()
         }
     }
 }

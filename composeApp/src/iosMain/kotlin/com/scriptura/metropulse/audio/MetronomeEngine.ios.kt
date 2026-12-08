@@ -23,10 +23,6 @@ import platform.AVFAudio.AVAudioPCMBuffer
 import platform.AVFAudio.AVAudioPCMFormatFloat32
 import platform.AVFAudio.AVAudioPlayerNode
 import platform.AVFAudio.AVAudioPlayerNodeBufferInterrupts
-import platform.AVFAudio.AVAudioSession
-import platform.AVFAudio.AVAudioSessionCategoryOptionDefaultToSpeaker
-import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
-import platform.AVFAudio.setActive
 import platform.Foundation.NSError
 import kotlin.concurrent.Volatile
 import kotlin.math.PI
@@ -52,7 +48,7 @@ actual class MetronomeEngine actual constructor() {
     @Volatile private var config = MetronomeConfig()
     @Volatile private var stopped = true
     private var job: Job? = null
-    private var sessionReady = false
+    @Volatile private var routeWatcherRegistered = false
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     /* Construction must not touch iOS audio hardware: the engine object is
@@ -102,21 +98,9 @@ actual class MetronomeEngine actual constructor() {
     }
 
     private fun activateSession() {
-        if (sessionReady) return
-        try {
-            memScoped {
-                val err = alloc<ObjCObjectVar<NSError?>>()
-                val session = AVAudioSession.sharedInstance()
-                session.setCategory(
-                    AVAudioSessionCategoryPlayAndRecord,
-                    withOptions = AVAudioSessionCategoryOptionDefaultToSpeaker,
-                    error = err.ptr,
-                )
-                session.setActive(true, error = err.ptr)
-            }
-            sessionReady = true
-        } catch (_: Exception) {
-        }
+        // shared session manager: playback category with Bluetooth routes
+        // allowed, activated on demand, NEVER deactivated mid-usage
+        audioPreparePlayback()
     }
 
     private fun startEngine(): Boolean = memScoped {
@@ -129,7 +113,21 @@ actual class MetronomeEngine actual constructor() {
         activateSession()
         if (!engine.running && !startEngine()) return false
         if (!player.playing) player.play()
+        if (!routeWatcherRegistered) {
+            routeWatcherRegistered = IosAudioSession.onRouteChanged { restartForRouteChange() }
+        }
         return true
+    }
+
+    /* Route changed (EarPods plugged/unplugged, BT connect/disconnect):
+     * iOS stops the engine; restart it so the metronome keeps playing on
+     * the new route. The scheduler coroutine is untouched — queued beats
+     * simply resume once the engine runs again. */
+    fun restartForRouteChange() {
+        if (!graphReady || !_playing.value) return
+        try { engine.stop() } catch (_: Exception) {}
+        if (!startEngine()) return
+        if (!player.playing) player.play()
     }
 
     actual fun start(config: MetronomeConfig) {

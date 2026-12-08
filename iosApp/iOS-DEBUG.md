@@ -69,7 +69,7 @@ cleanly — which is exactly why ARCANE works.
 ## Try, in this order (each is a 2-minute test)
 
 ### 1. v1.9.4 `MetroPulse-1.9.4-kt.ipa` — FRAMEWORK-FREE single binary (new)
-The whole app (Kotlin + Compose + Skia + maps + audio) is linked into ONE
+The whole app (Kotlin + Compose + Skia + audio) is linked into ONE
 Mach-O executable by a pure-Kotlin `UIApplicationMain` entry
 (`KotlinMain.kt`) — no Swift shell, no Xcode, and **no embedded framework**
 for a signing tool to corrupt. Verified on a live iOS simulator in CI:

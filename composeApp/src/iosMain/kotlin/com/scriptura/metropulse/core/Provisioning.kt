@@ -55,8 +55,8 @@ fun readProvisionInfo(): ProvisionInfo? = runCatching {
     parseProvisionPlist(xml)
 }.getOrNull()
 
-/* Same proven NSData→ByteArray pattern as MapRegionStore.ios.kt (CPointer
- * readBytes — no version-fragile streaming APIs). */
+/* NSData→ByteArray pattern (CPointer readBytes — no version-fragile
+ * streaming APIs). */
 @OptIn(ExperimentalForeignApi::class)
 private fun NSData.toByteArray(): ByteArray {
     val n = length.toInt()

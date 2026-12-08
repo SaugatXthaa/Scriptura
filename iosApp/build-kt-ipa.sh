@@ -59,23 +59,6 @@ if [ -d "$HERE/Icons" ]; then
   cp "$HERE/Icons/"*.png "$APP/"
 fi
 
-# MetroPulse Maps offline web assets + bundled demo region + glyph PBFs —
-# all located at runtime via NSBundle.mainBundle, identical layout to the
-# standard IPA (see build-ipa.sh).
-MAP_ASSETS="$HERE/../composeApp/map-assets"
-if [ -d "$MAP_ASSETS/web" ]; then
-  cp -R "$MAP_ASSETS/web" "$APP/Web"
-  echo "  packed Web/ map assets: $(du -sh "$APP/Web" | cut -f1)"
-fi
-if [ -d "$MAP_ASSETS/data" ]; then
-  mkdir -p "$APP/Data"
-  cp -R "$MAP_ASSETS/data" "$APP/Data/"
-  echo "  packed Data/ demo region: $(du -sh "$APP/Data" | cut -f1)"
-fi
-if [ -d "$MAP_ASSETS/glyphs" ]; then
-  cp -R "$MAP_ASSETS/glyphs" "$APP/Glyphs"
-  echo "  packed Glyphs/ map label fonts: $(du -sh "$APP/Glyphs" | cut -f1)"
-fi
 
 if [ "$ADHOC" = "1" ]; then
   echo "▸ ad-hoc signing (simulator/sideload fallback)"
