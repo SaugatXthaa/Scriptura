@@ -11,6 +11,7 @@ import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
 import kotlinx.cinterop.refTo
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.sizeOf
@@ -32,6 +33,8 @@ import platform.MapKit.MKPointAnnotation
 import platform.MapKit.MKPolyline
 import platform.MapKit.MKPolylineRenderer
 import platform.MapKit.MKMapTypeSatellite
+import platform.MapKit.addOverlay
+import platform.MapKit.removeOverlay
 import platform.MapKit.MKMapTypeStandard
 import platform.MapKit.MKMapTypeMutedStandard
 import platform.MapKit.MKUserTrackingModeNone
@@ -40,7 +43,6 @@ import platform.UIKit.UIGestureRecognizer
 import platform.UIKit.UIGestureRecognizerStateEnded
 import platform.UIKit.UITapGestureRecognizer
 import platform.darwin.NSObject
-import platform.posix.memcpy
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 
@@ -232,12 +234,6 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
 
     private fun Double.pw(e: Double): Double = this.pow(e)
 
-    /** IEEE-754 little-endian bytes of [v] written into [out] at [off]. */
-    private fun packDoubleLE(v: Double, out: ByteArray, off: Int) {
-        val b = v.toRawBits()
-        for (k in 0 until 8) out[off + k] = ((b shr (8 * k)) and 0xFF).toByte()
-    }
-
     /* ── op dispatch ────────────────────────────────────────────────────── */
 
     private fun handleOp(mv: MKMapView, json: String) {
@@ -306,21 +302,18 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
                 val coords = parseRouteCoords(op.geojson)
                 if (coords != null && coords.size >= 2) {
                     val line = memScoped {
-                        // pack CLLocationCoordinate2D (lat, lng) pairs into the
-                        // C array with plain memcpy — stable across cinterop
-                        // versions (no place()/interpretPointed dependency)
+                        // allocate a C-style array of CLLocationCoordinate2D
+                        // and write each pair into place (the battle-tested
+                        // supercharge/kmp-compose-mapkit pattern)
                         val arr = allocArray<CLLocationCoordinate2D>(coords.size)
-                        val pair = ByteArray(16)
                         coords.forEachIndexed { index, c ->
-                            packDoubleLE(c[1], pair, 0)   // latitude
-                            packDoubleLE(c[0], pair, 8)   // longitude
-                            memcpy(
-                                arr + (index * sizeOf<CLLocationCoordinate2D>()),
-                                pair.refTo(0),
-                                sizeOf<CLLocationCoordinate2D>().convert(),
+                            val offset = index * sizeOf<CLLocationCoordinate2D>()
+                            val pointer = arr.rawValue + offset
+                            CLLocationCoordinate2DMake(c[1], c[0]).place(
+                                interpretPointed<CLLocationCoordinate2D>(pointer).ptr,
                             )
                         }
-                        MKPolyline.polylineWithCoordinates(coords = arr, count = coords.size.toULong())
+                        MKPolyline.polylineWithCoordinates(arr, coords.size.toULong())
                     }
                     if (line != null) {
                         mv.addOverlay(line)
