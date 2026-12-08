@@ -1,5 +1,6 @@
 package com.scriptura.metropulse.maps
 
+import kotlin.concurrent.Volatile
 import kotlin.math.abs
 
 /* ── Offline region place search (Vela-class offline search) ────────────

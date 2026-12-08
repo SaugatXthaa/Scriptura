@@ -10,10 +10,9 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.allocArray
-import kotlinx.cinterop.interpretPointed
 import kotlinx.cinterop.memScoped
-import kotlinx.cinterop.place
 import kotlinx.cinterop.sizeOf
+import kotlin.math.pow
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
@@ -38,9 +37,8 @@ import platform.UIKit.UIColor
 import platform.UIKit.UIGestureRecognizer
 import platform.UIKit.UIGestureRecognizerStateEnded
 import platform.UIKit.UITapGestureRecognizer
-import platform.UIKit.UIUserInterfaceStyleDark
-import platform.UIKit.UIUserInterfaceStyleLight
 import platform.darwin.NSObject
+import platform.posix.memcpy
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 
@@ -152,8 +150,6 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
                 "terrain" -> MKMapTypeStandard
                 else -> if (dark) MKMapTypeMutedStandard else MKMapTypeStandard
             }
-            mv.overrideUserInterfaceStyle =
-                if (dark) UIUserInterfaceStyleDark else UIUserInterfaceStyleLight
         }
     }
 
@@ -234,6 +230,12 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
 
     private fun Double.pw(e: Double): Double = this.pow(e)
 
+    /** IEEE-754 little-endian bytes of [v] written into [out] at [off]. */
+    private fun packDoubleLE(v: Double, out: ByteArray, off: Int) {
+        val b = v.toRawBits()
+        for (k in 0 until 8) out[off + k] = ((b shr (8 * k)) and 0xFF).toByte()
+    }
+
     /* ── op dispatch ────────────────────────────────────────────────────── */
 
     private fun handleOp(mv: MKMapView, json: String) {
@@ -302,11 +304,19 @@ internal class IosMapHost(private val bridge: MapBridge) : NSObject(), MKMapView
                 val coords = parseRouteCoords(op.geojson)
                 if (coords != null && coords.size >= 2) {
                     val line = memScoped {
+                        // pack CLLocationCoordinate2D (lat, lng) pairs into the
+                        // C array with plain memcpy — stable across cinterop
+                        // versions (no place()/interpretPointed dependency)
                         val arr = allocArray<CLLocationCoordinate2D>(coords.size)
+                        val pair = ByteArray(16)
                         coords.forEachIndexed { index, c ->
-                            val cl = CLLocationCoordinate2DMake(c[1], c[0])
-                            val pointer = arr.rawValue + index * sizeOf<CLLocationCoordinate2D>()
-                            cl.place(interpretPointed<CLLocationCoordinate2D>(pointer).ptr)
+                            packDoubleLE(c[1], pair, 0)   // latitude
+                            packDoubleLE(c[0], pair, 8)   // longitude
+                            memcpy(
+                                arr.rawValue + index * sizeOf<CLLocationCoordinate2D>(),
+                                pair.refTo(0),
+                                sizeOf<CLLocationCoordinate2D>().convert(),
+                            )
                         }
                         MKPolyline.polylineWithCoordinates(coords = arr, count = coords.size.toULong())
                     }
