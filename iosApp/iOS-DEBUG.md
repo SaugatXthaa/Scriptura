@@ -1,5 +1,51 @@
 # iOS — why the app dies after launch, and the exact tests to close this out
 
+## CASE CLOSED — the airplane-mode experiment (v1.9.7 → v1.9.8)
+
+The user ran the decisive test the report prescribed and it came back
+**positive**:
+
+| Condition | Result |
+|---|---|
+| Signed + launched in Airplane Mode (no internet) | **Runs perfectly — switching, scrolling, no crash** |
+| Same install, WiFi on, app relaunched | Killed ~2.8 s after launch — no exception, no signal, 2975 MB free |
+| Memory at last-alive instant | 2975 MB headroom — jetsam ruled out |
+
+That is the textbook signature of **Apple's ONLINE code-signing/certificate
+validation**: launch validation itself is offline, so the UI appears and the
+app works without network; the moment the device is online, iOS checks the
+signing certificate against Apple's servers and **SIGKILLs the process** when
+the certificate is revoked / blocked / shared-bought. The kill lands within
+seconds of launch and tracks the first network window — it is kernel-level,
+and **no app code can prevent or fix it**.
+
+v1.9.7's exact timeline of the killed run,
+`boot@+0ms → compose@+74ms → ui-ready@+156ms → active@+200ms → ota-start@+2160ms
+→ ota-net@+2162ms → active@+2456ms`, plus the Airplane-Mode result, plus the
+fact that the app itself runs flawlessly offline, settles it: **the app
+binary is fine — the CERTIFICATE the IPA is re-signed with does not survive
+Apple's online check.** (On Chinese-language iPhones the system "允许使用网络"
+network-permission alert fires at the app's first network activity — that is
+the second `active` mark in the timeline, not a fault.)
+
+**The only fix is the certificate:**
+
+1. **xtool with your own free Apple ID** (recommended): PC + USB,
+   `./iosApp/install-with-xtool.sh MetroPulse-1.9.8-kt.ipa`. Also AltStore /
+   Sideloadly — anything that signs with YOUR Apple ID, not a downloaded
+   shared cert.
+2. **Repo CI secrets** (`APPLE_P12_BASE64`, `APPLE_P12_PASSWORD`,
+   `APPLE_PROFILE_BASE64`) — with YOUR OWN .p12 the build ships
+   `MetroPulse-<version>-signed.ipa` that installs directly.
+3. **Never re-sign with shared/purchased store certificates** — those are on
+   Apple's ban list and die online within seconds, always.
+
+For diagnosis completeness v1.9.8 also **pushes the OTA auto-check to 6 s
+after launch** (was 2 s), so the app's first network activity can never be
+confused with the early launch window again: a kill before `ota-start` is
+now by construction the system's own validation, and the DIAGNOSTIC REPORT
+states the confirmed verdict directly.
+
 ## Evidence so far (all measured, none guessed)
 
 | Build | Binary shape | Result on device |

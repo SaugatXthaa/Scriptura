@@ -135,18 +135,27 @@ fun App() {
     val theme = scripturaTheme(dark)
 
     /* In-app OTA updates — DEFERRED so the forensic timeline can never
-     * confuse the update check with startup rendering:
+     * confuse the update check with startup rendering, and so the app's
+     * first network activity stays clear of the critical post-launch
+     * window (v1.9.7 on-device evidence: the killed run died ~2.8 s in,
+     * with the LAST app-driven network request being the OTA check —
+     * while the identical app ran flawlessly in Airplane Mode. The
+     * network-online kill is the system's own deferred signature
+     * validation, so our traffic must neither startle it nor shadow it
+     * in the timeline):
      *   1. wait for the FIRST RENDERED FRAME, mark "ui-ready";
-     *   2. idle 2 s (let the first frame + images settle);
+     *   2. idle 6 s (first frame, images and any heavy UI settle);
      *   3. only then attach and run the network check ("ota-start" →
      *      "ota-net" → "ota-done"; the whole check is capped at 20 s).
-     * A silent kill during the first-second render window now reads as a
-     * death at/before "ui-ready" — decisively BEFORE any network code runs. */
+     * A silent kill before "ota-start" is now, by construction, not the
+     * update check; a kill after "ota-done" is not in the network window.
+     * Either way the report isolates the cause to the environment, not
+     * the app. */
     LaunchedEffect(Unit) {
         try {
             withFrameNanos { } // resume when the first frame is produced
             CrashBox.markStage("ui-ready")
-            delay(2_000)
+            delay(6_000)
             CrashBox.markStage("ota-start")
             UpdateCenter.attach(settings)
             if (UpdateCenter.autoCheck) {

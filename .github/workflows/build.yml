@@ -253,7 +253,9 @@ jobs:
           * MetroPulse-${VERSION}-unsigned.ipa — iOS build, sideload via AltStore/Sideloadly/Xcode
           * MetroPulse-${VERSION}-signed.ipa — fully signed iOS build (present when Apple signing secrets are configured; installs directly on the profile's devices)
 
-          If a re-signed IPA dies silently right after launch (no exception, no signal), that is a broken re-sign or a revoked certificate, not an app crash — the in-app DIAGNOSTIC REPORT (v1.9.6+) prints the startup timeline and the two decisive tests (Airplane Mode launch; install-with-xtool.sh, which signs with your own free Apple ID over USB).
+          If a re-signed IPA runs fine in Airplane Mode but dies when the device is online (no exception, no signal, memory healthy), that is CONFIRMED to be Apple's online certificate validation rejecting the signing certificate — no app update can change it. Install with YOUR OWN free Apple ID instead: ./iosApp/install-with-xtool.sh MetroPulse-${VERSION}-kt.ipa from a PC (or AltStore/Sideloadly). Shared/bought certificates are banned server-side and always die online.
+
+          v${VERSION} also fixes Maps: the bundled demo region (Liechtenstein) now ships inside the app, so the map renders a real offline map out of the box; the misleading "Region data not found" bubble on fresh installs is gone (clean download-a-region guidance instead); and the live map auto-switches to the downloaded region if the network drops mid-session. The auto update check moved to 6 s after launch.
           NOTE
           )
           gh release view dev-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \

@@ -21,6 +21,7 @@ import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSNumber
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
+import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
 import platform.Foundation.writeToFile
@@ -72,9 +73,31 @@ actual class MapRegionStore actual constructor() {
             )
             val fm = NSFileManager.defaultManager
             if (fm.fileExistsAtPath(target)) return
-            val bundled = NSBundle.mainBundle.pathForResource("map", ofType = "pmtiles", inDirectory = "Data/$DEMO_ID")
-                ?: return
-            fm.copyItemAtPath(bundled, target, error = null)
+            /* Three lookup strategies, most-explicit first. The plain
+             * pathForResource(inDirectory:) call returned nil on at least one
+             * re-signed install (v1.9.7 empty-map report), which silently
+             * skipped the demo copy and left the map with no offline data.
+             * The direct bundlePath join cannot fail to find a file that is
+             * physically in the .app. The outcome is recorded for the
+             * DIAGNOSTIC REPORT (mp_map_demo) so an on-device miss is
+             * visible in the field instead of being a silent no-op. */
+            val bundlePath = NSBundle.mainBundle.bundlePath.trimEnd('/')
+            val direct = bundlePath + "/Data/" + DEMO_ID + "/map.pmtiles"
+            val bundled = when {
+                fm.fileExistsAtPath(direct) -> direct
+                else -> NSBundle.mainBundle.pathForResource("map", ofType = "pmtiles", inDirectory = "Data/$DEMO_ID")
+                    ?: NSBundle.mainBundle.pathForResource("map", ofType = "pmtiles", inDirectory = "Data/$DEMO_ID/")
+            }
+            if (bundled == null) {
+                NSUserDefaults.standardUserDefaults.setObject("missing-in-bundle", "mp_map_demo")
+                NSUserDefaults.standardUserDefaults.synchronize()
+                return
+            }
+            val ok = fm.copyItemAtPath(bundled, target, error = null)
+            NSUserDefaults.standardUserDefaults.setObject(
+                if (ok) "copied" else "copy-failed", "mp_map_demo",
+            )
+            NSUserDefaults.standardUserDefaults.synchronize()
         }
     }
 

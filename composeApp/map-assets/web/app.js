@@ -110,6 +110,21 @@
   }
 
   function buildOfflineStyle(t) {
+    /* No region installed → a clean background-only style. Building the full
+     * style here would point at "pmtiles://data/none/map", 404, and slap the
+     * misleading "Region data not found" bubble on a fresh install (the
+     * v1.9.7 empty-map report). The real fallback style is only built when a
+     * region actually exists. */
+    if (region === 'none') {
+      return {
+        version: 8,
+        glyphs: 'glyphs/{fontstack}/{range}.pbf',
+        sources: {},
+        layers: [
+          { id: 'bg', type: 'background', paint: { 'background-color': bodyColor(t) } },
+        ],
+      };
+    }
     return {
       version: 8,
       glyphs: 'glyphs/{fontstack}/{range}.pbf',
@@ -313,7 +328,9 @@
     if (!sticky) setTimeout(function () { status.style.display = 'none'; }, 3500);
   }
 
-  /* ── map bootstrap ─────────────────────────────────────────────── */
+  /* ── map bootstrap ───────────────────────────────────────────────── */
+
+  var fellBackToOffline = false;
 
   resolveInitial().then(function (res) {
     var offline = res.mode !== 'live' || res.style === null;
@@ -390,16 +407,18 @@
 
       if (offline) {
         if (region !== 'none') {
-          showStatus('Offline — showing the downloaded region. Switch map type or check your connection for the live map.', false);
+          showStatus('Offline — showing the downloaded region. Switch map type or check your connection for the live map.', true);
         } else {
-          showStatus('No internet — download a map region (map chip) to use maps offline.', true);
+          showStatus('No internet — open the map chip and download a region to use maps offline.', true);
         }
       } else if (type === 'satellite') {
         showStatus('Live satellite imagery (Esri). Download a region for offline use.', false);
       } else if (type === 'terrain') {
         showStatus('Live terrain with 3D elevation.', false);
       }
-      status.style.display = 'none';
+      /* showStatus already auto-hides transient (non-sticky) messages after
+       * 3.5 s; the unconditional hide here used to erase the sticky offline
+       * notice the instant it appeared. Sticky messages must persist. */
       window.__mapReady = true;
       if (window.mapReadyHooks) window.mapReadyHooks.forEach(function (fn) { fn(); });
     });
@@ -408,9 +427,22 @@
       var msg = (e && e.error && (e.error.message || e.error.status)) || '';
       window.__mapErrors.push(String(msg));
       if (String(msg).indexOf('pmtiles') !== -1 || String(msg).indexOf('404') !== -1) {
-        showStatus('Region data not found. Open the region manager (map chip) to download it.', true);
+        if (region !== 'none') {
+          showStatus('Region data not found. Open the region manager (map chip) to download it.', true);
+        }
       } else if (!offline && String(msg).match(/fetch|network|Failed|load/i)) {
-        showStatus('Live map unreachable — check your connection. Download a region for offline use.', false);
+        /* The live stream died mid-session. When a region is installed,
+         * switch to it automatically (one-shot) instead of leaving a blank
+         * map with a warning; otherwise just say what to do next. */
+        if (region !== 'none' && !fellBackToOffline) {
+          fellBackToOffline = true;
+          showStatus('Live map unreachable — showing the downloaded region until the connection returns.', true);
+          try {
+            map.setStyle(buildOfflineStyle(theme), { diff: false });
+          } catch (err) { /* stay on the live style; the message explains it */ }
+        } else {
+          showStatus('Live map unreachable — check your connection. Download a region for offline use.', true);
+        }
       }
     });
 

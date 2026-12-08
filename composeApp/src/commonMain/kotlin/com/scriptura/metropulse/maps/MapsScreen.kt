@@ -76,6 +76,14 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
         if (selectedId == null) selectedId = controller.pickDefaultRegion()
     }
 
+    /* The catalog fetch (and the installed-region refresh inside it) completes
+     * ASYNC — a first open that picked nothing must re-pick once the entries
+     * arrive, or the app stays in live-only mode with the demo region already
+     * installed (the v1.9.7 "Live map · regions" empty-state report). */
+    LaunchedEffect(controller.entries.size, controller.installed.size) {
+        if (selectedId == null) selectedId = controller.pickDefaultRegion()
+    }
+
     val selectedEntry = controller.entryFor(selectedId)
     val selectedInstalled = controller.isInstalled(selectedId)
     val offlineReady = selectedEntry != null && selectedInstalled && selectedEntry.boundsValid
