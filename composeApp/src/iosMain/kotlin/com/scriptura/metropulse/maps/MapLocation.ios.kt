@@ -8,6 +8,7 @@ import platform.CoreLocation.CLLocationManagerDelegateProtocol
 import platform.CoreLocation.kCLAuthorizationStatusAuthorizedAlways
 import platform.CoreLocation.kCLAuthorizationStatusAuthorizedWhenInUse
 import platform.CoreLocation.kCLLocationAccuracyBestForNavigation
+import platform.darwin.NSObject
 
 /* iOS my-location: CLLocationManager, when-in-use authorization (the
  * Info.plist carries NSLocationWhenInUseUsageDescription), ~1 s updates.

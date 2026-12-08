@@ -95,8 +95,7 @@ object MapRouting {
                 val o = s.asObjMap() ?: return@forEach
                 val d = (o["distance"] as? JsonNode.Num)?.value ?: 0.0
                 val t = (o["duration"] as? JsonNode.Num)?.value ?: 0.0
-                val loc = o.asObjMap()?.get("maneuver")?.asObjMap()
-                    ?.get("location")?.asArrItems()
+                val loc = o["maneuver"]?.asObjMap()?.get("location")?.asArrItems()
                 val lng = (loc?.getOrNull(0) as? JsonNode.Num)?.value ?: return@forEach
                 val lat = (loc?.getOrNull(1) as? JsonNode.Num)?.value ?: return@forEach
                 val maneuver = o["maneuver"]?.asObjMap()
@@ -187,8 +186,8 @@ object MapRouting {
 
     /* ── shared helpers ─────────────────────────────────────────────── */
 
-    private fun str(map: JsonNode?, key: String): String? =
-        (map?.asObjMap()?.get(key) as? JsonNode.Str)?.value
+    private fun str(map: Map<String, JsonNode>?, key: String): String? =
+        (map?.get(key) as? JsonNode.Str)?.value
 
     private fun JsonNode.toStringJson(): String = when (this) {
         is JsonNode.Obj -> serialize(this)

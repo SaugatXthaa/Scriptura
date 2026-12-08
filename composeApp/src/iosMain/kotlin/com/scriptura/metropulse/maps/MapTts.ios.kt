@@ -1,15 +1,19 @@
 package com.scriptura.metropulse.maps
 
 import kotlinx.cinterop.ExperimentalForeignApi
+import platform.AVFAudio.AVSpeechBoundary
+import platform.AVFAudio.AVSpeechSynthesisVoice
 import platform.AVFAudio.AVSpeechSynthesizer
 import platform.AVFAudio.AVSpeechUtterance
 import platform.AVFAudio.AVSpeechUtteranceDefaultSpeechRate
-import platform.AVFAudio.AVSpeechSynthesisVoice
-import platform.AVFAudio.AVSpeechBoundaryImmediate
 
 /* iOS voice guidance: AVSpeechSynthesizer with an English voice; utterances
  * enqueue (iOS speaks them in order) exactly like the Android TextToSpeech
- * QUEUE_ADD behavior. */
+ * QUEUE_ADD behavior.
+ *
+ * Note: AVSpeechBoundary is an NS_ENUM — cinterop exposes its values as
+ * ENTRIES of the enum class (AVSpeechBoundary.AVSpeechBoundaryImmediate),
+ * not as top-level constants. */
 
 @OptIn(ExperimentalForeignApi::class)
 actual class MapTts actual constructor() {
@@ -26,7 +30,9 @@ actual class MapTts actual constructor() {
     }
 
     actual fun stop() {
-        runCatching { synth.stopSpeakingAtBoundary(AVSpeechBoundaryImmediate) }
+        runCatching {
+            synth.stopSpeakingAtBoundary(AVSpeechBoundary.AVSpeechBoundaryImmediate)
+        }
     }
 
     actual fun shutdown() {
