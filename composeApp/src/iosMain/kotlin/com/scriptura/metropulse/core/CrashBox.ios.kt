@@ -1,9 +1,11 @@
 package com.scriptura.metropulse.core
 
+import platform.Foundation.NSDate
 import platform.Foundation.NSBundle
 import platform.Foundation.NSUserDefaults
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.setUnhandledExceptionHook
+import kotlin.time.TimeSource
 
 /* iOS crash black box backed by NSUserDefaults (survives process death when
  * synchronized before the abort). The Swift shell (iosApp/Source/CrashBox.swift)
@@ -17,15 +19,19 @@ private const val KEY_SIG = "mp_sig"
 private const val KEY_HB = "mp_hb"
 private const val KEY_HB_PREV = "mp_hb_prev"
 private const val KEY_PREV_STAGE = "mp_prev_stage"
+private const val KEY_HIST = "mp_hist"
+private const val KEY_HIST_PREV = "mp_hist_prev"
+private const val KEY_T0 = "mp_t0"
 
 /* Stages written by Swift: "boot" (process started), "active" (foreground),
  * "suspended" (clean background). "compose" is written here when the first
- * composition runs, "ota-done" when the launch coroutine finished. The
- * framework-free Kotlin entry (KotlinMain.kt) writes "boot-ui" between the
- * UIApplicationMain bootstrap and the first composition. A leftover
- * foreground stage with no crash keys means the process died without leaving
- * an app-level exception trace. */
-private val FOREGROUND_STAGES = setOf("boot", "boot-ui", "compose", "active", "ota-start", "ota-done")
+ * composition runs, "ui-ready" after the first rendered frame, "ota-net"
+ * right before the OTA network request, and "ota-done" when the launch
+ * coroutine finished. The framework-free Kotlin entry (KotlinMain.kt) writes
+ * "boot-ui" between the UIApplicationMain bootstrap and the first
+ * composition. A leftover foreground stage with no crash keys means the
+ * process died without leaving an app-level exception trace. */
+private val FOREGROUND_STAGES = setOf("boot", "boot-ui", "compose", "active", "ui-ready", "ota-start", "ota-net", "ota-done")
 
 /* A silent foreground death (SIGKILL class — no exception, no signal) is
  * ROUTINE: the user swiped the app away, the host container was killed
@@ -38,6 +44,12 @@ private const val EARLY_DEATH_MS = 15_000L
 
 @OptIn(ExperimentalNativeApi::class)
 actual object CrashBox {
+
+    /* Fallback time base for the stage timeline when the entry point's t0
+     * (written by the Swift shell or KotlinMain at process start) is missing
+     * — captures this object's load time instead, so relative deltas between
+     * stages stay meaningful. */
+    private val fallbackMark = TimeSource.Monotonic.markNow()
 
     actual fun install() {
         /* Uncaught Kotlin exceptions print and abort the process; this hook is
@@ -65,9 +77,29 @@ actual object CrashBox {
 
     actual fun markStage(stage: String) {
         runCatching {
-            NSUserDefaults.standardUserDefaults.setObject(stage, "mp_stage")
-            NSUserDefaults.standardUserDefaults.synchronize()
+            val d = NSUserDefaults.standardUserDefaults
+            d.setObject(stage, "mp_stage")
+            appendStageHistory(d, stage)
+            d.synchronize()
         }
+    }
+
+    /* Stage timeline — "ota-start@+507ms ota-net@+511ms …". Written by BOTH
+     * entry points (Swift stage() and this) into one shared key so the next
+     * report shows the exact sequence and spacing of the dying run's startup
+     * steps, not just the last one. */
+    private fun appendStageHistory(d: NSUserDefaults, stage: String) {
+        val t0 = d.doubleForKey(KEY_T0)
+        val atMs = if (t0 > 0) {
+            (NSDate().timeIntervalSince1970 * 1000).toLong() - t0.toLong()
+        } else {
+            fallbackMark.elapsedNow().inWholeMilliseconds
+        }
+        val cur = d.stringForKey(KEY_HIST)
+        val parts = cur?.split(" ")?.filter { it.isNotBlank() }?.toMutableList() ?: mutableListOf()
+        parts.add("${stage}@+${atMs}ms")
+        while (parts.size > 32) parts.removeAt(0)
+        d.setObject(parts.joinToString(" "), KEY_HIST)
     }
 
     actual fun collect(): String? = runCatching {
@@ -81,6 +113,7 @@ actual object CrashBox {
          * mp_hb fallback covers reports stored by older builds. */
         val hb = d.stringForKey(KEY_HB_PREV) ?: d.stringForKey(KEY_HB)
         val prevStage = d.stringForKey(KEY_PREV_STAGE)
+        val hist = d.stringForKey(KEY_HIST_PREV) ?: d.stringForKey(KEY_HIST)
         val ver = d.stringForKey("mp_ver") ?: "?"
 
         if (kt != null || objc != null || sig != null) {
@@ -94,6 +127,7 @@ actual object CrashBox {
                     append(" — the heartbeat line shows how far it got.\n\n")
                 }
                 if (hb != null) append("Last heartbeat: ").append(hb).append("\n")
+                if (hist != null) append("Stage timeline: ").append(hist).append("\n")
                 if (kt != null) append(kt).append("\n\n")
                 if (objc != null) append("ObjC NSException:\n").append(objc)
             }
@@ -116,6 +150,9 @@ actual object CrashBox {
             return@runCatching buildString {
                 append("NO app-level exception or signal was captured.\n\n")
                 append("App version tested: v$ver\n\n")
+                if (hist != null) {
+                    append("Stage timeline of the killed run:\n").append(hist).append("\n\n")
+                }
                 if (uptimeMs != null) {
                     append("The previous run was killed externally while the app was")
                     append(" in the foreground, ")
@@ -127,18 +164,30 @@ actual object CrashBox {
                     append("\nIt died before the first heartbeat tick.\n\n")
                 }
                 append("A silent kill (no exception, no signal) comes from outside the\n")
-                append("Kotlin/ObjC runtime. Most common causes, in order:\n")
+                append("Kotlin/ObjC runtime. Audited and RULED OUT: this build contains\n")
+                append("no push-notification code, no aps-environment entitlement, no\n")
+                append("background modes and no entitlement-requiring APIs — push\n")
+                append("features cannot be the cause.\n\n")
+                append("Most common causes, in order:\n")
                 append("1. The re-signing produced a broken code signature — launch\n")
                 append("   validation passes, the UI appears, and the system kills the\n")
                 append("   process when later code pages first execute. On-device\n")
                 append("   signers (ESign/SideStore class) are known to corrupt LARGE\n")
                 append("   binaries. Re-sign again, try the OTHER IPA variant from the\n")
-                append("   release (-unsigned first, then -adhoc), or sign on a PC with\n")
-                append("   Sideloadly / AltStore / xtool.\n")
-                append("2. Provisioning profile / certificate expired or revoked —\n")
-                append("   re-sign with a fresh profile; check Settings > General >\n")
-                append("   VPN & Device Management for the certificate state.\n")
-                append("3. Memory kill — only if avail=MB is small and shrinking.\n\n")
+                append("   release (-unsigned first, then -adhoc), or sign with xtool\n")
+                append("   from a PC (see below).\n")
+                append("2. Certificate revoked / profile expired — iOS validates the\n")
+                append("   signature online at launch. DECISIVE TEST: switch on\n")
+                append("   Airplane Mode and launch the app. If it now survives (the\n")
+                append("   update check fails silently), the certificate is the cause —\n")
+                append("   re-sign with a FRESH certificate and reinstall.\n")
+                append("3. Memory kill — only if the heartbeat's avail=MB is small and\n")
+                append("   shrinking.\n\n")
+                append("FIX THAT SKIPS RE-SIGNING COMPLETELY: connect the iPhone to a\n")
+                append("PC and run xtool (https://github.com/xtool-org/xtool) —\n")
+                append("  ./iosApp/install-with-xtool.sh MetroPulse-$ver-unsigned.ipa\n")
+                append("It signs with YOUR OWN free Apple ID certificate (no third-\n")
+                append("party signer, no revoked shared cert) and installs over USB.\n\n")
                 append("Definitive evidence: Settings > Privacy & Security >\n")
                 append("Analytics & Improvements > Analytics Data — open the newest\n")
                 append("MetroPulse-….ips file and share its TERMINATION REASON line.\n")
@@ -155,6 +204,8 @@ actual object CrashBox {
             d.removeObjectForKey(KEY_SIG)
             d.removeObjectForKey(KEY_HB)
             d.removeObjectForKey(KEY_HB_PREV)
+            d.removeObjectForKey(KEY_HIST)
+            d.removeObjectForKey(KEY_HIST_PREV)
             d.setObject("suspended", KEY_PREV_STAGE) // consumed — no repeat banner
             d.synchronize()
         }

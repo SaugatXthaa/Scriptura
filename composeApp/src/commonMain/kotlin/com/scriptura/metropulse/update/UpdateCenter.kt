@@ -3,6 +3,7 @@ package com.scriptura.metropulse.update
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.scriptura.metropulse.core.CrashBox
 import com.scriptura.metropulse.core.SettingsStore
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -76,6 +77,9 @@ object UpdateCenter {
         // LaunchedEffect on every launch — an uncaught exception there
         // crashes the whole process instead of just skipping the update.
         try {
+            // forensic marker: the exact instant the first network request of
+            // the session goes out (Android actual of markStage is a no-op)
+            CrashBox.markStage("ota-net")
             val json = httpGetString("$RELEASES_API?per_page=30", 15_000)
             val rels = json?.let(::parseAllReleases).orEmpty()
             if (rels.isEmpty()) {

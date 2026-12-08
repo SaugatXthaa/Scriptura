@@ -31,6 +31,9 @@ enum CrashBox {
     static let kHbPrev = "mp_hb_prev"
     static let kSig = "mp_sig"
     static let kVer = "mp_ver"
+    static let kHist = "mp_hist"
+    static let kHistPrev = "mp_hist_prev"
+    static let kT0 = "mp_t0"
 
     /* signal-handler scratch space — allocated ONCE at install(), never freed */
     static var sigPath: UnsafeMutablePointer<CChar>? = nil
@@ -58,7 +61,18 @@ enum CrashBox {
         } else {
             d.removeObject(forKey: kHbPrev)
         }
+        // rotate the previous run's stage timeline the same way
+        if let hist = d.string(forKey: kHist) {
+            d.set(hist, forKey: kHistPrev)
+        } else {
+            d.removeObject(forKey: kHistPrev)
+        }
+        d.removeObject(forKey: kHist)
+        // time base for the stage timeline — every stage entry (Swift AND
+        // Kotlin) is a delta from this instant
+        d.set(Date().timeIntervalSince1970 * 1000, forKey: kT0)
         d.set("boot", forKey: kStage)
+        appendHistory("boot") // timeline anchor — t0 was just written, delta ≈ 0
         // stamp the build version so every forensic verdict names the exact
         // IPA the user tested
         let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -120,7 +134,24 @@ enum CrashBox {
         let d = UserDefaults.standard
         d.set(s, forKey: kStage)
         d.synchronize()
+        appendHistory(s)
         updateStageBuffer(s)
+    }
+
+    /* Stage timeline — one shared key with the Kotlin side (CrashBox.ios.kt
+     * appendStageHistory): "boot@+0ms active@+310ms …". The next launch's
+     * forensic report shows the exact sequence and spacing of the dying
+     * run's startup steps, not just the last stage. */
+    static func appendHistory(_ s: String) {
+        let ud = UserDefaults.standard
+        let t0 = ud.double(forKey: kT0)
+        let delta = t0 > 0 ? Int(Date().timeIntervalSince1970 * 1000 - t0) : 0
+        var parts = (ud.string(forKey: kHist) ?? "")
+            .split(separator: " ").map(String.init).filter { !$0.isEmpty }
+        parts.append("\(s)@+\(delta)ms")
+        if parts.count > 32 { parts.removeFirst(parts.count - 32) }
+        ud.set(parts.joined(separator: " "), forKey: kHist)
+        ud.synchronize()
     }
 
     static func updateStageBuffer(_ s: String) {

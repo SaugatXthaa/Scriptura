@@ -8,6 +8,7 @@ import kotlinx.cinterop.cstr
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.toCValues
 import platform.Foundation.NSBundle
+import platform.Foundation.NSDate
 import platform.Foundation.NSStringFromClass
 import platform.Foundation.NSUserDefaults
 import platform.UIKit.UIApplication
@@ -20,7 +21,7 @@ import platform.UIKit.UIScreen
 import platform.UIKit.UIWindow
 import kotlin.native.concurrent.Worker
 import kotlin.time.TimeSource
-import platform.posix.sleep
+import platform.posix.usleep
 
 /* Pure Kotlin/Native iOS entry — drives the FRAMEWORK-FREE single-binary IPA
  * (MetroPulse-<version>-kt.ipa).
@@ -74,7 +75,9 @@ private fun startHeartbeat() {
                 } catch (_: Throwable) {
                     // never let the heartbeat kill the app
                 }
-                sleep(1u)
+                // v3 cadence — 4 Hz like the Swift shell: a 1 s kill window is
+                // sampled 4x, so the verdict shows the last-alive instant.
+                usleep(250_000u)
             }
         }
     }
@@ -87,17 +90,24 @@ fun main() {
 
     val d = NSUserDefaults.standardUserDefaults
     // Rotate the previous run's forensic evidence BEFORE this run's heartbeat
-    // starts: stage → mp_prev_stage, last heartbeat → mp_hb_prev. collect()
-    // reads the rotated slots, so the verdict always describes the run that
-    // actually died — never this run's first ticks.
+    // starts: stage → mp_prev_stage, last heartbeat → mp_hb_prev, stage
+    // timeline → mp_hist_prev. collect() reads the rotated slots, so the
+    // verdict always describes the run that actually died — never this run's
+    // first ticks.
     d.objectForKey("mp_stage")?.let { prev -> d.setObject(prev, forKey = "mp_prev_stage") }
     d.stringForKey("mp_hb")?.let { prev -> d.setObject(prev, forKey = "mp_hb_prev") }
+    d.stringForKey("mp_hist")?.let { prev -> d.setObject(prev, forKey = "mp_hist_prev") }
+    d.removeObjectForKey("mp_hist")
+    // Time base for the stage timeline — Swift install() writes the same key
+    // on the standard IPA; every stage entry is a delta from this instant.
+    d.setObject(NSDate().timeIntervalSince1970 * 1000.0, forKey = "mp_t0")
     // Stamp the build version so every forensic verdict names the exact IPA.
     (NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String)
         ?.let { ver -> d.setObject(ver, forKey = "mp_ver") }
     CrashBox.markStage("boot")
 
-    // 1 Hz process-uptime heartbeat with live stage mirror.
+    // 4 Hz process-uptime heartbeat with live stage mirror (same cadence as
+    // the Swift shell on the standard IPA).
     startHeartbeat()
 
     // Classic UIApplication lifecycle: UIApplicationMain instantiates

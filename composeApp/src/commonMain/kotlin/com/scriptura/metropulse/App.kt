@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +41,7 @@ import com.scriptura.metropulse.audio.MicSource
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
 import com.scriptura.metropulse.core.CrashBox
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.ScBody
@@ -126,14 +128,19 @@ fun App() {
 
     val theme = scripturaTheme(dark)
 
-    /* In-app OTA updates: attach persistence and (when enabled) silently
-     * check GitHub for a newer build once per launch, then offer to install.
-     * The whole check is capped at 20 s and "ota-done" is written in a
-     * finally — so the forensic stage can never stay parked on "ota-start"
-     * for the rest of the session (a kill inside that window used to read
-     * exactly like a silent crash at startup). */
+    /* In-app OTA updates — DEFERRED so the forensic timeline can never
+     * confuse the update check with startup rendering:
+     *   1. wait for the FIRST RENDERED FRAME, mark "ui-ready";
+     *   2. idle 2 s (let the first frame + images settle);
+     *   3. only then attach and run the network check ("ota-start" →
+     *      "ota-net" → "ota-done"; the whole check is capped at 20 s).
+     * A silent kill during the first-second render window now reads as a
+     * death at/before "ui-ready" — decisively BEFORE any network code runs. */
     LaunchedEffect(Unit) {
         try {
+            withFrameNanos { } // resume when the first frame is produced
+            CrashBox.markStage("ui-ready")
+            delay(2_000)
             CrashBox.markStage("ota-start")
             UpdateCenter.attach(settings)
             if (UpdateCenter.autoCheck) {

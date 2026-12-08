@@ -249,8 +249,11 @@ jobs:
           Version: ${VERSION} (build ${GITHUB_RUN_NUMBER})
 
           * MetroPulse-${VERSION}.apk — signed Android release (recommended; in-app OTA updates work with this)
-          * MetroPulse-${VERSION}-signed.ipa — fully signed iOS build (present when Apple signing secrets are configured; installs directly on the profile's devices)
+          * MetroPulse-${VERSION}-kt.ipa — iOS single-binary build (no embedded framework; re-sign with your usual tool)
           * MetroPulse-${VERSION}-unsigned.ipa — iOS build, sideload via AltStore/Sideloadly/Xcode
+          * MetroPulse-${VERSION}-signed.ipa — fully signed iOS build (present when Apple signing secrets are configured; installs directly on the profile's devices)
+
+          If a re-signed IPA dies silently right after launch (no exception, no signal), that is a broken re-sign or a revoked certificate, not an app crash — the in-app DIAGNOSTIC REPORT (v1.9.6+) prints the startup timeline and the two decisive tests (Airplane Mode launch; install-with-xtool.sh, which signs with your own free Apple ID over USB).
           NOTE
           )
           gh release view dev-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \

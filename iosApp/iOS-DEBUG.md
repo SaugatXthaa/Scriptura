@@ -76,14 +76,14 @@ If THIS build runs, the app was never the problem — the on-device re-signing
 was. If it STILL dies, save the .ips file (below) and send it; that means the
 failure is elsewhere and the file will name it exactly.
 
-### 7. Get the system's own verdict (.ips crash log)
+### 6. Get the system's own verdict (.ips crash log)
 iOS records every kill: **Settings → Privacy & Security → Analytics &
 Improvements → Analytics Data** → scroll to files named
 `MetroPulse-2026-…-.ips` → open the newest one → share/copy it to me. The line
 `terminationReason` (e.g. `CODESIGNING …`, `Jetsam …`, watchdog) ends the
 guessing permanently.
 
-### 8. With a Mac: run from Xcode
+### 7. With a Mac: run from Xcode
 Open `iosApp/` in Xcode, set your team in Signing & Capabilities, Run on
 device. Xcode signs natively with your free certificate. If it runs from Xcode
 but never from the re-signed IPA, it is 100% the signer.
@@ -126,4 +126,49 @@ and run fine.
   written in a `finally` with the whole check capped at 20 s.
 
 If the DIAGNOSTIC REPORT appears in v1.9.5, it is real: share the newest
-`MetroPulse-….ips` TERMINATION REASON line (step 7 above).
+`MetroPulse-….ips` TERMINATION REASON line (step 6 above).
+
+## What v1.9.6 changed — sharper forensics + the answer about push notifications
+
+**Push notifications are ruled out.** A full audit of the code, Info.plist and
+all three IPA variants found: zero push/remote-notification APIs, no
+`aps-environment` entitlement, no `UIBackgroundModes`, no Firebase, no
+keychain/CloudKit/StoreKit/location — nothing that requires an entitlement.
+The app cannot be killed for a push feature it does not have.
+
+**The startup timeline is now recorded step by step.** Every stage mark is
+appended with its offset from process start into a rotating timeline
+(`mp_hist`), and the next DIAGNOSTIC REPORT prints it:
+
+    boot@+0ms boot-ui@+88ms compose@+412ms ui-ready@+470ms ota-start@+2470ms …
+
+New stages: `ui-ready` (first rendered frame) and `ota-net` (the exact
+instant the session's first network request goes out). The OTA network check
+also now starts 2 seconds AFTER the first rendered frame instead of during
+the first-second render window — so a silent kill at ~500 ms can no longer
+be confused with the update check, and the timeline shows which window the
+death actually landed in.
+
+**The kt IPA heartbeat is 4 Hz now** (was 1 Hz), matching the Swift shell —
+the death instant is sampled ±250 ms on both variants.
+
+**The report itself now carries the decisive user-side tests**, including:
+
+- **Airplane Mode test** (cert-revocation discriminator): turn on Airplane
+  Mode and launch. iOS validates sideloaded signatures online; a revoked or
+  broken certificate kills the app at launch, and without network the
+  validation is skipped. If the app survives in Airplane Mode, the
+  certificate/profile is the cause — re-sign with a fresh certificate.
+- The **xtool zero-re-sign path**: `./iosApp/install-with-xtool.sh
+  MetroPulse-1.9.6-unsigned.ipa` on a PC (Linux/WSL/macOS) signs with your
+  own free Apple ID certificate and installs over USB — no third-party
+  signer, no shared purchased certificate.
+
+Read the timeline from the next report like this:
+
+- dies at/before `ui-ready` → the kill hits the render window (broken
+  re-sign page enforcement — use the xtool path or a CI-signed IPA);
+- dies at/after `ota-start`/`ota-net` → network-adjacent kill (certificate
+  validation — Airplane Mode test + fresh certificate);
+- survives both → the app was fine and the kill came later (profile
+  expiry / host container).
