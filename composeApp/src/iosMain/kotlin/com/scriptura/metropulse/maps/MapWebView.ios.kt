@@ -28,8 +28,9 @@ import platform.darwin.NSObject
 
 /* iOS map host: a WKWebView loading the "metropulse://app" origin. Every
  * request under the scheme is served by [MpSchemeHandler] from bundled
- * assets / region files (HTTP Range supported for PMTiles) — the page never
- * touches the network. Capacitor-style custom-scheme serving, no extra
+ * assets / region files (HTTP Range supported for PMTiles) — live map
+ * styles/tiles (https) stream straight from the network without touching
+ * the scheme handler. Capacitor-style custom-scheme serving, no extra
  * native framework linked (keeps the IPA shape signing-safe). */
 
 /* plain 6-decimal rounding — String.format is JVM-only, keep this file
@@ -39,23 +40,32 @@ private fun d6(v: Double): String {
     return scaled.toString()
 }
 
-internal fun mapPageUrl(regionId: String, style: String, bounds: List<Double>): String {
+internal fun mapPageUrl(
+    regionId: String,
+    mapType: String,
+    darkTheme: Boolean,
+    bounds: List<Double>,
+): String {
     val b = if (bounds.size == 4) bounds.joinToString(",") { d6(it) } else ""
-    return "metropulse://app/index.html?region=$regionId&style=$style&bounds=$b"
+    val style = if (darkTheme) "dark" else "light"
+    return "metropulse://app/index.html" +
+        "?region=${if (regionId.isBlank()) "none" else regionId}" +
+        "&style=$style&type=$mapType&bounds=$b"
 }
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
 actual fun PlatformMapWebView(
     regionId: String,
-    initialStyle: String,
+    mapType: String,
+    darkTheme: Boolean,
     bounds: List<Double>,
     reloadKey: Int,
     modifier: Modifier,
 ) {
     val store = remember { MapRegionStore() }
     val handler = remember { MpSchemeHandler(store) }
-    val pageUrl = mapPageUrl(regionId, initialStyle, bounds)
+    val pageUrl = mapPageUrl(regionId, mapType, darkTheme, bounds)
     val loaded = remember { mutableStateMapOf<String, Boolean>() }
 
     UIKitView(

@@ -172,3 +172,42 @@ Read the timeline from the next report like this:
   validation — Airplane Mode test + fresh certificate);
 - survives both → the app was fine and the kill came later (profile
   expiry / host container).
+
+## What v1.9.7 changed — memory is FORENSICALLY RULED OUT + the report reads YOUR signing profile
+
+**Memory is ruled out with the user's own data.** The v1.9.3 diagnostic
+report already showed `avail=3000MB` at the last-alive instant — 3 GB of
+jetsam headroom, so a memory kill was never physically possible. The kt IPA
+heartbeat now records the same figure on every tick
+(`t=…ms avail=…MB stage=…`, read from `task_vm_info.limit_bytes_remaining`),
+and every silent-kill verdict states the number explicitly:
+
+    Last heartbeat: t=2280ms avail=3072MB stage=ota-net …
+    Memory verdict: RULED OUT — the system still had 3072MB of jetsam
+    headroom at the last-alive instant. This is NOT a memory kill.
+
+**The report now reads the INSTALLED provisioning profile.** The app parses
+its own `embedded.mobileprovision` and prints the user's actual signing
+facts: profile name, team, expiry date, `get-task-allow`
+(development vs distribution), `aps-environment`, provisioned-device count.
+An expired profile is detected and called out directly:
+
+    Profile: iOS Team Provisioning Profile  ·  team XXXXXXXXXX
+      ·  expires 2026-06-01 00:00  ·  EXPIRED
+    Provisioning type: development (get-task-allow=true)
+    Provisioned devices: 3
+
+**The kill pattern is now named precisely.** Across v1.9.4–v1.9.6 the death
+always landed inside the FIRST network window (`ota-start`/`ota-net`), with
+plenty of memory, no exception and no signal. That is the signature of
+iOS's ONLINE SIGNATURE VALIDATION (a revoked/shared certificate) or of
+corrupted page-hash enforcement from the on-device re-sign — both are
+system-side kills that no app code can prevent. New stage `ota-done` marks
+the end of the OTA check so a later death is never misattributed to the
+network window.
+
+**The verdict therefore leads with the two real fixes** (unchanged from the
+on-screen text): the Airplane Mode discriminator test, and signing with
+your OWN Apple ID via xtool/AltStore/Sideloadly from a PC — or adding
+`APPLE_P12_BASE64` / `APPLE_P12_PASSWORD` / `APPLE_PROFILE_BASE64` repo
+secrets so CI ships `MetroPulse-<version>-signed.ipa` with zero re-signing.

@@ -100,6 +100,10 @@ object UpdateCenter {
         } catch (e: Exception) {
             status = UpdateStatus.Failed("Couldn't reach GitHub releases — check your connection.")
         }
+        // forensic marker: the OTA check survived its network window. Without
+        // this the last stage stays "ota-net" and every later silent kill
+        // reads as if it happened during the network call.
+        CrashBox.markStage("ota-done")
     }
 
     /** Numeric encoding of "major.minor.patch" for ordering; null when

@@ -150,11 +150,38 @@ actual object CrashBox {
             if (isContainerGuest()) return@runCatching null
             val uptimeMs = parseHeartbeatUptimeMs(hb)
             if (uptimeMs != null && uptimeMs >= EARLY_DEATH_MS) return@runCatching null
+
+            /* Jetsam headroom at the last-alive instant — the Swift shell and
+             * (since v1.9.7) the Kotlin heartbeat record "avail=NNNMB". With
+             * GBs of headroom a memory kill is impossible; that single line
+             * rules jetsam in or out for good. */
+            val availMb = hb?.let { Regex("avail=(\\d+)MB").find(it)?.groupValues?.get(1)?.toLongOrNull() }
+            val memoryVerdict = when {
+                availMb == null -> "unknown (this build's heartbeat carries no memory figure — use the v1.9.7+ IPA)"
+                availMb >= 800 ->
+                    "RULED OUT — the system still had ${availMb}MB of jetsam headroom at the last-alive instant. This is NOT a memory kill."
+                availMb >= 200 ->
+                    "unclear — ${availMb}MB headroom at last alive; a jetsam kill is possible but not typical."
+                else ->
+                    "LIKELY — only ${availMb}MB of jetsam headroom was left; iOS kills apps that allocate into a full device."
+            }
+
+            /* The user's own signing facts, straight from the installed
+             * embedded.mobileprovision — an expired profile or a push
+             * entitlement is visible directly in the report. */
+            val prov = runCatching { readProvisionInfo() }.getOrNull()
+
             return@runCatching buildString {
                 append("NO app-level exception or signal was captured.\n\n")
-                append("App version tested: v$ver\n\n")
+                append("App version tested: v").append(ver).append("\n\n")
                 if (hist != null) {
                     append("Stage timeline of the killed run:\n").append(hist).append("\n\n")
+                }
+                if (hb != null) {
+                    append("Last heartbeat: ").append(hb).append("\n")
+                    append("Memory verdict: ").append(memoryVerdict).append("\n\n")
+                } else {
+                    append("Memory verdict: ").append(memoryVerdict).append("\n\n")
                 }
                 if (uptimeMs != null) {
                     append("The previous run was killed externally while the app was")
@@ -166,34 +193,45 @@ actual object CrashBox {
                     append(" in the foreground (last stage: ").append(prevStage).append(").")
                     append("\nIt died before the first heartbeat tick.\n\n")
                 }
-                append("A silent kill (no exception, no signal) comes from outside the\n")
-                append("Kotlin/ObjC runtime. Audited and RULED OUT: this build contains\n")
-                append("no push-notification code, no aps-environment entitlement, no\n")
-                append("background modes and no entitlement-requiring APIs — push\n")
-                append("features cannot be the cause.\n\n")
-                append("Most common causes, in order:\n")
-                append("1. The re-signing produced a broken code signature — launch\n")
-                append("   validation passes, the UI appears, and the system kills the\n")
-                append("   process when later code pages first execute. On-device\n")
-                append("   signers (ESign/SideStore class) are known to corrupt LARGE\n")
-                append("   binaries. Re-sign again, try the OTHER IPA variant from the\n")
-                append("   release (-unsigned first, then -adhoc), or sign with xtool\n")
-                append("   from a PC (see below).\n")
-                append("2. Certificate revoked / profile expired — iOS validates the\n")
-                append("   signature online at launch. DECISIVE TEST: switch on\n")
-                append("   Airplane Mode and launch the app. If it now survives (the\n")
-                append("   update check fails silently), the certificate is the cause —\n")
-                append("   re-sign with a FRESH certificate and reinstall.\n")
-                append("3. Memory kill — only if the heartbeat's avail=MB is small and\n")
-                append("   shrinking.\n\n")
-                append("FIX THAT SKIPS RE-SIGNING COMPLETELY: connect the iPhone to a\n")
-                append("PC and run xtool (https://github.com/xtool-org/xtool) —\n")
-                append("  ./iosApp/install-with-xtool.sh MetroPulse-$ver-unsigned.ipa\n")
-                append("It signs with YOUR OWN free Apple ID certificate (no third-\n")
-                append("party signer, no revoked shared cert) and installs over USB.\n\n")
+                if (prov != null) {
+                    append(prov.describe()).append("\n\n")
+                    if (prov.expired) {
+                        append("THE PROFILE EXPIRED — iOS terminates apps whose\n")
+                        append("provisioning profile has expired. Re-install the app\n")
+                        append("signed with a FRESH profile (new build / new free-Apple-ID\n")
+                        append("profile) — no other change can fix an expired profile.\n\n")
+                    }
+                } else {
+                    append("Provisioning profile: could not be read from this bundle.\n\n")
+                }
+                append("WHY IT DIES (silent SIGKILLs come from outside the app):\n")
+                append("1. Certificate revoked / shared cert blocked — iOS validates\n")
+                append("   the signature ONLINE right after launch, and the kill lands\n")
+                append("   the moment that check completes. This is why the death\n")
+                append("   tracks the first network window (ota-start/ota-net).\n")
+                append("   DECISIVE TEST: switch on Airplane Mode and launch — if the\n")
+                append("   app now survives, the certificate is the cause. Sign with\n")
+                append("   YOUR OWN Apple ID (xtool/AltStore/Sideloadly) — never a\n")
+                append("   shared store certificate.\n")
+                append("2. Corrupted re-sign — on-device signers (ESign/SideStore\n")
+                append("   class) corrupt large binaries: launch validation passes,\n")
+                append("   the UI appears, and the kernel kills the process when a\n")
+                append("   bad code page first executes. Re-sign again with another\n")
+                append("   tool, or try the OTHER IPA variant (-unsigned, then -kt).\n")
+                if (availMb != null && availMb < 200) {
+                    append("3. Memory — the heartbeat shows low headroom (see above):\n")
+                    append("   close background apps and retry.\n")
+                }
+                append("\nFIX THAT SKIPS ON-DEVICE SIGNING COMPLETELY: connect the\n")
+                append("iPhone to a PC and run xtool (https://github.com/xtool-org/xtool)\n")
+                append("  ./iosApp/install-with-xtool.sh MetroPulse-").append(ver).append("-unsigned.ipa\n")
+                append("It signs with YOUR OWN free Apple ID certificate and installs\n")
+                append("over USB. AltStore/Sideloadly from a PC work the same way.\n\n")
                 append("Definitive evidence: Settings > Privacy & Security >\n")
                 append("Analytics & Improvements > Analytics Data — open the newest\n")
-                append("MetroPulse-….ips file and share its TERMINATION REASON line.\n")
+                append("MetroPulse-….ips file and share its TERMINATION REASON line\n")
+                append("(\"CODESIGNING\" → signature; \"jetsam/per-process-limit\" →\n")
+                append("memory; \"profile expired\" → re-install).\n")
             }
         }
         null

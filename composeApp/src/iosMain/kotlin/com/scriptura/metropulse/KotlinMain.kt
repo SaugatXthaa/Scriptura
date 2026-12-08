@@ -4,10 +4,15 @@ package com.scriptura.metropulse
 
 import com.scriptura.metropulse.core.CrashBox
 import com.scriptura.metropulse.core.epochMillis
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.alloc
 import kotlinx.cinterop.autoreleasepool
 import kotlinx.cinterop.cstr
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.toCValues
+import kotlinx.cinterop.value
 import platform.Foundation.NSBundle
 import platform.Foundation.NSStringFromClass
 import platform.Foundation.NSUserDefaults
@@ -19,6 +24,13 @@ import platform.UIKit.UIResponder
 import platform.UIKit.UIResponderMeta
 import platform.UIKit.UIScreen
 import platform.UIKit.UIWindow
+import platform.darwin.KERN_SUCCESS
+import platform.darwin.TASK_VM_INFO
+import platform.darwin.TASK_VM_INFO_COUNT
+import platform.darwin.mach_msg_type_number_tVar
+import platform.darwin.mach_task_self_
+import platform.darwin.task_info
+import platform.darwin.task_vm_info_data_t
 import kotlin.native.concurrent.Worker
 import kotlin.time.TimeSource
 import platform.posix.usleep
@@ -53,6 +65,30 @@ import platform.posix.usleep
  * previous run's last heartbeat before it is rotated into mp_hb_prev. */
 private var heartbeatWorker: Worker? = null
 
+/* Jetsam headroom — the same figure os_proc_available_memory() reports and
+ * the Swift shell records on the standard IPA ("avail=NNNMB"). Without it
+ * the kt IPA's silent-kill verdict cannot rule a memory kill in or out.
+ * task_vm_info.limit_bytes_remaining is the canonical source (the proven
+ * JetBrains/keyguard pattern — every symbol lives in platform.darwin).
+ * Returns null when the call fails (simulators often have no limit). */
+@OptIn(ExperimentalForeignApi::class)
+private fun jetsamHeadroomMb(): Long? = memScoped {
+    runCatching {
+        val info = alloc<task_vm_info_data_t>()
+        val count = alloc<mach_msg_type_number_tVar>()
+        count.value = TASK_VM_INFO_COUNT
+        val result = task_info(
+            mach_task_self_,
+            TASK_VM_INFO.toUInt(),
+            info.ptr.reinterpret(),
+            count.ptr,
+        )
+        val remaining = info.limit_bytes_remaining.toLong()
+        remaining.takeIf { result == KERN_SUCCESS && it > 0L }
+            ?.let { it / (1024 * 1024) }
+    }.getOrNull()
+}
+
 private fun startHeartbeat() {
     heartbeatWorker = Worker.start().apply {
         executeAfter(0L) {
@@ -68,9 +104,13 @@ private fun startHeartbeat() {
                     // shell, or the OTA coroutine) into the heartbeat record,
                     // same as the Swift shell does on the standard IPA
                     val stage = NSUserDefaults.standardUserDefaults.stringForKey("mp_stage") ?: "boot"
-                    NSUserDefaults.standardUserDefaults.setObject(
-                        "t=${tMs}ms stage=$stage", "mp_hb"
-                    )
+                    val avail = jetsamHeadroomMb()
+                    val record = if (avail != null) {
+                        "t=${tMs}ms avail=${avail}MB stage=$stage"
+                    } else {
+                        "t=${tMs}ms stage=$stage"
+                    }
+                    NSUserDefaults.standardUserDefaults.setObject(record, "mp_hb")
                     NSUserDefaults.standardUserDefaults.synchronize()
                 } catch (_: Throwable) {
                     // never let the heartbeat kill the app

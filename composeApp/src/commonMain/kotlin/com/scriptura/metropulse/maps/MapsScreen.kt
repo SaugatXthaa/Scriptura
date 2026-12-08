@@ -46,9 +46,16 @@ import com.scriptura.metropulse.ui.ScMapIcon
 import com.scriptura.metropulse.ui.scColors
 import kotlinx.coroutines.CoroutineScope
 
-/* Maps — the Quick Access offline map. Hosts the platform WebView running
- * MapLibre GL JS over PMTiles; the region manager downloads map / search /
- * routing artifacts with resume + SHA-256 verification. */
+/* Maps — the Quick Access map. The map is ALWAYS visible: it streams the
+ * live global map (vector / satellite / terrain) and falls back to the
+ * downloaded offline region when there is no network. The region manager
+ * downloads map / search / routing artifacts with resume + SHA-256. */
+
+private val MAP_TYPES = listOf(
+    "default" to "DEFAULT",
+    "satellite" to "SATELLITE",
+    "terrain" to "TERRAIN",
+)
 
 @Composable
 fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
@@ -59,6 +66,7 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
 
     var selectedId by remember { mutableStateOf<String?>(null) }
     var showRegions by remember { mutableStateOf(false) }
+    var mapType by remember { mutableStateOf("default") }
     var reloadKey by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -70,6 +78,7 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
 
     val selectedEntry = controller.entryFor(selectedId)
     val selectedInstalled = controller.isInstalled(selectedId)
+    val offlineReady = selectedEntry != null && selectedInstalled && selectedEntry.boundsValid
 
     Column(
         Modifier
@@ -105,7 +114,7 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
                 ScMapIcon(Modifier.size(14.dp), theme.accent)
                 Spacer(Modifier.width(7.dp))
                 Text(
-                    selectedEntry?.name ?: "No map",
+                    if (offlineReady) (selectedEntry?.name ?: "No map") else "Live map · regions",
                     fontFamily = ScBody,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -115,21 +124,62 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
             }
         }
 
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (selectedEntry != null && selectedInstalled && selectedEntry.boundsValid) {
-                PlatformMapWebView(
-                    regionId = selectedEntry.id,
-                    initialStyle = if (dark) "dark" else "light",
-                    bounds = selectedEntry.bounds,
-                    reloadKey = reloadKey,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                EmptyMapState(
-                    hasRegions = controller.entries.isNotEmpty(),
-                    onChoose = { showRegions = true },
+        /* map type switcher — live streaming types + the offline default */
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MAP_TYPES.forEach { (id, label) ->
+                val active = mapType == id
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) theme.accent.copy(alpha = 0.14f) else theme.card)
+                        .border(
+                            0.5.dp,
+                            (if (active) theme.accent else theme.border).copy(alpha = if (active) 0.7f else 0.4f),
+                            RoundedCornerShape(10.dp),
+                        )
+                        .clickable {
+                            if (mapType != id) {
+                                mapType = id
+                                reloadKey++
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        label,
+                        fontFamily = ScBody,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (active) theme.accent else theme.mutedFg,
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (offlineReady) {
+                Text(
+                    "offline ready",
+                    fontFamily = ScBody,
+                    fontSize = 10.sp,
+                    color = theme.mutedFg,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            PlatformMapWebView(
+                regionId = if (offlineReady) selectedEntry.id else "",
+                mapType = mapType,
+                darkTheme = dark,
+                bounds = if (offlineReady) selectedEntry.bounds else emptyList(),
+                reloadKey = reloadKey,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 
@@ -144,39 +194,6 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
             },
             onDismiss = { showRegions = false },
         )
-    }
-}
-
-@Composable
-private fun EmptyMapState(hasRegions: Boolean, onChoose: () -> Unit) {
-    val theme = scColors()
-    Column(
-        Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        ScMapIcon(Modifier.size(48.dp), theme.mutedFg.copy(alpha = 0.4f))
-        Spacer(Modifier.height(16.dp))
-        Text(
-            "Offline Maps",
-            fontFamily = ScDisplay,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = theme.foreground,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            if (hasRegions)
-                "Pick a region to view the map. Everything renders on-device — no internet needed after the region is downloaded."
-            else "Download a map region to get started — everything works fully offline afterwards.",
-            fontFamily = ScBody,
-            fontSize = 13.sp,
-            color = theme.mutedFg,
-            textAlign = TextAlign.Center,
-            lineHeight = 19.sp,
-        )
-        Spacer(Modifier.height(20.dp))
-        ScPrimaryButton(if (hasRegions) "CHOOSE REGION" else "OPEN REGION MANAGER", onChoose)
     }
 }
 
@@ -231,6 +248,13 @@ private fun RegionManagerDialog(
                 Spacer(Modifier.weight(1f))
                 ScIconButton({ m, c -> ScCloseIcon(m, c) }, onDismiss)
             }
+            Text(
+                "The live map streams from the internet. Download a region to keep it working fully offline.",
+                fontFamily = ScBody,
+                fontSize = 11.sp,
+                color = theme.mutedFg,
+                modifier = Modifier.padding(top = 4.dp),
+            )
             controller.catalogNote?.let {
                 Text(
                     it,

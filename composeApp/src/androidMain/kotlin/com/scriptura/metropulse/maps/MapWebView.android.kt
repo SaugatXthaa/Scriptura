@@ -17,8 +17,8 @@ import java.io.ByteArrayInputStream
 /* Android map host: a WebView pointed at the private https origin
  * "appassets.metropulse.local". Every request for that host is intercepted
  * and served from bundled assets / region files (with HTTP Range support for
- * PMTiles) — the page can never touch the network. The same pattern the
- * official WebViewAssetLoader uses. */
+ * PMTiles); live map styles/tiles (https) stream from the network untouched.
+ * The same pattern the official WebViewAssetLoader uses. */
 
 private const val MAP_HOST = "appassets.metropulse.local"
 private const val SCHEME = "https"
@@ -27,7 +27,8 @@ private const val SCHEME = "https"
 @Composable
 actual fun PlatformMapWebView(
     regionId: String,
-    initialStyle: String,
+    mapType: String,
+    darkTheme: Boolean,
     bounds: List<Double>,
     reloadKey: Int,
     modifier: Modifier,
@@ -35,7 +36,7 @@ actual fun PlatformMapWebView(
     val context = LocalContext.current
     val store = remember { MapRegionStore() }
     val client = remember { MapInterceptorClient(store) }
-    val pageUrl = mapPageUrl(regionId, initialStyle, bounds)
+    val pageUrl = mapPageUrl(regionId, mapType, darkTheme, bounds)
     val background = if (isSystemInDarkTheme()) Color.rgb(11, 16, 32) else Color.rgb(247, 243, 236)
 
     AndroidView(
@@ -62,9 +63,17 @@ actual fun PlatformMapWebView(
     )
 }
 
-internal fun mapPageUrl(regionId: String, style: String, bounds: List<Double>): String {
+internal fun mapPageUrl(
+    regionId: String,
+    mapType: String,
+    darkTheme: Boolean,
+    bounds: List<Double>,
+): String {
     val b = if (bounds.size == 4) bounds.joinToString(",") { "%.6f".format(it) } else ""
-    return "$SCHEME://$MAP_HOST/index.html?region=$regionId&style=$style&bounds=$b"
+    val style = if (darkTheme) "dark" else "light"
+    return "$SCHEME://$MAP_HOST/index.html" +
+        "?region=${if (regionId.isBlank()) "none" else regionId}" +
+        "&style=$style&type=$mapType&bounds=$b"
 }
 
 private class MapInterceptorClient(private val store: MapRegionStore) : WebViewClient() {

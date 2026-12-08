@@ -3,15 +3,20 @@ package com.scriptura.metropulse.maps
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
-/* Platform WebView hosting the offline MapLibre GL JS map. The page and all
- * its assets are served by the platform interceptor (Android: WebViewClient
+/* Platform WebView hosting the MapLibre GL JS map. The page and all bundled
+ * assets are served by the platform interceptor (Android: WebViewClient
  * request interception on a private https origin; iOS: WKURLSchemeHandler on
- * the "metropulse://" scheme) — the map never touches the network. */
+ * the "metropulse://" scheme). Live map styles/tiles stream from the network
+ * when reachable; the page falls back to the offline PMTiles region style. */
 
 @Composable
 expect fun PlatformMapWebView(
+    /** Installed region id, or "" for live-only (no offline region). */
     regionId: String,
-    initialStyle: String,
+    /** "default" | "satellite" | "terrain". */
+    mapType: String,
+    darkTheme: Boolean,
+    /** west, south, east, north — fit the map on open; empty → world view. */
     bounds: List<Double>,
     reloadKey: Int,
     modifier: Modifier,
