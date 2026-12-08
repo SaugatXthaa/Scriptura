@@ -22,24 +22,40 @@ cleanly — which is exactly why ARCANE works.
 
 ## Try, in this order (each is a 2-minute test)
 
-### 1. v1.9.2 `MetroPulse-1.9.2-unsigned.ipa` — VIRGIN binaries
-This IPA has **zero** pre-existing signatures (the linker ad-hoc signature and
-`_CodeSignature` are stripped at build time). Your signer now signs from
-scratch instead of replacing an existing blob. Sign it with your free
-certificate the same way you always do.
+### 1. v1.9.4 `MetroPulse-1.9.4-kt.ipa` — FRAMEWORK-FREE single binary (new)
+The whole app (Kotlin + Compose + Skia + maps + audio) is linked into ONE
+Mach-O executable by a pure-Kotlin `UIApplicationMain` entry
+(`KotlinMain.kt`) — no Swift shell, no Xcode, and **no embedded framework**
+for a signing tool to corrupt. Verified on a live iOS simulator in CI:
+survives launch + relaunch with a clean crash black box
+(diagnose-ios.yml job `simulator-kotlin-entry`). The binary is ~30 MB and
+virgin (zero code signatures, only Apple system dylibs — 19 of them: UIKit,
+Metal, WebKit, AVFoundation, …).
 
-### 2. v1.9.2 `MetroPulse-1.9.2-adhoc.ipa` — ad-hoc fallback
-Same code, but with a valid ad-hoc signature in place. Some signers require an
-existing signature structure. If variant 1 fails with your tool, try this one.
+Sign it with your free certificate the same way you always do.
 
-### 3. Sign on a PC with Sideloadly (strongest external test)
-If both variants still die with the on-device tool: install
-[Sideloadly](https://sideloadly.io) on any Windows/Mac PC, plug the iPhone in,
-load `MetroPulse-1.9.2-unsigned.ipa`, enter your Apple ID, sign, install.
-Sideloadly handles multi-megabyte binaries reliably — if the app runs, the
-on-device signer is confirmed as the killer.
+### 2. `MetroPulse-<version>-unsigned.ipa` — VIRGIN Swift shell + framework
+Zero pre-existing signatures; the signer signs from scratch. If variant 1
+dies, test whether the single-binary shape or the framework shape is the
+problem for your tool.
 
-### 4. The definitive fix — a CI-signed IPA (no re-signing at all)
+### 3. `MetroPulse-<version>-adhoc.ipa` — ad-hoc fallback
+Same code with a valid ad-hoc signature in place. Some signers require an
+existing signature structure.
+
+### 4. Sign on a PC — Sideloadly, or xtool on Linux (strongest external test)
+If the on-device tool still kills it: the same IPA signed OFF-device bypasses
+the broken signer entirely.
+
+- [Sideloadly](https://sideloadly.io) on Windows/Mac: plug the iPhone in,
+  load the IPA, enter your Apple ID, install.
+- **[xtool](https://github.com/xtool-org/xtool)** on Linux/WSL: install per
+  its README (AppImage + Swift), run `xtool setup` (choose Password auth —
+  works with any free Apple ID), then `xtool install MetroPulse-1.9.4-kt.ipa`
+  with the phone connected over USB/network. xtool signs and installs
+  directly, no on-device signer involved.
+
+### 5. The definitive fix — a CI-signed IPA (no re-signing at all)
 The build workflow can produce a **fully signed** IPA that installs directly,
 bypassing every on-device signer. You need your certificate as a .p12 and your
 provisioning profile (.mobileprovision):
