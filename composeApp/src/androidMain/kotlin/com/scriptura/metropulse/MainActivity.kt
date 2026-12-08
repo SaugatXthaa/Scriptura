@@ -70,6 +70,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /* Maps "My Location" + voice navigation use the classic
+     * requestPermissions path (fired from the Maps screen on demand); the
+     * result is forwarded to the pending MapLocationProvider callbacks. */
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == MapLocationProvider.PERMISSION_REQUEST_CODE) {
+            MapLocationProvider.dispatchPermissionResult(
+                grantResults.isNotEmpty() &&
+                    grantResults[0] == PackageManager.PERMISSION_GRANTED,
+            )
+        }
+    }
+
     private companion object {
         const val PREFS = "metropulse_prefs"
         const val KEY_MIC_ASKED = "mic_permission_asked"

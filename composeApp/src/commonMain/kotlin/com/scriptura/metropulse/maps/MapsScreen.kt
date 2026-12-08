@@ -1,5 +1,11 @@
 package com.scriptura.metropulse.maps
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,12 +17,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,10 +42,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -41,20 +56,25 @@ import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
 import com.scriptura.metropulse.ui.ScCheckIcon
 import com.scriptura.metropulse.ui.ScCloseIcon
-import com.scriptura.metropulse.ui.ScIconButton
-import com.scriptura.metropulse.ui.ScMapIcon
+import com.scriptura.metropulse.ui.ScSearchIcon
 import com.scriptura.metropulse.ui.scColors
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-/* Maps — the Quick Access map. The map is ALWAYS visible: it streams the
- * live global map (vector / satellite / terrain) and falls back to the
- * downloaded offline region when there is no network. The region manager
- * downloads map / search / routing artifacts with resume + SHA-256. */
+/* ── Maps — a full Google/Apple-Maps-class screen ────────────────────────
+ * The MapLibre canvas fills the ENTIRE screen (edge to edge, behind the
+ * status bar — no header rows squeezing it) and every visible control is a
+ * native Compose overlay: floating search pill with live results, round
+ * button stack (layers / 3D / my-location / zoom / compass), scale bar,
+ * place card with Directions, route panel with turn steps, voice-guidance
+ * navigation, night mode and the offline region manager. */
 
 private val MAP_TYPES = listOf(
-    "default" to "DEFAULT",
-    "satellite" to "SATELLITE",
-    "terrain" to "TERRAIN",
+    "default" to "Default",
+    "satellite" to "Satellite",
+    "terrain" to "Terrain",
 )
 
 @Composable
@@ -63,11 +83,132 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val controller = remember(scope) { MapsController(scope) }
     val store = remember { MapRegionStore() }
+    val bridge = remember(scope) { MapBridge(scope) }
+    val location = remember { MapLocationProvider() }
+    val tts = remember { MapTts() }
+    val guidance = remember(tts) { VoiceGuidance(tts) }
 
     var selectedId by remember { mutableStateOf<String?>(null) }
     var showRegions by remember { mutableStateOf(false) }
+    var showLayers by remember { mutableStateOf(false) }
     var mapType by remember { mutableStateOf("default") }
     var reloadKey by remember { mutableIntStateOf(0) }
+
+    /* search */
+    var query by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var onlineResults by remember { mutableStateOf<List<MapSearchResult>>(emptyList()) }
+    var suppressSearch by remember { mutableStateOf(false) }
+
+    /* place card */
+    var place by remember { mutableStateOf<MapSearchResult?>(null) }
+    var locating by remember { mutableStateOf(false) }
+
+    /* route + navigation */
+    var routeProfile by remember { mutableStateOf(RouteProfile.DRIVE) }
+    var route by remember { mutableStateOf<MapRoute?>(null) }
+    var routeLoading by remember { mutableStateOf(false) }
+    var routeError by remember { mutableStateOf<String?>(null) }
+    var showSteps by remember { mutableStateOf(false) }
+    var navigating by remember { mutableStateOf(false) }
+
+    /* my location */
+    var myLocationOn by remember { mutableStateOf(false) }
+    var myLoc by remember { mutableStateOf(doubleArrayOf(0.0, 0.0)) }
+    var locationJob by remember { mutableStateOf<Job?>(null) }
+
+    /* overlays + 3D */
+    var layerTransit by remember { mutableStateOf(false) }
+    var layerBiking by remember { mutableStateOf(false) }
+    var layerStreet by remember { mutableStateOf(false) }
+    var buildings by remember { mutableStateOf(false) }
+    var pitch3d by remember { mutableStateOf(false) }
+
+    var toast by remember { mutableStateOf<String?>(null) }
+
+    /* ═══ handlers (declared BEFORE the UI that references them) ══════ */
+
+    fun requestRoute(destination: MapSearchResult?, profile: RouteProfile) {
+        val dest = destination
+        val from = if (myLoc[0] != 0.0 || myLoc[1] != 0.0) {
+            Pair(myLoc[0], myLoc[1])
+        } else {
+            Pair(bridge.camera.lat, bridge.camera.lng)
+        }
+        val to = dest?.let { Pair(it.lat, it.lng) }
+        if (to == null) {
+            routeError = "Pick a destination first."
+            return
+        }
+        routeLoading = true
+        routeError = null
+        scope.launch {
+            val fetched = runCatching {
+                MapRouting.route(profile, from.first, from.second, to.first, to.second)
+            }.getOrNull()
+            routeLoading = false
+            if (fetched == null) {
+                routeError = "Couldn't find a route — check your connection."
+            } else {
+                route = fetched
+                bridge.route(fetched.geojson, fetched.bounds)
+                showSteps = false
+            }
+        }
+    }
+
+    fun stopNavigation() {
+        navigating = false
+        guidance.stop()
+        location.stop()
+    }
+
+    fun beginMyLocation() {
+        myLocationOn = true
+        locationJob = scope.launch {
+            location.start { lat, lng, _, _ ->
+                myLoc[0] = lat; myLoc[1] = lng
+                bridge.myLocation(lng, lat, follow = false)
+                if (navigating) {
+                    guidance.onLocation(lat, lng, route)
+                    bridge.flyToCam(lng, lat, zoom = 17.0, bearing = 0.0, pitch = 45.0, duration = 500)
+                }
+            }
+        }
+        toast = "Finding your location…"
+    }
+
+    fun startNavigation() {
+        val r = route ?: return
+        navigating = true
+        guidance.begin(r)
+        locationJob = scope.launch {
+            location.start { lat, lng, _, _ ->
+                myLoc[0] = lat; myLoc[1] = lng
+                bridge.myLocation(lng, lat, follow = true)
+                guidance.onLocation(lat, lng, r)
+                bridge.flyToCam(lng, lat, zoom = 17.0, bearing = 0.0, pitch = 45.0, duration = 500)
+            }
+        }
+    }
+
+    fun toggleMyLocation() {
+        if (myLocationOn) {
+            myLocationOn = false
+            location.stop()
+            bridge.myLocationHide()
+            if (navigating) stopNavigation()
+        } else if (location.hasPermission()) {
+            beginMyLocation()
+        } else {
+            location.requestPermission { granted ->
+                if (granted) beginMyLocation()
+                else toast = "Location permission needed for My Location"
+            }
+        }
+    }
+
+    /* ═══ one-time bootstrap ══════════════════════════════════════════ */
 
     LaunchedEffect(Unit) {
         store.ensureBundledDemoRegion()
@@ -76,121 +217,407 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
         if (selectedId == null) selectedId = controller.pickDefaultRegion()
     }
 
-    /* The catalog fetch (and the installed-region refresh inside it) completes
-     * ASYNC — a first open that picked nothing must re-pick once the entries
-     * arrive, or the app stays in live-only mode with the demo region already
-     * installed (the v1.9.7 "Live map · regions" empty-state report). */
+    /* the catalog completes async — re-pick once entries arrive */
     LaunchedEffect(controller.entries.size, controller.installed.size) {
         if (selectedId == null) selectedId = controller.pickDefaultRegion()
     }
 
-    val selectedEntry = controller.entryFor(selectedId)
-    val selectedInstalled = controller.isInstalled(selectedId)
-    val offlineReady = selectedEntry != null && selectedInstalled && selectedEntry.boundsValid
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(theme.background)
-            .statusBarsPadding(),
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ScIconButton({ m, c -> ScCloseIcon(m, c) }, onClose)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                "Maps",
-                fontFamily = ScDisplay,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = theme.foreground,
-            )
-            Spacer(Modifier.weight(1f))
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(theme.card)
-                    .border(0.5.dp, theme.border.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                    .clickable { showRegions = true }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ScMapIcon(Modifier.size(14.dp), theme.accent)
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    if (offlineReady) (selectedEntry?.name ?: "No map") else "Live map · regions",
-                    fontFamily = ScBody,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = theme.foreground,
-                    maxLines = 1,
-                )
-            }
-        }
-
-        /* map type switcher — live streaming types + the offline default */
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            MAP_TYPES.forEach { (id, label) ->
-                val active = mapType == id
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (active) theme.accent.copy(alpha = 0.14f) else theme.card)
-                        .border(
-                            0.5.dp,
-                            (if (active) theme.accent else theme.border).copy(alpha = if (active) 0.7f else 0.4f),
-                            RoundedCornerShape(10.dp),
-                        )
-                        .clickable {
-                            if (mapType != id) {
-                                mapType = id
-                                reloadKey++
-                            }
-                        }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        label,
-                        fontFamily = ScBody,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (active) theme.accent else theme.mutedFg,
-                    )
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            if (offlineReady) {
-                Text(
-                    "offline ready",
-                    fontFamily = ScBody,
-                    fontSize = 10.sp,
-                    color = theme.mutedFg,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-            }
-        }
-
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            PlatformMapWebView(
-                regionId = if (offlineReady) selectedEntry.id else "",
-                mapType = mapType,
-                darkTheme = dark,
-                bounds = if (offlineReady) selectedEntry.bounds else emptyList(),
-                reloadKey = reloadKey,
-                modifier = Modifier.fillMaxSize(),
-            )
+    /* toast auto-dismiss */
+    LaunchedEffect(toast) {
+        if (toast != null) {
+            delay(4200)
+            if (toast != null) toast = null
         }
     }
 
+    /* map tap → place card (name from rendered features, reverse geocode) */
+    LaunchedEffect(Unit) {
+        bridge.onMapTap = { tap ->
+            scope.launch {
+                place = MapSearchResult(
+                    name = tap.name ?: "Dropped pin",
+                    detail = "",
+                    lat = tap.lat, lng = tap.lng,
+                    kind = tap.kind ?: "pin",
+                )
+                bridge.marker(tap.lng, tap.lat, "")
+                if (tap.name == null) {
+                    locating = true
+                    val rev = runCatching {
+                        MapSearch.reverseGeocode(tap.lat, tap.lng)
+                    }.getOrNull()
+                    locating = false
+                    if (rev != null) {
+                        place = rev
+                        bridge.marker(rev.lng, rev.lat, "")
+                    }
+                }
+            }
+        }
+    }
+
+    /* live search: debounce 350 ms — Photon + offline region matches */
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.length < 2) {
+            onlineResults = emptyList()
+            searching = false
+            return@LaunchedEffect
+        }
+        if (suppressSearch) {
+            suppressSearch = false
+            return@LaunchedEffect
+        }
+        searching = true
+        delay(350)
+        if (q != query.trim()) return@LaunchedEffect
+        bridge.queryRegionPlaces(q)
+        val hits = runCatching { MapSearch.geocode(q) }.getOrDefault(emptyList())
+        onlineResults = hits
+        searching = false
+    }
+
+    /* offline region switch → canvas fallback style + fit */
+    LaunchedEffect(selectedId, controller.installed.size, reloadKey) {
+        val entry = controller.entryFor(selectedId)
+        if (entry != null && controller.isInstalled(selectedId) && entry.boundsValid) {
+            bridge.setOfflineRegion(entry.id, entry.bounds)
+        }
+    }
+
+    /* map type switch → live style command */
+    LaunchedEffect(mapType, dark) {
+        bridge.setStyle(mapType, if (dark) "dark" else "light")
+    }
+
+    /* ═══ UI ══════════════════════════════════════════════════════════ */
+
+    Box(Modifier.fillMaxSize().background(theme.background)) {
+
+        /* the canvas — FULL BLEED, edge to edge */
+        PlatformMapWebView(
+            regionId = if (controller.isInstalled(selectedId)) selectedId.orEmpty() else "",
+            mapType = mapType,
+            darkTheme = dark,
+            bounds = if (controller.isInstalled(selectedId)) {
+                controller.entryFor(selectedId)?.bounds.orEmpty()
+            } else emptyList(),
+            reloadKey = reloadKey,
+            bridge = bridge,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        /* ── TOP: close + search pill + results dropdown ────────────── */
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MapRoundButton(
+                    icon = { m, c -> ScCloseIcon(m, c) },
+                    tint = theme.foreground,
+                ) { onClose() }
+                Spacer(Modifier.width(10.dp))
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(theme.card)
+                        .border(0.5.dp, theme.border.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
+                        .shadow(6.dp, RoundedCornerShape(24.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ScSearchIcon(Modifier.size(16.dp), theme.mutedFg)
+                    Spacer(Modifier.width(10.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (query.isEmpty()) {
+                            Text(
+                                "Search places, streets, cities…",
+                                fontFamily = ScBody,
+                                fontSize = 14.sp,
+                                color = theme.mutedFg,
+                            )
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                fontFamily = ScBody,
+                                fontSize = 14.sp,
+                                color = theme.foreground,
+                            ),
+                            cursorBrush = SolidColor(theme.accent),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier
+                                .size(22.dp)
+                                .clickable {
+                                    query = ""
+                                    onlineResults = emptyList()
+                                    place = null
+                                    route = null
+                                    routeError = null
+                                    bridge.markersClear()
+                                    bridge.routeClear()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ScCloseIcon(Modifier.size(16.dp), theme.mutedFg)
+                        }
+                    }
+                }
+            }
+
+            /* merged results: offline region hits first, then Photon */
+            val merged = onlineResults + bridge.offlinePlaces.map {
+                MapSearchResult(it.name, "Offline region", it.lat, it.lng, it.kind, offline = true)
+            }
+            AnimatedVisibility(visible = merged.isNotEmpty() && query.trim().length >= 2) {
+                Column(
+                    Modifier
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(theme.card)
+                        .border(0.5.dp, theme.border.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                        .shadow(8.dp, RoundedCornerShape(16.dp))
+                        .heightIn(max = 320.dp),
+                ) {
+                    LazyColumn {
+                        items(merged) { hit ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        suppressSearch = true
+                                        place = hit
+                                        query = hit.name
+                                        onlineResults = emptyList()
+                                        bridge.markersClear()
+                                        bridge.flyTo(hit.lng, hit.lat, zoom = 15.5)
+                                        bridge.marker(hit.lng, hit.lat, hit.name)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        hit.name,
+                                        fontFamily = ScBody,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = theme.foreground,
+                                    )
+                                    if (hit.detail.isNotBlank()) {
+                                        Text(
+                                            hit.detail,
+                                            fontFamily = ScBody,
+                                            fontSize = 11.sp,
+                                            color = theme.mutedFg,
+                                        )
+                                    }
+                                }
+                                if (hit.offline) {
+                                    Text(
+                                        "OFFLINE",
+                                        fontFamily = ScBody,
+                                        fontSize = 9.sp,
+                                        letterSpacing = 1.sp,
+                                        color = theme.accent,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        /* ── RIGHT: control stack ───────────────────────────────────── */
+        Column(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            MapRoundButton(
+                icon = { m, c -> LayersGlyph(m, c) },
+                tint = theme.foreground,
+            ) { showLayers = true }
+            MapRoundButton(
+                icon = { m, c -> CubeGlyph(m, c) },
+                tint = if (pitch3d) theme.accent else theme.foreground,
+            ) {
+                pitch3d = !pitch3d
+                bridge.setPitch(pitch3d)
+            }
+            MapRoundButton(
+                icon = { m, c -> TargetGlyph(m, c) },
+                tint = if (myLocationOn) theme.accent else theme.foreground,
+            ) { toggleMyLocation() }
+            MapRoundButton(
+                icon = { m, c -> PlusGlyph(m, c) },
+                tint = theme.foreground,
+            ) { bridge.zoomBy(1) }
+            MapRoundButton(
+                icon = { m, c -> MinusGlyph(m, c) },
+                tint = theme.foreground,
+            ) { bridge.zoomBy(-1) }
+            AnimatedVisibility(
+                visible = kotlin.math.abs(bridge.camera.bearing) > 1.0,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                MapRoundButton(
+                    icon = { m, c -> CompassGlyph(m, c) },
+                    tint = theme.foreground,
+                ) { bridge.resetNorth() }
+            }
+        }
+
+        /* ── scale bar (bottom-left) ────────────────────────────────── */
+        val scaleM = bridge.camera.scaleBarMeters()
+        if (scaleM > 0) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 14.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(theme.card.copy(alpha = 0.85f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(44.dp).height(8.dp)) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .align(Alignment.Center)
+                            .background(theme.foreground.copy(alpha = 0.8f)),
+                    )
+                    Box(
+                        Modifier
+                            .width(1.5.dp)
+                            .height(7.dp)
+                            .align(Alignment.CenterStart)
+                            .background(theme.foreground.copy(alpha = 0.8f)),
+                    )
+                    Box(
+                        Modifier
+                            .width(1.5.dp)
+                            .height(7.dp)
+                            .align(Alignment.CenterEnd)
+                            .background(theme.foreground.copy(alpha = 0.8f)),
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    formatDistance(scaleM),
+                    fontFamily = ScBody,
+                    fontSize = 10.sp,
+                    color = theme.foreground,
+                )
+            }
+        }
+
+        /* ── status toast ───────────────────────────────────────────── */
+        val statusMsg = when {
+            toast != null -> toast
+            !bridge.liveMode && bridge.mapReady -> "Offline — showing the downloaded region"
+            !bridge.mapReady -> "Loading map…"
+            else -> null
+        }
+        AnimatedVisibility(
+            visible = statusMsg != null,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 130.dp),
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Text(
+                statusMsg.orEmpty(),
+                fontFamily = ScBody,
+                fontSize = 11.sp,
+                color = theme.foreground,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(theme.card.copy(alpha = 0.92f))
+                    .border(0.5.dp, theme.border.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+
+        /* ── BOTTOM: place card ↔ route panel ───────────────────────── */
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 8.dp),
+        ) {
+            AnimatedVisibility(
+                visible = place != null && route == null && routeError == null && !routeLoading,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                PlaceCard(
+                    place = place,
+                    locating = locating,
+                    onDismiss = {
+                        place = null
+                        bridge.markersClear()
+                    },
+                    onDirections = {
+                        val p = place
+                        place = null
+                        if (p != null) requestRoute(p, routeProfile)
+                    },
+                )
+            }
+            AnimatedVisibility(
+                visible = route != null || routeLoading || routeError != null,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                RoutePanel(
+                    route = route,
+                    loading = routeLoading,
+                    error = routeError,
+                    profile = routeProfile,
+                    navigating = navigating,
+                    showSteps = showSteps,
+                    onProfile = { p ->
+                        routeProfile = p
+                        val dest = place ?: route?.endPlace()
+                        if (dest != null) requestRoute(dest, p)
+                    },
+                    onStart = { startNavigation() },
+                    onStop = { stopNavigation() },
+                    onToggleSteps = { showSteps = !showSteps },
+                    onClear = {
+                        route = null
+                        routeError = null
+                        showSteps = false
+                        navigating = false
+                        guidance.stop()
+                        bridge.routeClear()
+                    },
+                )
+            }
+        }
+    }
+
+    /* ── dialogs ────────────────────────────────────────────────────── */
     if (showRegions) {
         RegionManagerDialog(
             controller = controller,
@@ -203,7 +630,584 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
             onDismiss = { showRegions = false },
         )
     }
+    if (showLayers) {
+        LayersDialog(
+            mapType = mapType,
+            pitch3d = pitch3d,
+            buildings = buildings,
+            transit = layerTransit,
+            biking = layerBiking,
+            street = layerStreet,
+            onMapType = {
+                mapType = it
+                bridge.setStyle(it, if (dark) "dark" else "light")
+            },
+            onPitch = {
+                pitch3d = it
+                bridge.setPitch(it)
+            },
+            onBuildings = {
+                buildings = it
+                bridge.buildings3d(it)
+            },
+            onLayer = { id, visible ->
+                when (id) {
+                    "transit" -> layerTransit = visible
+                    "biking" -> layerBiking = visible
+                    "street" -> layerStreet = visible
+                }
+                bridge.layer(id, visible)
+            },
+            onDismiss = { showLayers = false },
+        )
+    }
 }
+
+/** End-point approximation of a route for re-routing with another profile. */
+private fun MapRoute.endPlace(): MapSearchResult? {
+    if (bounds.size != 4) return null
+    return MapSearchResult(
+        name = "Route destination",
+        detail = "",
+        lat = bounds[3], lng = bounds[2],
+        kind = "pin",
+    )
+}
+
+/* ── round map control button (Google-Maps-style floating circle) ──────── */
+
+@Composable
+private fun MapRoundButton(
+    icon: @Composable (Modifier, Color) -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    tint: Color? = null,
+    /* onClick LAST so call sites can use a trailing lambda */
+    onClick: () -> Unit,
+) {
+    val theme = scColors()
+    Box(
+        modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(theme.card.copy(alpha = 0.96f))
+            .border(0.5.dp, theme.border.copy(alpha = 0.5f), CircleShape)
+            .shadow(4.dp, CircleShape)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        icon(Modifier.size(19.dp), tint ?: theme.foreground)
+    }
+}
+
+/* ── map glyphs drawn locally (dependency-free) ────────────────────────── */
+
+@Composable
+private fun LayersGlyph(m: Modifier, c: Color) {
+    Canvas(m) {
+        val w = size.width
+        val h = size.height
+        fun diamond(offsetY: Float): Path = Path().apply {
+            moveTo(w / 2f, offsetY)
+            lineTo(w, h * 0.33f + offsetY)
+            lineTo(w / 2f, h * 0.66f + offsetY)
+            lineTo(0f, h * 0.33f + offsetY)
+            close()
+        }
+        drawPath(diamond(-h * 0.28f), color = c.copy(alpha = 0.35f))
+        drawPath(diamond(-h * 0.14f), color = c.copy(alpha = 0.6f))
+        drawPath(diamond(0f), color = c)
+    }
+}
+
+@Composable
+private fun CubeGlyph(m: Modifier, c: Color) {
+    Canvas(m) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.6f
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+            drawLine(c, androidx.compose.ui.geometry.Offset(x1, y1),
+                androidx.compose.ui.geometry.Offset(x2, y2), strokeWidth = stroke)
+        }
+        /* isometric cube */
+        line(w * 0.5f, 0f, w, h * 0.25f)
+        line(w * 0.5f, 0f, 0f, h * 0.25f)
+        line(0f, h * 0.25f, w * 0.5f, h * 0.5f)
+        line(w, h * 0.25f, w * 0.5f, h * 0.5f)
+        line(0f, h * 0.25f, 0f, h * 0.75f)
+        line(w, h * 0.25f, w, h * 0.75f)
+        line(0f, h * 0.75f, w * 0.5f, h)
+        line(w, h * 0.75f, w * 0.5f, h)
+        line(w * 0.5f, h * 0.5f, w * 0.5f, h)
+    }
+}
+
+@Composable
+private fun TargetGlyph(m: Modifier, c: Color) {
+    Canvas(m) {
+        val w = size.width
+        val h = size.height
+        val r = w * 0.32f
+        drawCircle(color = c, radius = r, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8f))
+        drawCircle(color = c, radius = w * 0.12f, center = center)
+        fun tick(x1: Float, y1: Float, x2: Float, y2: Float) {
+            drawLine(c, androidx.compose.ui.geometry.Offset(x1, y1),
+                androidx.compose.ui.geometry.Offset(x2, y2), strokeWidth = 1.8f)
+        }
+        tick(w / 2f, 0f, w / 2f, h * 0.16f)
+        tick(w / 2f, h * 0.84f, w / 2f, h)
+        tick(0f, h / 2f, w * 0.16f, h / 2f)
+        tick(w * 0.84f, h / 2f, w, h / 2f)
+    }
+}
+
+@Composable
+private fun PlusGlyph(m: Modifier, c: Color) {
+    Canvas(m) {
+        drawLine(c, androidx.compose.ui.geometry.Offset(size.width / 2f, 0f),
+            androidx.compose.ui.geometry.Offset(size.width / 2f, size.height), strokeWidth = 2f)
+        drawLine(c, androidx.compose.ui.geometry.Offset(0f, size.height / 2f),
+            androidx.compose.ui.geometry.Offset(size.width, size.height / 2f), strokeWidth = 2f)
+    }
+}
+
+@Composable
+private fun MinusGlyph(m: Modifier, c: Color) {
+    Canvas(m) {
+        drawLine(c, androidx.compose.ui.geometry.Offset(0f, size.height / 2f),
+            androidx.compose.ui.geometry.Offset(size.width, size.height / 2f), strokeWidth = 2f)
+    }
+}
+
+@Composable
+private fun CompassGlyph(m: Modifier, c: Color) {
+    Canvas(m) {
+        val w = size.width
+        val h = size.height
+        val needle = Path().apply {
+            moveTo(w / 2f, 0f)
+            lineTo(w * 0.72f, h * 0.6f)
+            lineTo(w / 2f, h * 0.45f)
+            lineTo(w * 0.28f, h * 0.6f)
+            close()
+        }
+        drawPath(needle, color = c)
+    }
+}
+
+@Composable
+private fun NavArrowGlyph(m: Modifier, c: Color) {
+    Canvas(m) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w / 2f, 0f)
+            lineTo(w, h * 0.9f)
+            lineTo(w / 2f, h * 0.66f)
+            lineTo(0f, h * 0.9f)
+            close()
+        }
+        drawPath(path, color = c)
+    }
+}
+
+/* ── place card ────────────────────────────────────────────────────────── */
+
+@Composable
+private fun PlaceCard(
+    place: MapSearchResult?,
+    locating: Boolean,
+    onDismiss: () -> Unit,
+    onDirections: () -> Unit,
+) {
+    val theme = scColors()
+    if (place == null) return
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(theme.card)
+            .border(0.5.dp, theme.border.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+            .shadow(10.dp, RoundedCornerShape(18.dp))
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    place.name,
+                    fontFamily = ScDisplay,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = theme.foreground,
+                )
+                if (locating) {
+                    Text(
+                        "Looking up address…",
+                        fontFamily = ScBody,
+                        fontSize = 11.sp,
+                        color = theme.mutedFg,
+                    )
+                } else if (place.detail.isNotBlank()) {
+                    Text(
+                        place.detail,
+                        fontFamily = ScBody,
+                        fontSize = 11.sp,
+                        color = theme.mutedFg,
+                    )
+                } else {
+                    Text(
+                        formatCoord(place.lat) + ", " + formatCoord(place.lng),
+                        fontFamily = ScBody,
+                        fontSize = 11.sp,
+                        color = theme.mutedFg,
+                    )
+                }
+            }
+            Box(Modifier.size(24.dp).clickable { onDismiss() }, contentAlignment = Alignment.Center) {
+                ScCloseIcon(Modifier.size(18.dp), theme.mutedFg)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(theme.primary)
+                .clickable { onDirections() }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NavArrowGlyph(Modifier.size(14.dp), theme.primaryFg)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "Directions",
+                fontFamily = ScBody,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = theme.primaryFg,
+            )
+        }
+    }
+}
+
+private fun formatCoord(v: Double): String {
+    val scaled = kotlin.math.round(v * 100000.0).toLong()
+    val sign = if (scaled < 0) "-" else ""
+    val a = kotlin.math.abs(scaled)
+    return sign.toString() + (a / 100000L) + "." + (a % 100000L).toString().padStart(5, '0')
+}
+
+/* ── route panel ───────────────────────────────────────────────────────── */
+
+@Composable
+private fun RoutePanel(
+    route: MapRoute?,
+    loading: Boolean,
+    error: String?,
+    profile: RouteProfile,
+    navigating: Boolean,
+    showSteps: Boolean,
+    onProfile: (RouteProfile) -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onToggleSteps: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val theme = scColors()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(theme.card)
+            .border(0.5.dp, theme.border.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+            .shadow(10.dp, RoundedCornerShape(18.dp))
+            .padding(16.dp),
+    ) {
+        /* profile chips */
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RouteProfile.entries.forEach { p ->
+                val active = p == profile
+                Box(
+                    Modifier
+                        .padding(end = 8.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) theme.accent.copy(alpha = 0.15f) else theme.background)
+                        .border(
+                            0.5.dp,
+                            (if (active) theme.accent else theme.border).copy(alpha = if (active) 0.7f else 0.4f),
+                            RoundedCornerShape(10.dp),
+                        )
+                        .clickable { onProfile(p) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        p.label,
+                        fontFamily = ScBody,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (active) theme.accent else theme.mutedFg,
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(24.dp).clickable { onClear() }, contentAlignment = Alignment.Center) {
+                ScCloseIcon(Modifier.size(18.dp), theme.mutedFg)
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        when {
+            loading -> Text(
+                "Finding the best route…",
+                fontFamily = ScBody, fontSize = 13.sp, color = theme.mutedFg,
+            )
+            error != null -> Text(
+                error,
+                fontFamily = ScBody, fontSize = 12.sp,
+                color = Color(0xFFEF4444),
+            )
+            route != null -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text(
+                            formatDistance(route.distanceM),
+                            fontFamily = ScDisplay,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = theme.foreground,
+                        )
+                        Text(
+                            formatDuration(route.durationS),
+                            fontFamily = ScBody,
+                            fontSize = 12.sp,
+                            color = theme.mutedFg,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (navigating) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFEF4444))
+                                .clickable { onStop() }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                "STOP",
+                                fontFamily = ScBody,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.sp,
+                                color = Color.White,
+                            )
+                        }
+                    } else {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(theme.primary)
+                                    .clickable { onStart() }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    NavArrowGlyph(Modifier.size(13.dp), theme.primaryFg)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "START",
+                                        fontFamily = ScBody,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 1.sp,
+                                        color = theme.primaryFg,
+                                    )
+                                }
+                            }
+                            if (route.steps.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    if (showSteps) "hide steps" else "show steps",
+                                    fontFamily = ScBody,
+                                    fontSize = 11.sp,
+                                    color = theme.accent,
+                                    modifier = Modifier.clickable { onToggleSteps() },
+                                )
+                            }
+                        }
+                    }
+                }
+                if (showSteps && !navigating && route.steps.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Column(
+                        Modifier
+                            .heightIn(max = 180.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        route.steps.forEachIndexed { i, step ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Text(
+                                    "${i + 1}",
+                                    fontFamily = ScBody,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = theme.accent,
+                                    modifier = Modifier.width(20.dp),
+                                )
+                                Text(
+                                    step.instruction,
+                                    fontFamily = ScBody,
+                                    fontSize = 12.sp,
+                                    color = theme.foreground,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (step.distanceM > 0) {
+                                    Text(
+                                        formatDistance(step.distanceM),
+                                        fontFamily = ScBody,
+                                        fontSize = 10.sp,
+                                        color = theme.mutedFg,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* ── layers dialog ─────────────────────────────────────────────────────── */
+
+@Composable
+private fun LayersDialog(
+    mapType: String,
+    pitch3d: Boolean,
+    buildings: Boolean,
+    transit: Boolean,
+    biking: Boolean,
+    street: Boolean,
+    onMapType: (String) -> Unit,
+    onPitch: (Boolean) -> Unit,
+    onBuildings: (Boolean) -> Unit,
+    onLayer: (String, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val theme = scColors()
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(theme.card)
+                .padding(20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Map layers",
+                    fontFamily = ScDisplay,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = theme.foreground,
+                )
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.size(24.dp).clickable { onDismiss() }, contentAlignment = Alignment.Center) {
+                    ScCloseIcon(Modifier.size(18.dp), theme.mutedFg)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+
+            Text(
+                "MAP TYPE",
+                fontFamily = ScBody, fontSize = 10.sp, letterSpacing = 1.sp, color = theme.mutedFg,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MAP_TYPES.forEach { (id, label) ->
+                    val active = mapType == id
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) theme.accent.copy(alpha = 0.15f) else theme.background)
+                            .border(
+                                0.5.dp,
+                                (if (active) theme.accent else theme.border).copy(alpha = if (active) 0.7f else 0.4f),
+                                RoundedCornerShape(10.dp),
+                            )
+                            .clickable { onMapType(id) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            label,
+                            fontFamily = ScBody,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (active) theme.accent else theme.mutedFg,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "DETAIL",
+                fontFamily = ScBody, fontSize = 10.sp, letterSpacing = 1.sp, color = theme.mutedFg,
+            )
+            Spacer(Modifier.height(6.dp))
+            LayerToggleRow("3D view (tilt + perspective)", pitch3d) { onPitch(it) }
+            LayerToggleRow("Raised buildings", buildings) { onBuildings(it) }
+
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "OVERLAYS",
+                fontFamily = ScBody, fontSize = 10.sp, letterSpacing = 1.sp, color = theme.mutedFg,
+            )
+            Spacer(Modifier.height(6.dp))
+            LayerToggleRow("Transit — railways", transit) { onLayer("transit", it) }
+            LayerToggleRow("Biking — CyclOSM", biking) { onLayer("biking", it) }
+            LayerToggleRow("Street names overlay", street) { onLayer("street", it) }
+        }
+    }
+}
+
+@Composable
+private fun LayerToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val theme = scColors()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onChange(!checked) }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            fontFamily = ScBody,
+            fontSize = 13.sp,
+            color = theme.foreground,
+            modifier = Modifier.weight(1f),
+        )
+        Box(
+            Modifier
+                .size(width = 40.dp, height = 22.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(if (checked) theme.accent else theme.border.copy(alpha = 0.5f))
+                .padding(2.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(18.dp)
+                    .align(if (checked) Alignment.CenterEnd else Alignment.CenterStart)
+                    .clip(CircleShape)
+                    .background(Color.White),
+            )
+        }
+    }
+}
+
+/* ── region manager (offline downloads) — restyled, same behavior ──────── */
 
 @Composable
 internal fun ScPrimaryButton(label: String, onClick: () -> Unit) {
@@ -254,7 +1258,9 @@ private fun RegionManagerDialog(
                     color = theme.foreground,
                 )
                 Spacer(Modifier.weight(1f))
-                ScIconButton({ m, c -> ScCloseIcon(m, c) }, onDismiss)
+                Box(Modifier.size(24.dp).clickable { onDismiss() }, contentAlignment = Alignment.Center) {
+                    ScCloseIcon(Modifier.size(18.dp), theme.mutedFg)
+                }
             }
             Text(
                 "The live map streams from the internet. Download a region to keep it working fully offline.",

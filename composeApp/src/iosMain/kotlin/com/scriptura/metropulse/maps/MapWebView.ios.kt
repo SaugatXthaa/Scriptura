@@ -9,7 +9,6 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCSignatureOverride
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSData
-import platform.Foundation.NSDictionary
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSNumber
@@ -20,18 +19,26 @@ import platform.Foundation.NSURLRequest
 import platform.Foundation.allHTTPHeaderFields
 import platform.Foundation.create
 import platform.Foundation.stringByReplacingPercentEscapesUsingEncoding
+import platform.WebKit.WKScriptMessageHandlerProtocol
 import platform.WebKit.WKURLSchemeHandlerProtocol
 import platform.WebKit.WKURLSchemeTaskProtocol
+import platform.WebKit.WKUserContentController
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
 import platform.darwin.NSObject
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 
 /* iOS map host: a WKWebView loading the "metropulse://app" origin. Every
  * request under the scheme is served by [MpSchemeHandler] from bundled
  * assets / region files (HTTP Range supported for PMTiles) — live map
  * styles/tiles (https) stream straight from the network without touching
  * the scheme handler. Capacitor-style custom-scheme serving, no extra
- * native framework linked (keeps the IPA shape signing-safe). */
+ * native framework linked (keeps the IPA shape signing-safe).
+ *
+ * v1.9.9: the page renders ONLY the canvas — controls are native Compose.
+ * Bridge: commands via evaluateJavaScript (dispatched to the main thread —
+ * WKWebView requires it); events via the "mp" WKScriptMessageHandler. */
 
 /* plain 6-decimal rounding — String.format is JVM-only, keep this file
  * pure-Kotlin/Native */
@@ -61,10 +68,12 @@ actual fun PlatformMapWebView(
     darkTheme: Boolean,
     bounds: List<Double>,
     reloadKey: Int,
+    bridge: MapBridge,
     modifier: Modifier,
 ) {
     val store = remember { MapRegionStore() }
     val handler = remember { MpSchemeHandler(store) }
+    val messageHandler = remember { MpIosMessageHost(bridge) }
     val pageUrl = mapPageUrl(regionId, mapType, darkTheme, bounds)
     val loaded = remember { mutableStateMapOf<String, Boolean>() }
 
@@ -72,7 +81,17 @@ actual fun PlatformMapWebView(
         factory = {
             val config = WKWebViewConfiguration()
             config.setURLSchemeHandler(handler, "metropulse")
-            WKWebView(CGRectMake(0.0, 0.0, 300.0, 300.0), configuration = config)
+            val content = WKUserContentController()
+            content.addScriptMessageHandler(messageHandler, "mp")
+            config.userContentController = content
+            WKWebView(CGRectMake(0.0, 0.0, 300.0, 300.0), configuration = config).apply {
+                /* evaluateJavaScript must run on the main thread */
+                bridge.evaluator = { js ->
+                    dispatch_async(dispatch_get_main_queue()) {
+                        this@apply.evaluateJavaScript(js, completionHandler = null)
+                    }
+                }
+            }
         },
         modifier = modifier,
         update = { webView ->
@@ -86,6 +105,23 @@ actual fun PlatformMapWebView(
             }
         },
     )
+}
+
+/** JS event receiver: window.webkit.messageHandlers.mp.postMessage(json). */
+@OptIn(ExperimentalForeignApi::class)
+internal class MpIosMessageHost(private val bridge: MapBridge) : NSObject(),
+    WKScriptMessageHandlerProtocol {
+
+    override fun userContentController(
+        userContentController: WKUserContentController,
+        didReceiveScriptMessage: platform.WebKit.WKScriptMessage,
+    ) {
+        runCatching {
+            (didReceiveScriptMessage.body as? NSString)?.let { body ->
+                bridge.onEvent(body.toString())
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalForeignApi::class)

@@ -45,6 +45,14 @@ echo "▸ single-binary bundling (framework-free kt variant)"
 cp "$EXE_IN" "$APP/MetroPulse"
 chmod +x "$APP/MetroPulse"
 cp "$HERE/Support/Info.plist" "$APP/Info.plist"
+# stamp the bundle version from BuildInfo.kt (single source of truth)
+APP_VERSION=$(grep -oE 'VERSION_NAME = "[0-9.]+"' \
+  "$HERE/../composeApp/src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt" \
+  | cut -d '"' -f2 || true)
+if [ -n "$APP_VERSION" ]; then
+  plutil -replace CFBundleShortVersionString -string "$APP_VERSION" "$APP/Info.plist"
+  echo "  version -> $APP_VERSION"
+fi
 
 # home-screen icons (declared in Info.plist CFBundleIcons)
 if [ -d "$HERE/Icons" ]; then

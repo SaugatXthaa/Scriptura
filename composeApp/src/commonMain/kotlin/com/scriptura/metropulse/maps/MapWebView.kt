@@ -3,11 +3,16 @@ package com.scriptura.metropulse.maps
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
-/* Platform WebView hosting the MapLibre GL JS map. The page and all bundled
- * assets are served by the platform interceptor (Android: WebViewClient
- * request interception on a private https origin; iOS: WKURLSchemeHandler on
- * the "metropulse://" scheme). Live map styles/tiles stream from the network
- * when reachable; the page falls back to the offline PMTiles region style. */
+/* Platform map canvas hosting the MapLibre GL engine. CHROME-LESS since
+ * v1.9.9: the page renders ONLY the map (every control is a native Compose
+ * overlay) and communicates through the [MapBridge] — commands in via the
+ * platform JS evaluator, events out via the platform handler (Android:
+ * JavascriptInterface, iOS: WKScriptMessageHandler). The page and all
+ * bundled assets are served by the platform interceptor (Android:
+ * WebViewClient request interception on a private https origin; iOS:
+ * WKURLSchemeHandler on the "metropulse://" scheme). Live map styles/tiles
+ * stream from the network when reachable; the page falls back to the
+ * offline PMTiles region style. */
 
 @Composable
 expect fun PlatformMapWebView(
@@ -19,6 +24,7 @@ expect fun PlatformMapWebView(
     /** west, south, east, north — fit the map on open; empty → world view. */
     bounds: List<Double>,
     reloadKey: Int,
+    bridge: MapBridge,
     modifier: Modifier,
 )
 

@@ -63,6 +63,15 @@ xcrun -sdk iphoneos swiftc \
 
 echo "▸ bundling"
 cp "$HERE/Support/Info.plist" "$APP/Info.plist"
+# stamp the bundle version from BuildInfo.kt (single source of truth) so the
+# Settings page and OTA reports always agree with the Kotlin VERSION_NAME
+APP_VERSION=$(grep -oE 'VERSION_NAME = "[0-9.]+"' \
+  "$HERE/../composeApp/src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt" \
+  | cut -d '"' -f2 || true)
+if [ -n "$APP_VERSION" ]; then
+  plutil -replace CFBundleShortVersionString -string "$APP_VERSION" "$APP/Info.plist"
+  echo "  version -> $APP_VERSION"
+fi
 # profiles with a SPECIFIC application-identifier (non-wildcard, e.g. an
 # in-house MDM profile for one exact app id) require the app bundle id to
 # match — override it at packaging time, BEFORE the sanity check below

@@ -2,6 +2,7 @@ package com.scriptura.metropulse.maps
 
 import android.annotation.SuppressLint
 import android.graphics.Color
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -18,7 +19,11 @@ import java.io.ByteArrayInputStream
  * "appassets.metropulse.local". Every request for that host is intercepted
  * and served from bundled assets / region files (with HTTP Range support for
  * PMTiles); live map styles/tiles (https) stream from the network untouched.
- * The same pattern the official WebViewAssetLoader uses. */
+ *
+ * v1.9.9: the page renders ONLY the map canvas — all controls are native
+ * Compose. The bridge: commands go out via evaluateJavascript (marshalled to
+ * the UI thread — WebView requires it); events come in through the
+ * "MpHost" JavascriptInterface. */
 
 private const val MAP_HOST = "appassets.metropulse.local"
 private const val SCHEME = "https"
@@ -31,13 +36,14 @@ actual fun PlatformMapWebView(
     darkTheme: Boolean,
     bounds: List<Double>,
     reloadKey: Int,
+    bridge: MapBridge,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
     val store = remember { MapRegionStore() }
     val client = remember { MapInterceptorClient(store) }
     val pageUrl = mapPageUrl(regionId, mapType, darkTheme, bounds)
-    val background = if (isSystemInDarkTheme()) Color.rgb(11, 16, 32) else Color.rgb(247, 243, 236)
+    val background = if (darkTheme) Color.rgb(11, 16, 32) else Color.rgb(247, 243, 236)
 
     AndroidView(
         factory = { ctx ->
@@ -48,12 +54,23 @@ actual fun PlatformMapWebView(
                 settings.allowContentAccess = false
                 settings.loadWithOverviewMode = true
                 settings.useWideViewPort = true
+                settings.setSupportZoom(false)
+                settings.builtInZoomControls = false
+                settings.displayZoomControls = false
                 webViewClient = client
                 setBackgroundColor(background)
+                /* JS → Kotlin event channel. The proxy is captured into the
+                 * bridge evaluator AFTER the WebView exists (see below). */
+                addJavascriptInterface(MpAndroidHost(bridge), "MpHost")
             }
         },
         modifier = modifier,
         update = { webView ->
+            /* install the evaluator once — marshalled to the UI thread via
+             * WebView.post (evaluateJavascript must run on the main thread) */
+            if (bridge.evaluator == null) {
+                bridge.evaluator = { js -> webView.post { webView.evaluateJavascript(js, null) } }
+            }
             val last = webView.tag as? String
             if (last != pageUrl) {
                 webView.tag = pageUrl
@@ -61,6 +78,14 @@ actual fun PlatformMapWebView(
             }
         },
     )
+}
+
+/** JS event receiver — every canvas event lands here on the UI thread. */
+internal class MpAndroidHost(private val bridge: MapBridge) {
+    @JavascriptInterface
+    fun onEvent(json: String) {
+        runCatching { bridge.onEvent(json) }
+    }
 }
 
 internal fun mapPageUrl(

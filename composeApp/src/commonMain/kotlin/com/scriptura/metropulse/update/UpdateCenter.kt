@@ -5,8 +5,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.scriptura.metropulse.core.CrashBox
 import com.scriptura.metropulse.core.SettingsStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /* In-app OTA updates: the app polls its own GitHub releases for a newer build.
  * Android installs the downloaded APK via the system installer; iOS opens the
@@ -67,43 +69,59 @@ object UpdateCenter {
         if (status is UpdateStatus.Available) showPrompt = true
     }
 
-    /** Queries GitHub for all releases and compares VERSION NUMBERS.
+    /** Queries GitHub and compares VERSION NUMBERS.
      *  The prompt must only fire when the newest published version is
      *  strictly greater than the installed one — same-version builds
-     *  (dev-build refreshes) never nag. */
-    suspend fun check() = mutex.withLock {
-        status = UpdateStatus.Checking
-        // never let a failed check abort the app: this runs inside a root
-        // LaunchedEffect on every launch — an uncaught exception there
-        // crashes the whole process instead of just skipping the update.
-        try {
-            // forensic marker: the exact instant the first network request of
-            // the session goes out (Android actual of markStage is a no-op)
-            CrashBox.markStage("ota-net")
-            val json = httpGetString("$RELEASES_API?per_page=30", 15_000)
-            val rels = json?.let(::parseAllReleases).orEmpty()
-            if (rels.isEmpty()) {
+     *  (dev-build refreshes) never nag.
+     *
+     *  v1.9.9 hardening (network-triggered kill window): the whole check
+     *  runs on Dispatchers.Default — never the UI thread — and the fetch
+     *  uses /releases/latest (a few KB) instead of the ~100 KB 30-release
+     *  array, shrinking the online parse window by orders of magnitude. */
+    suspend fun check() = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            status = UpdateStatus.Checking
+            // never let a failed check abort the app: this runs inside a root
+            // LaunchedEffect on every launch — an uncaught exception there
+            // crashes the whole process instead of just skipping the update.
+            // Throwable (not Exception): a Kotlin/Native Error subclass must
+            // never escape a startup coroutine either.
+            try {
+                // forensic marker: the exact instant the first network request
+                // of the session goes out (Android actual of markStage is a
+                // no-op)
+                CrashBox.markStage("ota-net")
+                val json = httpGetString("$RELEASES_API/latest", 15_000)
+                CrashBox.markStage("ota-recv")
+                val rels = if (json.isNullOrBlank()) {
+                    emptyList()
+                } else {
+                    runCatching { parseAllReleases(json) }.getOrDefault(emptyList())
+                }
+                CrashBox.markStage("ota-parse")
+                if (rels.isEmpty()) {
+                    status = UpdateStatus.Failed("Couldn't reach GitHub releases — check your connection.")
+                    return@withLock
+                }
+                // pick the release carrying the highest version number
+                val best = rels.maxByOrNull { parseVersion(it.version) ?: -1 }
+                release = best
+                val latest = best?.version?.let(::parseVersion)
+                val current = parseVersion(BuildInfo.VERSION_NAME)
+                status = if (latest != null && current != null && latest > current) {
+                    UpdateStatus.Available
+                } else {
+                    release = null // nothing actionable — hide the INSTALL affordances too
+                    UpdateStatus.UpToDate
+                }
+            } catch (t: Throwable) {
                 status = UpdateStatus.Failed("Couldn't reach GitHub releases — check your connection.")
-                return
             }
-            // pick the release carrying the highest version number
-            val best = rels.maxByOrNull { parseVersion(it.version) ?: -1 }
-            release = best
-            val latest = best?.version?.let(::parseVersion)
-            val current = parseVersion(BuildInfo.VERSION_NAME)
-            status = if (latest != null && current != null && latest > current) {
-                UpdateStatus.Available
-            } else {
-                release = null // nothing actionable — hide the INSTALL affordances too
-                UpdateStatus.UpToDate
-            }
-        } catch (e: Exception) {
-            status = UpdateStatus.Failed("Couldn't reach GitHub releases — check your connection.")
+            // forensic marker: the OTA check survived its network window.
+            // Without this the last stage stays "ota-net" and every later
+            // silent kill reads as if it happened during the network call.
+            CrashBox.markStage("ota-done")
         }
-        // forensic marker: the OTA check survived its network window. Without
-        // this the last stage stays "ota-net" and every later silent kill
-        // reads as if it happened during the network call.
-        CrashBox.markStage("ota-done")
     }
 
     /** Numeric encoding of "major.minor.patch" for ordering; null when

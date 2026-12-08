@@ -255,7 +255,7 @@ jobs:
 
           If a re-signed IPA runs fine in Airplane Mode but dies when the device is online (no exception, no signal, memory healthy), that is CONFIRMED to be Apple's online certificate validation rejecting the signing certificate — no app update can change it. Install with YOUR OWN free Apple ID instead: ./iosApp/install-with-xtool.sh MetroPulse-${VERSION}-kt.ipa from a PC (or AltStore/Sideloadly). Shared/bought certificates are banned server-side and always die online.
 
-          v${VERSION} also fixes Maps: the bundled demo region (Liechtenstein) now ships inside the app, so the map renders a real offline map out of the box; the misleading "Region data not found" bubble on fresh installs is gone (clean download-a-region guidance instead); and the live map auto-switches to the downloaded region if the network drops mid-session. The auto update check moved to 6 s after launch.
+          v${VERSION} Maps is rebuilt as a full Google/Apple-Maps-class screen: the canvas is full-bleed edge-to-edge, every control is NATIVE (no web chrome) — floating search pill with live results (Photon geocoder + offline region matches), my-location GPS dot, place cards with reverse geocoding, turn-by-turn directions (OSRM/BRouter) with route line + step list, voice-guided navigation (TTS), map types Default/Satellite/Terrain, 3D tilt + raised buildings, Transit/Biking/Street overlays, compass, native scale bar and the offline region manager. The launcher OTA check is also hardened (Throwable-safe, parse-guarded, extra forensic stage marks).
           NOTE
           )
           gh release view dev-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \

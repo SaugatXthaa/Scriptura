@@ -30,7 +30,7 @@ private const val KEY_T0 = "mp_t0"
  * "boot-ui" between the UIApplicationMain bootstrap and the first
  * composition. A leftover foreground stage with no crash keys means the
  * process died without leaving an app-level exception trace. */
-private val FOREGROUND_STAGES = setOf("boot", "boot-ui", "compose", "active", "ui-ready", "ota-start", "ota-net", "ota-done")
+private val FOREGROUND_STAGES = setOf("boot", "boot-ui", "compose", "active", "ui-ready", "ota-start", "ota-net", "ota-recv", "ota-parse", "ota-done")
 
 /* A silent foreground death (SIGKILL class — no exception, no signal) is
  * ROUTINE: the user swiped the app away, the host container was killed
