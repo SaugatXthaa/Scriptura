@@ -44,8 +44,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -116,6 +120,12 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
     var myLocationOn by remember { mutableStateOf(false) }
     var myLoc by remember { mutableStateOf(doubleArrayOf(0.0, 0.0)) }
     var locationJob by remember { mutableStateOf<Job?>(null) }
+    // navigation HUD state (Google-Maps-class turn-by-turn)
+    var nav by remember { mutableStateOf<NavInfo?>(null) }
+    var speedKmh by remember { mutableStateOf(0f) }
+    var voiceOn by remember { mutableStateOf(true) }
+    var lastFixMark by remember { mutableStateOf<kotlin.time.TimeSource.Monotonic.ValueTimeMark?>(null) }
+    var lastFixLoc by remember { mutableStateOf(doubleArrayOf(0.0, 0.0)) }
 
     /* overlays + 3D */
     var layerTransit by remember { mutableStateOf(false) }
@@ -142,15 +152,19 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
         }
         routeLoading = true
         routeError = null
+        val regionForRouting = if (controller.isInstalled(selectedId)) selectedId else null
         scope.launch {
             val fetched = runCatching {
-                MapRouting.route(profile, from.first, from.second, to.first, to.second)
+                MapRouting.route(profile, from.first, from.second, to.first, to.second, regionForRouting)
             }.getOrNull()
             routeLoading = false
             if (fetched == null) {
-                routeError = "Couldn't find a route — check your connection."
+                routeError = "Couldn't find a route — connect to the internet, or download this region for offline routing."
             } else {
                 route = fetched
+                if (fetched.offline) {
+                    toast = "Offline route — computed on your phone"
+                }
                 bridge.route(fetched.geojson, fetched.bounds)
                 showSteps = false
             }
@@ -159,21 +173,40 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
 
     fun stopNavigation() {
         navigating = false
+        nav = null
+        speedKmh = 0f
         guidance.stop()
         location.stop()
+    }
+
+    fun onFix(lat: Double, lng: Double, follow: Boolean) {
+        myLoc[0] = lat; myLoc[1] = lng
+        bridge.myLocation(lng, lat, follow = follow)
+        // speed from consecutive fixes (m/s → km/h), smoothed
+        val mark = kotlin.time.TimeSource.Monotonic.markNow()
+        val prevMark = lastFixMark
+        val prev = lastFixLoc
+        if (prevMark != null && (prev[0] != 0.0 || prev[1] != 0.0)) {
+            val dt = prevMark.elapsedNow().inWholeMilliseconds / 1000.0
+            if (dt > 0.5 && dt < 30.0) {
+                val mps = haversineM(prev[0], prev[1], lat, lng) / dt
+                val kmh = (mps * 3.6).toFloat()
+                speedKmh = if (kmh < 3f) 0f else (speedKmh * 0.6f + kmh * 0.4f).coerceAtMost(200f)
+            }
+        }
+        lastFixMark = mark
+        lastFixLoc[0] = lat; lastFixLoc[1] = lng
+        if (navigating) {
+            guidance.onLocation(lat, lng, route)
+            nav = guidance.navInfo(lat, lng, route)
+            bridge.flyToCam(lng, lat, zoom = 17.0, bearing = 0.0, pitch = 45.0, duration = 500)
+        }
     }
 
     fun beginMyLocation() {
         myLocationOn = true
         locationJob = scope.launch {
-            location.start { lat, lng, _, _ ->
-                myLoc[0] = lat; myLoc[1] = lng
-                bridge.myLocation(lng, lat, follow = false)
-                if (navigating) {
-                    guidance.onLocation(lat, lng, route)
-                    bridge.flyToCam(lng, lat, zoom = 17.0, bearing = 0.0, pitch = 45.0, duration = 500)
-                }
-            }
+            location.start { lat, lng, _, _ -> onFix(lat, lng, follow = false) }
         }
         toast = "Finding your location…"
     }
@@ -181,14 +214,11 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
     fun startNavigation() {
         val r = route ?: return
         navigating = true
+        nav = null
         guidance.begin(r)
+        if (!voiceOn) guidance.mute()
         locationJob = scope.launch {
-            location.start { lat, lng, _, _ ->
-                myLoc[0] = lat; myLoc[1] = lng
-                bridge.myLocation(lng, lat, follow = true)
-                guidance.onLocation(lat, lng, r)
-                bridge.flyToCam(lng, lat, zoom = 17.0, bearing = 0.0, pitch = 45.0, duration = 500)
-            }
+            location.start { lat, lng, _, _ -> onFix(lat, lng, follow = true) }
         }
     }
 
@@ -294,8 +324,9 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
 
     Box(Modifier.fillMaxSize().background(theme.background)) {
 
-        /* the canvas — FULL BLEED, edge to edge */
-        PlatformMapWebView(
+        /* the canvas — NATIVE map engine, full bleed edge to edge
+         * (Android: MapLibre Native · iOS: Apple MapKit) */
+        PlatformMapCanvas(
             regionId = if (controller.isInstalled(selectedId)) selectedId.orEmpty() else "",
             mapType = mapType,
             darkTheme = dark,
@@ -307,7 +338,31 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
         )
 
+        /* ── NAVIGATION HUD (Google-Maps-class turn-by-turn) ────────── */
+        if (navigating) {
+            NavigationHud(
+                nav = nav,
+                speedKmh = speedKmh,
+                voiceOn = voiceOn,
+                onToggleVoice = {
+                    voiceOn = !voiceOn
+                    if (voiceOn) guidance.unmute() else guidance.mute()
+                },
+                onEnd = { stopNavigation(); navigating = false },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        }
+
         /* ── TOP: close + search pill + results dropdown ────────────── */
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !navigating,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -336,7 +391,7 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
                     Box(Modifier.weight(1f)) {
                         if (query.isEmpty()) {
                             Text(
-                                "Search places, streets, cities…",
+                                "Search Maps",
                                 fontFamily = ScBody,
                                 fontSize = 14.sp,
                                 color = theme.mutedFg,
@@ -441,10 +496,17 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
             }
         }
 
+        }
+
         /* ── RIGHT: control stack ───────────────────────────────────── */
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !navigating,
+            modifier = Modifier.align(Alignment.CenterEnd),
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
         Column(
             Modifier
-                .align(Alignment.CenterEnd)
                 .padding(end = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -482,6 +544,8 @@ fun MapsScreen(dark: Boolean, onClose: () -> Unit) {
                     tint = theme.foreground,
                 ) { bridge.resetNorth() }
             }
+        }
+
         }
 
         /* ── scale bar (bottom-left) ────────────────────────────────── */
@@ -814,6 +878,163 @@ private fun NavArrowGlyph(m: Modifier, c: Color) {
 
 /* ── place card ────────────────────────────────────────────────────────── */
 
+/* ── navigation HUD (turn-by-turn) ─────────────────────────────────────── */
+
+@Composable
+private fun NavigationHud(
+    nav: NavInfo?,
+    speedKmh: Float,
+    voiceOn: Boolean,
+    onToggleVoice: () -> Unit,
+    onEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val theme = scColors()
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // instruction banner — Google-style rounded card
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF1A73E8))
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NavArrowGlyph(Modifier.size(22.dp), Color.White)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    nav?.instruction ?: "Navigating…",
+                    fontFamily = ScBody,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 2,
+                )
+                if (nav != null && !nav.arrived && nav.distanceToStepM > 5.0) {
+                    Text(
+                        "in " + formatDistance(nav.distanceToStepM),
+                        fontFamily = ScBody,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.85f),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        // bottom-of-banner strip: remaining + ETA-ish + voice + end
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(theme.card)
+                .border(0.5.dp, theme.border.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    nav?.remainingM?.let { formatDistance(it) } ?: "—",
+                    fontFamily = ScDisplay,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = theme.foreground,
+                )
+                Text(
+                    "remaining",
+                    fontFamily = ScBody,
+                    fontSize = 10.sp,
+                    color = theme.mutedFg,
+                )
+            }
+            // voice toggle
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(if (voiceOn) theme.accent.copy(alpha = 0.15f) else theme.background)
+                    .border(
+                        0.5.dp,
+                        (if (voiceOn) theme.accent else theme.border).copy(alpha = 0.6f),
+                        CircleShape,
+                    )
+                    .clickable { onToggleVoice() },
+                contentAlignment = Alignment.Center,
+            ) {
+                ScSpeakerGlyph(Modifier.size(18.dp), if (voiceOn) theme.accent else theme.mutedFg)
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFFEF4444))
+                    .clickable { onEnd() }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    "End",
+                    fontFamily = ScBody,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+            }
+        }
+        // speed badge
+        if (speedKmh > 1f) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(theme.card.copy(alpha = 0.95f))
+                    .border(0.5.dp, theme.border.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text(
+                    speedKmh.toInt().toString(),
+                    fontFamily = ScDisplay,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = theme.foreground,
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "km/h",
+                    fontFamily = ScBody,
+                    fontSize = 10.sp,
+                    color = theme.mutedFg,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScSpeakerGlyph(m: Modifier, c: Color) {
+    Canvas(m) {
+        val w = size.width
+        val h = size.height
+        val body = Path().apply {
+            moveTo(w * 0.05f, h * 0.40f)
+            lineTo(w * 0.28f, h * 0.40f)
+            lineTo(w * 0.52f, h * 0.20f)
+            lineTo(w * 0.52f, h * 0.80f)
+            lineTo(w * 0.28f, h * 0.60f)
+            lineTo(w * 0.05f, h * 0.60f)
+            close()
+        }
+        drawPath(body, c)
+        if (w > 0) {
+            val stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+            drawArc(c, startAngle = -55f, sweepAngle = 55f, useCenter = false,
+                topLeft = Offset(w * 0.50f, h * 0.32f), size = Size(w * 0.30f, h * 0.36f), style = stroke)
+        }
+    }
+}
+
 @Composable
 private fun PlaceCard(
     place: MapSearchResult?,
@@ -870,24 +1091,63 @@ private fun PlaceCard(
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(theme.primary)
-                .clickable { onDirections() }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            NavArrowGlyph(Modifier.size(14.dp), theme.primaryFg)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                "Directions",
-                fontFamily = ScBody,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = theme.primaryFg,
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(theme.primary)
+                    .clickable { onDirections() }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NavArrowGlyph(Modifier.size(14.dp), theme.primaryFg)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "Directions",
+                    fontFamily = ScBody,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = theme.primaryFg,
+                )
+            }
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, theme.border.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    .clickable {
+                        com.scriptura.metropulse.core.shareText(
+                            place.name + "\n" + place.detail + "\n" +
+                                "https://www.google.com/maps/search/?api=1&query=" +
+                                place.lat + "," + place.lng,
+                        )
+                    }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ScShareGlyph(Modifier.size(13.dp), theme.foreground)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "Share",
+                    fontFamily = ScBody,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = theme.foreground,
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun ScShareGlyph(m: Modifier, c: Color) {
+    Canvas(m) {
+        // three-node share glyph (lucide Share-2)
+        val stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+        drawCircle(c, 2.1.dp.toPx(), center = Offset(size.width * 0.82f, size.height * 0.18f), style = stroke)
+        drawCircle(c, 2.1.dp.toPx(), center = Offset(size.width * 0.82f, size.height * 0.82f), style = stroke)
+        drawCircle(c, 2.1.dp.toPx(), center = Offset(size.width * 0.18f, size.height * 0.50f), style = stroke)
+        drawLine(c, Offset(size.width * 0.18f, size.height * 0.50f), Offset(size.width * 0.82f, size.height * 0.18f), stroke.width, StrokeCap.Round)
+        drawLine(c, Offset(size.width * 0.18f, size.height * 0.50f), Offset(size.width * 0.82f, size.height * 0.82f), stroke.width, StrokeCap.Round)
     }
 }
 
@@ -971,13 +1231,30 @@ private fun RoutePanel(
             route != null -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column {
-                        Text(
-                            formatDistance(route.distanceM),
-                            fontFamily = ScDisplay,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = theme.foreground,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                formatDistance(route.distanceM),
+                                fontFamily = ScDisplay,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = theme.foreground,
+                            )
+                            if (route.offline) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "OFFLINE ROUTE",
+                                    fontFamily = ScBody,
+                                    fontSize = 8.5.sp,
+                                    letterSpacing = 1.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = theme.accent,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(theme.accent.copy(alpha = 0.12f))
+                                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
                         Text(
                             formatDuration(route.durationS),
                             fontFamily = ScBody,

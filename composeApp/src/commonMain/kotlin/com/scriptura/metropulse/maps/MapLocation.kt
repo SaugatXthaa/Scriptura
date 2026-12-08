@@ -29,6 +29,14 @@ expect class MapTts() {
 
 /* ── Turn-by-turn voice guidance ───────────────────────────────────────── */
 
+/** One frame of navigation state for the native HUD. */
+data class NavInfo(
+    val instruction: String,
+    val distanceToStepM: Double,
+    val remainingM: Double,
+    val arrived: Boolean,
+)
+
 class VoiceGuidance(private val tts: MapTts) {
 
     private var steps: List<RouteStep> = emptyList()
@@ -78,6 +86,32 @@ class VoiceGuidance(private val tts: MapTts) {
 
     private var nextAnnounced = false
 
+    /** Live turn-by-turn state for the native navigation HUD: the upcoming
+     *  instruction, how far to it, and how far remains to the destination
+     *  (sum of the not-yet-passed steps). Null before any fix or after the
+     *  last step. */
+    fun navInfo(lat: Double, lng: Double, route: MapRoute?): NavInfo? {
+        if (steps.isEmpty()) return null
+        if (nextIdx >= steps.size) {
+            return NavInfo(
+                instruction = "You have arrived at your destination",
+                distanceToStepM = 0.0,
+                remainingM = 0.0,
+                arrived = true,
+            )
+        }
+        val next = steps[nextIdx]
+        val d = haversineM(lat, lng, next.lat, next.lng)
+        var remaining = 0.0
+        for (i in nextIdx until steps.size) remaining += steps[i].distanceM
+        return NavInfo(
+            instruction = next.instruction,
+            distanceToStepM = d,
+            remainingM = remaining,
+            arrived = false,
+        )
+    }
+
     fun stop() {
         nextAnnounced = false
         steps = emptyList()
@@ -86,8 +120,15 @@ class VoiceGuidance(private val tts: MapTts) {
         tts.stop()
     }
 
+    private var muted = false
+
+    /** Silences voice announcements (navigation HUD speaker toggle). */
+    fun mute() { muted = true }
+
+    fun unmute() { muted = false }
+
     private fun speak(text: String) {
-        runCatching { tts.speak(text) }
+        if (!muted) runCatching { tts.speak(text) }
     }
 }
 

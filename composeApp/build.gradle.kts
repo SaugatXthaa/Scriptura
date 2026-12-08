@@ -58,6 +58,10 @@ kotlin {
         androidMain.dependencies {
             implementation("androidx.activity:activity-compose:1.9.2")
             implementation("androidx.core:core-ktx:1.13.1")
+            implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
+            /* NATIVE map engine (no webview): MapLibre Native renders the
+             * vector basemap, PMTiles offline regions, 3D buildings. */
+            implementation("org.maplibre.gl:android-sdk:11.11.0")
         }
     }
 }

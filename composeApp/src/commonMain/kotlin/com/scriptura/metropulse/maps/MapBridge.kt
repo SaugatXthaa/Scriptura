@@ -59,31 +59,27 @@ class MapBridge(private val scope: kotlinx.coroutines.CoroutineScope) {
     /* set by MapsScreen: map tapped (reverse geocode → place card) */
     var onMapTap: ((MapTapEvent) -> Unit)? = null
 
-    /* ── platform plumbing (installed by the platform WebView host) ── */
+    /* ── platform plumbing (installed by the NATIVE map canvas) ───────
+     * v1.10.0: the canvas is a real native map engine on both platforms
+     * (Android: MapLibre Native; iOS: Apple MapKit) — no webview, no JS.
+     * The platform canvas installs [nativeHandler] and receives every
+     * command as its raw JSON payload. */
 
-    /** Platform sets this to evaluate JS on the map page. */
-    var evaluator: ((js: String) -> Unit)? = null
+    /** Platform sets this to receive bridge commands (raw op JSON). */
+    var nativeHandler: ((json: String) -> Unit)? = null
 
     private val preReadyQueue = mutableListOf<String>()
 
-    /* ── commands (common → JS) ─────────────────────────────────────── */
+    /* ── commands (common → native canvas) ──────────────────────────── */
 
     private fun send(json: String) {
         if (!mapReady) {
             preReadyQueue += json
             return
         }
-        val js = "MpMapCmd(" + jsLiteral(json) + ")"
-        try { evaluator?.invoke(js) } catch (_: Throwable) { }
+        val h = nativeHandler ?: return
+        try { h(json) } catch (_: Throwable) { }
     }
-
-    /** JSON-in-JS-single-quotes: escape backslash, quote and newlines. */
-    private fun jsLiteral(s: String): String = "'" +
-        s.replace("\\", "\\\\")
-            .replace("'", "\\'")
-            .replace("\n", "\\n")
-            .replace("\r", "\\r") +
-        "'"
 
     fun flushQueue() {
         mapReady = true

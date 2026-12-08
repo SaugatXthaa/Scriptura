@@ -42,17 +42,24 @@ data class MapRoute(
     /** west, south, east, north — camera fit for the whole line. */
     val bounds: List<Double>,
     val steps: List<RouteStep>,
+    /** true when the route was computed ON THE PHONE (offline router). */
+    val offline: Boolean = false,
 )
 
 object MapRouting {
 
-    /** Fetches a route; null when every provider failed (offline / no data). */
+    /** Fetches a route; null when every provider failed (offline / no data).
+     *  When [regionId] names an installed offline region, the on-phone router
+     *  (OfflineRouter — Vela-style offline routing) is the final fallback, so
+     *  routes, distances, ETAs, steps and voice guidance keep working with
+     *  no internet at all. */
     suspend fun route(
         profile: RouteProfile,
         fromLat: Double, fromLng: Double,
         toLat: Double, toLng: Double,
+        regionId: String? = null,
     ): MapRoute? = withContext(Dispatchers.Default) {
-        when (profile) {
+        val online = when (profile) {
             RouteProfile.DRIVE ->
                 osrm(fromLat, fromLng, toLat, toLng, profile)
                     ?: brouter(fromLat, fromLng, toLat, toLng, profile, "car-fast")
@@ -63,6 +70,11 @@ object MapRouting {
                 brouter(fromLat, fromLng, toLat, toLng, profile, "fastbike")
                     ?: osrm(fromLat, fromLng, toLat, toLng, profile)
         }
+        if (online != null) return@withContext online
+        // offline fallback — route on the phone from the region's road graph
+        val region = regionId?.takeUnless { it.isBlank() } ?: return@withContext null
+        val path = MapRegionStore().regionFilePath(region, "map") ?: return@withContext null
+        OfflineRouter.route(profile, path, fromLat, fromLng, toLat, toLng)
     }
 
     /* ── OSRM (driving) ─────────────────────────────────────────────── */
