@@ -8,7 +8,6 @@ import kotlinx.cinterop.cstr
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.toCValues
 import platform.Foundation.NSBundle
-import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSStringFromClass
 import platform.Foundation.NSUserDefaults
 import platform.UIKit.UIApplication
@@ -20,6 +19,7 @@ import platform.UIKit.UIResponderMeta
 import platform.UIKit.UIScreen
 import platform.UIKit.UIWindow
 import kotlin.native.concurrent.Worker
+import kotlin.time.TimeSource
 import platform.posix.sleep
 
 /* Pure Kotlin/Native iOS entry — drives the FRAMEWORK-FREE single-binary IPA
@@ -41,45 +41,64 @@ import platform.posix.sleep
  *
  * The UIKit bootstrap uses the classic UIApplicationMain lifecycle with the
  * delegate class name, mirroring what the Swift shell does for the standard
- * IPA (crash black box install, stage markers, 1 Hz heartbeat). */
+ * IPA (crash black box install, stage markers, heartbeat). */
 
-/* Strong process-lifetime references. UIApplication.delegate is
+/* Strong process-lifetime reference. UIApplication.delegate is
  * unsafe_unretained and the window must outlive didFinishLaunching, so the
  * window is retained by the delegate's UIApplicationDelegateProtocol window
- * property AND by the Kotlin delegate singleton UIApplicationMain creates. */
-private val heartbeat = Worker.start().apply {
-    executeAfter(0L) {
-        while (true) {
-            try {
-                val up = NSProcessInfo.processInfo.systemUptime
-                NSUserDefaults.standardUserDefaults.setObject(
-                    "t=${up.toLong()}s stage=alive", "mp_hb"
-                )
-                NSUserDefaults.standardUserDefaults.synchronize()
-            } catch (_: Throwable) {
-                // never let the heartbeat kill the app
+ * property AND by the Kotlin delegate singleton UIApplicationMain creates.
+ * The heartbeat worker is started EXPLICITLY from main() only AFTER the
+ * forensic rotation below — so its first tick can never overwrite the
+ * previous run's last heartbeat before it is rotated into mp_hb_prev. */
+private var heartbeatWorker: Worker? = null
+
+private fun startHeartbeat() {
+    heartbeatWorker = Worker.start().apply {
+        executeAfter(0L) {
+            /* Session uptime from kotlin.time.TimeSource.Monotonic — NOT
+             * NSProcessInfo.systemUptime, which measures since the PHONE
+             * booted and made every forensic verdict unreadable
+             * ("t=41231s" was device uptime, not the session's). */
+            val startMark = TimeSource.Monotonic.markNow()
+            while (true) {
+                try {
+                    val tMs = startMark.elapsedNow().inWholeMilliseconds
+                    // mirror the live stage (written by this entry, the Swift
+                    // shell, or the OTA coroutine) into the heartbeat record,
+                    // same as the Swift shell does on the standard IPA
+                    val stage = NSUserDefaults.standardUserDefaults.stringForKey("mp_stage") ?: "boot"
+                    NSUserDefaults.standardUserDefaults.setObject(
+                        "t=${tMs}ms stage=$stage", "mp_hb"
+                    )
+                    NSUserDefaults.standardUserDefaults.synchronize()
+                } catch (_: Throwable) {
+                    // never let the heartbeat kill the app
+                }
+                sleep(1u)
             }
-            sleep(1u)
         }
     }
 }
 
 fun main() {
-    // Force the heartbeat worker up before anything risky runs.
-    heartbeat
-
     // Crash black box FIRST — before anything can throw (same order the Swift
     // shell uses on the standard IPA).
     CrashBox.install()
 
     val d = NSUserDefaults.standardUserDefaults
-    // Rotate the previous run's stage into the forensic slot — the Swift shell
-    // does this on the standard IPA; Kotlin owns the whole lifecycle here.
-    d.objectForKey("mp_stage")?.let { prev -> d.setObject(prev, "mp_prev_stage") }
+    // Rotate the previous run's forensic evidence BEFORE this run's heartbeat
+    // starts: stage → mp_prev_stage, last heartbeat → mp_hb_prev. collect()
+    // reads the rotated slots, so the verdict always describes the run that
+    // actually died — never this run's first ticks.
+    d.objectForKey("mp_stage")?.let { prev -> d.setObject(prev, forKey = "mp_prev_stage") }
+    d.stringForKey("mp_hb")?.let { prev -> d.setObject(prev, forKey = "mp_hb_prev") }
     // Stamp the build version so every forensic verdict names the exact IPA.
     (NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String)
-        ?.let { ver -> d.setObject(ver, "mp_ver") }
+        ?.let { ver -> d.setObject(ver, forKey = "mp_ver") }
     CrashBox.markStage("boot")
+
+    // 1 Hz process-uptime heartbeat with live stage mirror.
+    startHeartbeat()
 
     // Classic UIApplication lifecycle: UIApplicationMain instantiates
     // MetroAppDelegate and drives didFinishLaunching / didBecomeActive /

@@ -39,6 +39,7 @@ import com.scriptura.metropulse.maps.MapsScreen
 import com.scriptura.metropulse.audio.MicSource
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
 import com.scriptura.metropulse.core.CrashBox
+import kotlinx.coroutines.withTimeoutOrNull
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.ScBody
@@ -126,15 +127,26 @@ fun App() {
     val theme = scripturaTheme(dark)
 
     /* In-app OTA updates: attach persistence and (when enabled) silently
-     * check GitHub for a newer build once per launch, then offer to install. */
+     * check GitHub for a newer build once per launch, then offer to install.
+     * The whole check is capped at 20 s and "ota-done" is written in a
+     * finally — so the forensic stage can never stay parked on "ota-start"
+     * for the rest of the session (a kill inside that window used to read
+     * exactly like a silent crash at startup). */
     LaunchedEffect(Unit) {
-        CrashBox.markStage("ota-start")
-        UpdateCenter.attach(settings)
-        if (UpdateCenter.autoCheck) {
-            UpdateCenter.check()
-            UpdateCenter.maybeShowPrompt()
+        try {
+            CrashBox.markStage("ota-start")
+            UpdateCenter.attach(settings)
+            if (UpdateCenter.autoCheck) {
+                withTimeoutOrNull(20_000) {
+                    UpdateCenter.check()
+                    UpdateCenter.maybeShowPrompt()
+                }
+            }
+        } catch (_: Throwable) {
+            // a failed update check must never take the app down
+        } finally {
+            CrashBox.markStage("ota-done")
         }
-        CrashBox.markStage("ota-done")
     }
 
     fun openChapter(bookId: String, chapter: Int) {

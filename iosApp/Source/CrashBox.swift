@@ -28,6 +28,7 @@ enum CrashBox {
     static let kStage = "mp_stage"
     static let kPrevStage = "mp_prev_stage"
     static let kHb = "mp_hb"
+    static let kHbPrev = "mp_hb_prev"
     static let kSig = "mp_sig"
     static let kVer = "mp_ver"
 
@@ -48,6 +49,14 @@ enum CrashBox {
             d.set(prev, forKey: kPrevStage)
         } else {
             d.removeObject(forKey: kPrevStage)
+        }
+        // rotate the previous run's LAST heartbeat into the forensic slot
+        // BEFORE startHeartbeat() can overwrite it — collect() reads kHbPrev,
+        // so the verdict always describes the run that actually died
+        if let hb = d.string(forKey: kHb) {
+            d.set(hb, forKey: kHbPrev)
+        } else {
+            d.removeObject(forKey: kHbPrev)
         }
         d.set("boot", forKey: kStage)
         // stamp the build version so every forensic verdict names the exact

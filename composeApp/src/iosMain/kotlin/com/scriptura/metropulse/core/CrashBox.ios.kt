@@ -1,19 +1,21 @@
 package com.scriptura.metropulse.core
 
+import platform.Foundation.NSBundle
 import platform.Foundation.NSUserDefaults
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.setUnhandledExceptionHook
 
 /* iOS crash black box backed by NSUserDefaults (survives process death when
  * synchronized before the abort). The Swift shell (iosApp/Source/CrashBox.swift)
- * captures ObjC NSExceptions, POSIX signal deaths, a 1 Hz heartbeat
- * (uptime + jetsam headroom) and the lifecycle stage; this side captures
+ * captures ObjC NSExceptions, POSIX signal deaths, a heartbeat (session
+ * uptime + jetsam headroom) and the lifecycle stage; this side captures
  * uncaught Kotlin exceptions. collect() assembles the forensic verdict. */
 
 private const val KEY_CRASH_KOTLIN = "mp_crash_kotlin"
 private const val KEY_CRASH_OBJC = "mp_crash_objc"
 private const val KEY_SIG = "mp_sig"
 private const val KEY_HB = "mp_hb"
+private const val KEY_HB_PREV = "mp_hb_prev"
 private const val KEY_PREV_STAGE = "mp_prev_stage"
 
 /* Stages written by Swift: "boot" (process started), "active" (foreground),
@@ -24,6 +26,15 @@ private const val KEY_PREV_STAGE = "mp_prev_stage"
  * foreground stage with no crash keys means the process died without leaving
  * an app-level exception trace. */
 private val FOREGROUND_STAGES = setOf("boot", "boot-ui", "compose", "active", "ota-start", "ota-done")
+
+/* A silent foreground death (SIGKILL class — no exception, no signal) is
+ * ROUTINE: the user swiped the app away, the host container was killed
+ * (LiveContainer class — the guest dies with the host), or iOS reclaimed
+ * memory. None of those are app faults, and the old verdict falsely blamed
+ * the re-sign on every single launch. Only an EARLY silent death is
+ * diagnostic (signature page-hash enforcement / launch failure): the session
+ * must have been alive shorter than this to earn the full forensic banner. */
+private const val EARLY_DEATH_MS = 15_000L
 
 @OptIn(ExperimentalNativeApi::class)
 actual object CrashBox {
@@ -64,7 +75,11 @@ actual object CrashBox {
         val kt = d.stringForKey(KEY_CRASH_KOTLIN)
         val objc = d.stringForKey(KEY_CRASH_OBJC)
         val sig = d.stringForKey(KEY_SIG)
-        val hb = d.stringForKey(KEY_HB)
+        /* mp_hb is rotated into mp_hb_prev by install() (Swift shell or
+         * KotlinMain) BEFORE this run's heartbeat thread starts ticking —
+         * so this key always describes the run that actually died. The
+         * mp_hb fallback covers reports stored by older builds. */
+        val hb = d.stringForKey(KEY_HB_PREV) ?: d.stringForKey(KEY_HB)
         val prevStage = d.stringForKey(KEY_PREV_STAGE)
         val ver = d.stringForKey("mp_ver") ?: "?"
 
@@ -83,21 +98,34 @@ actual object CrashBox {
                 if (objc != null) append("ObjC NSException:\n").append(objc)
             }
         }
-        /* No exception and no signal captured, but the previous run never
-         * reached a clean background state: the process was terminated by the
-         * system while in the foreground. With the heartbeat we can say how
-         * long it survived and what memory headroom it had:
-         *  - tiny uptime + healthy avail  → external kill (signature/profile
-         *    enforcement — a re-sign with broken page hashes passes launch
-         *    validation and dies when later code pages first execute)
-         *  - shrinking avail over seconds → memory kill (jetsam) */
+        /* No exception and no signal captured: the previous process was
+         * SIGKILLed from outside (uncatchable by design). Classify BEFORE
+         * alarming the user:
+         *  - container guest (LiveContainer class) → silent kills are the
+         *    host's routine behavior; real faults still leave crash keys, so
+         *    stay quiet here.
+         *  - session survived ≥ EARLY_DEATH_MS → the app launched, rendered
+         *    and worked; the kill was the user / host / OS reclaiming it.
+         *  - death earlier than that (or no heartbeat at all, i.e. it died
+         *    before the first tick) → keep the full forensics: that is the
+         *    launch / signature-enforcement signature. */
         if (prevStage != null && prevStage in FOREGROUND_STAGES) {
+            if (isContainerGuest()) return@runCatching null
+            val uptimeMs = parseHeartbeatUptimeMs(hb)
+            if (uptimeMs != null && uptimeMs >= EARLY_DEATH_MS) return@runCatching null
             return@runCatching buildString {
                 append("NO app-level exception or signal was captured.\n\n")
                 append("App version tested: v$ver\n\n")
-                append("The previous run was killed externally while the app was in the foreground")
-                append(" (last stage: ").append(prevStage).append(").\n\n")
-                if (hb != null) append("Last heartbeat: ").append(hb).append("\n\n")
+                if (uptimeMs != null) {
+                    append("The previous run was killed externally while the app was")
+                    append(" in the foreground, ")
+                    append(formatUptime(uptimeMs))
+                    append(" after launch (last stage: ").append(prevStage).append(").\n\n")
+                } else {
+                    append("The previous run was killed externally while the app was")
+                    append(" in the foreground (last stage: ").append(prevStage).append(").")
+                    append("\nIt died before the first heartbeat tick.\n\n")
+                }
                 append("A silent kill (no exception, no signal) comes from outside the\n")
                 append("Kotlin/ObjC runtime. Most common causes, in order:\n")
                 append("1. The re-signing produced a broken code signature — launch\n")
@@ -106,7 +134,7 @@ actual object CrashBox {
                 append("   signers (ESign/SideStore class) are known to corrupt LARGE\n")
                 append("   binaries. Re-sign again, try the OTHER IPA variant from the\n")
                 append("   release (-unsigned first, then -adhoc), or sign on a PC with\n")
-                append("   Sideloadly / AltStore.\n")
+                append("   Sideloadly / AltStore / xtool.\n")
                 append("2. Provisioning profile / certificate expired or revoked —\n")
                 append("   re-sign with a fresh profile; check Settings > General >\n")
                 append("   VPN & Device Management for the certificate state.\n")
@@ -126,8 +154,44 @@ actual object CrashBox {
             d.removeObjectForKey(KEY_CRASH_OBJC)
             d.removeObjectForKey(KEY_SIG)
             d.removeObjectForKey(KEY_HB)
+            d.removeObjectForKey(KEY_HB_PREV)
             d.setObject("suspended", KEY_PREV_STAGE) // consumed — no repeat banner
             d.synchronize()
         }
     }
 }
+
+/* True when this app is a GUEST inside a container host (LiveContainer class).
+ * Official installs live directly under /var/containers/Bundle/Application/
+ * (or /Applications on jailbroken devices); container hosts copy the guest
+ * .app inside their own data container under Documents/Application/, and
+ * killing the host kills the guest silently. */
+private fun isContainerGuest(): Boolean = runCatching {
+    val path = NSBundle.mainBundle.bundlePath
+    path.contains("/Documents/Application/") || path.contains("LiveContainer")
+}.getOrDefault(false)
+
+/* Heartbeat uptime parser across formats:
+ *   "t=41231000ms avail=64MB stage=…" — Swift shell, session uptime in ms
+ *   "t=41231ms stage=…"               — KotlinMain v1.9.5+, session uptime in ms
+ *   "t=41231s stage=alive"            — KotlinMain < v1.9.5, DEVICE uptime in s
+ * Bare numbers are milliseconds. */
+private fun parseHeartbeatUptimeMs(hb: String?): Long? {
+    if (hb == null) return null
+    val m = Regex("""t=(\d+)(ms|s)?""").find(hb) ?: return null
+    val n = m.groupValues[1].toLongOrNull() ?: return null
+    return when (m.groupValues[2]) {
+        "ms" -> n
+        "s" -> n * 1000
+        else -> n
+    }
+}
+
+private fun formatUptime(ms: Long): String =
+    if (ms < 10_000) {
+        "$ms ms"
+    } else {
+        val secs = ms / 1000
+        val tenth = (ms % 1000) / 100
+        "$secs.$tenth s"
+    }

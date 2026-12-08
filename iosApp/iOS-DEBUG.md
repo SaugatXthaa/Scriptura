@@ -96,3 +96,34 @@ but never from the re-signed IPA, it is 100% the signer.
 - The black box heartbeat is now 4 Hz with a 12-sample rolling history, and
   the DIAGNOSTIC REPORT names the exact app version tested — so the next
   report pins the death instant to ±250 ms and the exact IPA.
+
+## What v1.9.5 changed — the diagnostic no longer cries wolf
+
+LiveContainer runs the guest app inside the HOST's process. When the host is
+swiped away or reclaimed, the guest dies with it: SIGKILL, no exception, no
+signal — completely normal. v1.9.4 reported every one of those deaths as
+"killed externally … broken code signature", on every launch, for both IPA
+variants. The report was a false alarm: the app itself had launched, rendered
+and run fine.
+
+- **Silent foreground deaths are now classified by session age.** A session
+  that lived 15+ seconds was killed by the user, the container host, or the
+  OS — the banner is suppressed. Only a silent death in the first seconds
+  (or actual crash keys) still shows the full forensics.
+- **Container guests never get the scary banner.** The app detects it is
+  running inside a container host (guest .app under `Documents/Application/`)
+  and treats silent kills as routine there.
+- **The heartbeat is trustworthy now.** The kt IPA's heartbeat used
+  `NSProcessInfo.systemUptime` (time since the PHONE booted — "t=41231s" was
+  the device, not the session). It now writes true process uptime plus the
+  live stage, and `install()` rotates the dying run's last heartbeat into
+  `mp_hb_prev` before the new run can overwrite it.
+- **The OTA check can no longer hold the launch hostage.** The iOS fetch was
+  a blocking `NSData(contentsOfURL:)` read with the OS-default ~60 s timeout,
+  which parked the forensic stage on `ota-start` for up to a minute — any
+  kill inside that window looked like a crash at startup. It is now a real
+  `NSURLSession` request with the caller's 15 s timeout, and `ota-done` is
+  written in a `finally` with the whole check capped at 20 s.
+
+If the DIAGNOSTIC REPORT appears in v1.9.5, it is real: share the newest
+`MetroPulse-….ips` TERMINATION REASON line (step 7 above).
