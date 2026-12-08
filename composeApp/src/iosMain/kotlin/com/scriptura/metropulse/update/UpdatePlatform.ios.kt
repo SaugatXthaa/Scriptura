@@ -4,18 +4,17 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.Foundation.NSData
 import platform.Foundation.NSError
+import platform.Foundation.NSMutableURLRequest
 import platform.Foundation.NSString
 import platform.Foundation.NSURL
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSURLResponse
 import platform.Foundation.NSURLSession
-import platform.Foundation.NSURLSessionConfiguration
-import platform.Foundation.NSURLSessionDataTask
 import platform.Foundation.create
+import platform.Foundation.dataTaskWithRequest
 import platform.UIKit.UIApplication
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
-import kotlin.concurrent.AtomicBoolean
 import kotlin.coroutines.resume
 
 /* iOS OTA plumbing: HTTPS fetch + Safari hand-off. Unsigned dev IPAs cannot
@@ -38,29 +37,28 @@ actual suspend fun httpGetString(url: String, readTimeoutMs: Int): String? =
                 cont.resume(null)
                 return@suspendCancellableCoroutine
             }
-            val config = NSURLSessionConfiguration.defaultSessionConfiguration().apply {
-                timeoutIntervalForRequest = readTimeoutMs / 1000.0
-                timeoutIntervalForResource = readTimeoutMs / 1000.0 * 2.0
+            val request = NSMutableURLRequest.requestWithURL(nsUrl).apply {
+                timeoutInterval = readTimeoutMs / 1000.0
             }
-            val session = NSURLSession.sessionWithConfiguration(config)
-            val done = AtomicBoolean(false)
-            val task: NSURLSessionDataTask = session.dataTaskWithURL(nsUrl) { data: NSData?, _: NSURLResponse?, _: NSError? ->
-                runCatching { session.finishTasksAndInvalidate() }
-                if (done.compareAndSet(false, true)) {
+            val session = NSURLSession.sharedSession
+            val task = session.dataTaskWithRequest(
+                request = request,
+                completionHandler = { data, _, _ ->
                     val text = data?.let {
                         NSString.create(data = it, encoding = NSUTF8StringEncoding)
                     }?.toString()
-                    cont.resume(text)
-                }
-            }
+                    // resuming twice (completion racing cancellation) throws —
+                    // swallow it; a cancelled continuation must not take the
+                    // app down
+                    runCatching { cont.resume(text) }
+                },
+            )
             cont.invokeOnCancellation {
-                if (done.compareAndSet(false, true)) {
-                    runCatching { task.cancel() }
-                }
+                runCatching { task.cancel() }
             }
             task.resume()
         } catch (_: Throwable) {
-            cont.resume(null)
+            runCatching { cont.resume(null) }
         }
     }
 
