@@ -32,6 +32,13 @@ actual class MicSource actual constructor() {
     @Volatile private var stopped = true
     @Volatile private var restarting = false
     @Volatile private var swallowFirstCallback = false
+    /* bumped on every stop() — lets the device-change restart detect that
+     * the tuner was closed while it was waiting, so it never resurrects a
+     * mic the user just turned off */
+    @Volatile private var stopGeneration = 0
+    /* serializes start/stop/restart: a UI-thread stop can never interleave
+     * with the restart's stop+start pair */
+    private val lock = Any()
     private var deviceCallback: AudioDeviceCallback? = null
 
     actual val running: Boolean get() = !stopped && record != null
@@ -48,11 +55,18 @@ actual class MicSource actual constructor() {
     private fun restartForDeviceChange() {
         if (stopped || restarting) return
         restarting = true
+        val gen = stopGeneration
         thread(name = "mic-restart") {
             try { Thread.sleep(250) } catch (_: InterruptedException) {}
             try {
-                stop()
-                start { /* silent restart */ }
+                synchronized(lock) {
+                    // the tuner may have been closed while we waited — never
+                    // resurrect a mic the user just turned off
+                    if (gen == stopGeneration && !stopped) {
+                        stopLocked()
+                        startLocked { /* silent restart */ }
+                    }
+                }
             } catch (_: Exception) {
             } finally {
                 restarting = false
@@ -61,7 +75,12 @@ actual class MicSource actual constructor() {
     }
 
     @SuppressLint("MissingPermission")
-    actual fun start(onError: (String) -> Unit): Boolean {
+    actual fun start(onError: (String) -> Unit): Boolean = synchronized(lock) {
+        startLocked(onError)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startLocked(onError: (String) -> Unit): Boolean {
         if (running) return true
         val granted = ContextCompat.checkSelfPermission(
             AppContext.get(), android.Manifest.permission.RECORD_AUDIO,
@@ -144,6 +163,11 @@ actual class MicSource actual constructor() {
     }
 
     actual fun stop() {
+        synchronized(lock) { stopLocked() }
+    }
+
+    private fun stopLocked() {
+        stopGeneration++
         stopped = true
         worker?.let { try { it.join(150) } catch (_: InterruptedException) {} }
         worker = null
