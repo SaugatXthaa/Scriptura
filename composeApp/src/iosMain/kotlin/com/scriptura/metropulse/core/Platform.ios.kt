@@ -7,6 +7,7 @@ import platform.AVFAudio.AVSpeechUtterance
 import platform.Foundation.NSBundle
 import platform.Foundation.NSDate
 import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSString
 import platform.Foundation.NSURL
 import platform.Foundation.NSUTF8StringEncoding
@@ -16,7 +17,7 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UIKit.UIApplicationWillEnterForegroundNotification
-import platform.darwin.NSOperationQueue
+import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 
@@ -84,17 +85,17 @@ actual fun bundledTextAsset(path: String): String? = runCatching {
 private object IosTts {
     val synth = AVSpeechSynthesizer()
     var gen = 0
-    fun stop() { runCatching { synth.stopSpeakingAtBoundary(platform.AVFAudio.AVSpeechBoundaryImmediate) } }
+    fun stop() { runCatching { synth.stopSpeakingAtBoundary(platform.AVFAudio.AVSpeechBoundary.AVSpeechBoundaryImmediate) } }
 }
 
 private class IosTtsDelegate(private val gen: Int, private val onDone: (Int) -> Unit) :
-    platform.Foundation.NSObject(), platform.AVFAudio.AVSpeechSynthesizerDelegateProtocol {
+    NSObject(), platform.AVFAudio.AVSpeechSynthesizerDelegateProtocol {
 
-    override fun speechSynthesizer(synthesizer: platform.AVFAudio.AVSpeechSynthesizer, didFinishUtterance: platform.AVFAudio.AVSpeechUtterance) {
+    override fun speechSynthesizer(synthesizer: platform.AVFAudio.AVSpeechSynthesizer, didFinishSpeechUtterance: platform.AVFAudio.AVSpeechUtterance) {
         runCatching { onDone(gen) }
     }
 
-    override fun speechSynthesizer(synthesizer: platform.AVFAudio.AVSpeechSynthesizer, didCancelUtterance: platform.AVFAudio.AVSpeechUtterance) {
+    override fun speechSynthesizer(synthesizer: platform.AVFAudio.AVSpeechSynthesizer, didCancelSpeechUtterance: platform.AVFAudio.AVSpeechUtterance) {
         runCatching { onDone(gen) }
     }
 }
