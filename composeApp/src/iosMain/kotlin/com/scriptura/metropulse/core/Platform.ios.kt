@@ -83,15 +83,6 @@ actual fun bundledTextAsset(path: String): String? = runCatching {
 /* ── device text-to-speech (Nepali audio bible) ────────────────────────── */
 private object IosTts {
     val synth = AVSpeechSynthesizer()
-    fun stop() { runCatching { synth.stopSpeakingAtBoundary(platform.AVFAudio.AVSpeechBoundaryImmediate) } }
-}
-
-/* fires onDone when the utterance finished OR was cancelled (pause) — the
- * reader's verse loop advances on either, then re-checks its playing flag.
- * A generation counter drops callbacks from utterances a newer speak()
- * already replaced, so only the CURRENT read can advance the verse loop. */
-private object IosTts {
-    val synth = AVSpeechSynthesizer()
     var gen = 0
     fun stop() { runCatching { synth.stopSpeakingAtBoundary(platform.AVFAudio.AVSpeechBoundaryImmediate) } }
 }

@@ -125,6 +125,10 @@ private object AndroidTts {
 
     fun speakNow(text: String, langTag: String, onDone: (() -> Unit)?) {
         val tts = engine ?: run { onDone?.invoke(); return }
+        // engine constructed but the init callback has not landed yet —
+        // queue the utterance instead of speaking into an unready engine
+        // (which would strand the reader's completion callback)
+        if (!ready) { pending = Pending(text, langTag, onDone); return }
         try {
             val locale = java.util.Locale.forLanguageTag(langTag.ifBlank { "en" })
             tts.language = locale
