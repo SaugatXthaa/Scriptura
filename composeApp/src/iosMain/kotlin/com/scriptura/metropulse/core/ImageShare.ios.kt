@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.asSkiaBitmap
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
+import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import platform.Foundation.NSData
 import platform.Foundation.dataWithBytes
@@ -16,7 +17,9 @@ import platform.UIKit.UIModalPresentationFormSheet
 /* iOS PNG encoding + share sheet. */
 
 actual fun encodePngBytes(bitmap: ImageBitmap): ByteArray =
-    Image.makeFromBitmap(bitmap.asSkiaBitmap()).encodeToBytes().toBytes()
+    Image.makeFromBitmap(bitmap.asSkiaBitmap())
+        .encodeToData(EncodedImageFormat.PNG, 100)
+        .bytes()
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun shareImageBytes(png: ByteArray, fileName: String) {
