@@ -123,7 +123,7 @@ object CrossRefRepo {
         }
     }
 
-    private fun loadBook(bookId: String): Map<Int, Map<Int, List<CrossRef>>> {
+    private suspend fun loadBook(bookId: String): Map<Int, Map<Int, List<CrossRef>>> {
         val name = "xref_$bookId.json"
         var json = cacheReadFile(name)
         if (json == null) {
