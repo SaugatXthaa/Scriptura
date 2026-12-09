@@ -121,7 +121,11 @@ actual fun ttsSpeak(text: String, langTag: String, rate: Float, onDone: (() -> U
             voice = AVSpeechSynthesisVoice.voiceWithLanguage("hi-IN")
             if (voice == null) {
                 runCatching {
+                    // the device/simulator kbundles type the NSArray return
+                    // differently (List<AVSpeechSynthesisVoice> vs List<*>) —
+                    // filterIsInstance compiles under both typings
                     val all = AVSpeechSynthesisVoice.speechVoices()
+                        .filterIsInstance<AVSpeechSynthesisVoice>()
                     voice = all.firstOrNull { it.language.startsWith("ne") }
                         ?: all.firstOrNull { it.language.startsWith("hi") }
                 }
