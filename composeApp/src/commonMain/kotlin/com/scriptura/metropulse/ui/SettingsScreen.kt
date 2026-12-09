@@ -72,6 +72,8 @@ fun SettingsScreen(
     var appLang by remember { mutableStateOf(store.getString("app_lang") ?: "en") }
     var metroPal by remember { mutableStateOf(store.getString("pal") ?: "cold") }
     var metroMode by remember { mutableStateOf(store.getString("theme") ?: "dark") }
+    // keep the chips in sync with the app theme when it changes elsewhere
+    LaunchedEffect(dark) { metroMode = if (dark) "dark" else "light" }
     var fontSize by remember { mutableStateOf((store.getString("font_size")?.toIntOrNull() ?: 16)) }
     var alwaysOn by remember { mutableStateOf(store.getString("always_on")?.toBooleanStrictOrNull() ?: false) }
     var showTranslations by remember { mutableStateOf(false) }
@@ -219,6 +221,10 @@ SettingsDivider()
                             .clickable {
                                 metroMode = id
                                 store.putString("theme", id)
+                                // drives the WHOLE app + tuner (the old code only
+                                // wrote a key the metronome read — the app itself
+                                // never changed, and the tuner stayed light)
+                                onSetDark(id == "dark")
                             }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
@@ -273,7 +279,7 @@ SettingsDivider()
 
 SettingsDivider()
 
-            // ── Bible Translations (web row → J6 download manager) ──
+            // ── Bible Translations (all bundled in the app — status page) ──
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -287,7 +293,7 @@ SettingsDivider()
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Bible Translations", fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
-                    Text("Download for offline reading", fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg)
+                    Text("Included offline — no download needed", fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg)
                 }
                 ScChevronRight(Modifier.size(18.dp), scColors().mutedFg)
             }
@@ -489,48 +495,22 @@ private fun SettingsDivider() {
     Spacer(Modifier.height(14.dp))
 }
 
-/* ── Bible Translations offline download manager (web J6) ──────────────── */
-
+/* ── Bible Translations (web J6) — now a STATUS page ─────────────────────
+ * Every translation ships INSIDE the app (bundled packs in the APK/IPA), so
+ * there is nothing left to download: the user asked for all translations,
+ * books, verses and topics to be usable offline from the very first install,
+ * exactly like the bundled songbook. The screen reports that everything is
+ * already on the device. */
 @Composable
 fun TranslationsScreen(dark: Boolean, onClose: () -> Unit) {
     scripturaTheme(dark)
-    val scope = rememberCoroutineScope()
-
-    // id → progress (chapters downloaded); null = not downloading
-    var progress by remember { mutableStateOf<Map<String, Triple<Int, Int, Boolean>>>(emptyMap()) } // total/done/cancelled? (done,total,failed)
-    var activeJobs by remember { mutableStateOf(setOf<String>()) }
-
-    fun cancel(id: String) {
-        activeJobs = activeJobs - id
-        progress = progress.toMutableMap().apply { put(id, Triple((this[id]?.first ?: 0), this[id]?.second ?: 1, true)) }
-    }
-
-    fun download(id: String) {
-        if (id in activeJobs) return
-        activeJobs = activeJobs + id
-        scope.launch {
-            val totalChapters = BIBLE_ALL_BOOKS.sumOf { it.chapters }
-            var done = 0
-            var failed = false
-            outer@ for (b in BIBLE_ALL_BOOKS) {
-                for (c in 1..b.chapters) {
-                    if (id !in activeJobs) { failed = true; break@outer } // cancelled
-                    val verses = BibleRepo.chapter(b.id, c, id)
-                    if (verses.isEmpty()) failed = true
-                    done++
-                    progress = progress.toMutableMap().apply { put(id, Triple(done, totalChapters, false)) }
-                }
-            }
-            activeJobs = activeJobs - id
-            progress = progress.toMutableMap().apply { put(id, Triple(done, totalChapters, failed && done < totalChapters)) }
-        }
-    }
 
     Column(
         Modifier
             .fillMaxSize()
             .background(scColors().background)
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 48.dp),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -541,28 +521,31 @@ fun TranslationsScreen(dark: Boolean, onClose: () -> Unit) {
             Text("Bible Translations", fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
         }
         Column(Modifier.padding(horizontal = 16.dp)) {
-            Text(
-                "Download Bible translations for offline reading.",
-                fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg,
-            )
-            Spacer(Modifier.height(10.dp))
-            val allBusy = activeJobs.isNotEmpty()
             Box(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(scColors().primary)
-                    .clickable {
-                        if (!allBusy) BIBLE_TRANSLATIONS.forEach { t -> download(t.id) }
-                    }
-                    .padding(vertical = 14.dp),
-                contentAlignment = Alignment.Center,
+                    .background(Color(0x1416A34A))
+                    .border(1.dp, Color(0x3316A34A), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
             ) {
-                Text(
-                    if (allBusy) "Downloading…" else "Download All",
-                    fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    color = scColors().primaryFg,
-                )
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ScCheckIcon(Modifier.size(15.dp), Color(0xFF16A34A))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "All translations are already included",
+                            fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF16A34A),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Every translation, book, verse and chapter topic ships inside this app — they all work offline from the moment you install it. Nothing to download, ever.",
+                        fontFamily = ScBody, fontSize = 12.sp, lineHeight = 17.sp,
+                        color = scColors().mutedFg,
+                    )
+                }
             }
             Spacer(Modifier.height(16.dp))
 
@@ -574,11 +557,6 @@ fun TranslationsScreen(dark: Boolean, onClose: () -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
                 list.forEach { t ->
-                    val p = progress[t.id]
-                    val busy = t.id in activeJobs
-                    val done = p?.first ?: 0
-                    val total = p?.second ?: 1189
-                    val pct = if (total > 0) done * 100 / total else 0
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -593,28 +571,16 @@ fun TranslationsScreen(dark: Boolean, onClose: () -> Unit) {
                                 Spacer(Modifier.width(6.dp))
                                 Text(t.fullName, fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg, maxLines = 1)
                             }
-                            if (busy) {
-                                Spacer(Modifier.height(6.dp))
-                                ScProgressBar(done.toFloat() / total.toFloat(), height = 4.dp)
-                            }
                         }
                         Spacer(Modifier.width(10.dp))
-                        when {
-                            busy -> Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(scColors().primary.copy(alpha = 0.12f))
-                                    .clickable { cancel(t.id) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                            ) { Text("Cancel · $pct%", fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = scColors().primary) }
-                            p != null && done >= total -> Text("✓", fontFamily = ScBody, fontSize = 16.sp, color = Color(0xFF16A34A), modifier = Modifier.padding(horizontal = 8.dp))
-                            else -> Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(scColors().primary.copy(alpha = 0.12f))
-                                    .clickable { download(t.id) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                            ) { Text("Download", fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = scColors().primary) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ScCheckIcon(Modifier.size(13.dp), Color(0xFF16A34A))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                "Included · offline",
+                                fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                                color = Color(0xFF16A34A),
+                            )
                         }
                     }
                     Spacer(Modifier.height(8.dp))

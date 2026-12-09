@@ -6,8 +6,10 @@ import com.scriptura.metropulse.core.JsonNode
 import com.scriptura.metropulse.core.bibleBook
 import com.scriptura.metropulse.core.arr
 import com.scriptura.metropulse.core.asArrItems
+import com.scriptura.metropulse.core.asInt
 import com.scriptura.metropulse.core.asObjMap
 import com.scriptura.metropulse.core.asStr
+import com.scriptura.metropulse.core.bundledTextAsset
 import com.scriptura.metropulse.core.cacheReadFile
 import com.scriptura.metropulse.core.cacheWriteFile
 import com.scriptura.metropulse.core.get
@@ -19,12 +21,17 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /* Chapter text provider for the Bible reader — same sources as the web app:
- *  1. bible-api.com  — KJV / ASV / DBY (free, no key)
- *  2. bible.helloao.org — BSB / WEB (+ free chapter content API)
+ *  0. BUNDLED OFFLINE PACKS — every translation ships INSIDE the APK/IPA
+ *     (assets/bible/<TRANS>.json on Android, <bundle>/bible/ on iOS), so all
+ *     translations, books, verses and topics work offline from the very first
+ *     launch, exactly like the bundled songbook — nothing to download.
+ *  1. bible-api.com  — KJV / ASV / DBY (free, no key) [fallback]
+ *  2. bible.helloao.org — BSB / WEB (+ free chapter content API) [fallback]
  *  3. NNRV Nepali — per-book JSON files committed to this very repo
- *     (work/scriptura/public/nnrv/<book>.json), served via raw.githubusercontent.
- * Chapters are cached on disk + in memory so flipping back and forth is instant
- * and previously-read chapters stay available offline. */
+ *     (work/scriptura/public/nnrv/<book>.json), served via raw.githubusercontent
+ *     [fallback]
+ * Online chapters are cached on disk + in memory so flipping back and forth is
+ * instant and previously-read chapters stay available offline. */
 
 data class BibleVerse(
     val verse: Int,
@@ -93,10 +100,72 @@ object BibleRepo {
     private val memo = mutableMapOf<String, List<BibleVerse>>()
     private val mutex = Mutex()
 
+    /* ── bundled offline packs (all translations ship in the binary) ─────
+     * Pack layout: {"books":{"GEN":[["v1","v2",…],…],…},"head":{…}} —
+     * chapters whose numbering is strictly 1..N store plain string arrays;
+     * chapters with gaps store [[n,"text"],…] pairs. "head" (pericope
+     * topics) ships only in BSB (English) and NPNCB (Nepali) — every OTHER
+     * translation borrows its topics from those, matched by verse number,
+     * which is exactly what the online fetchers did. */
+    private val packMemo = mutableMapOf<String, JsonNode?>()
+
+    private fun packFor(transId: String): JsonNode? {
+        if (transId in packMemo) return packMemo[transId]
+        val node = bundledTextAsset("bible/$transId.json")?.let { parseJson(it) }
+        packMemo[transId] = node
+        return node
+    }
+
+    /** Verse rows for one bundled chapter, or empty when not bundled. */
+    private fun bundledChapter(bookId: String, chapter: Int, transId: String): List<BibleVerse> {
+        val upper = BIBLE_BOOK_ID_UPPER[bookId] ?: return emptyList()
+        val books = packFor(transId)?.get("books")?.asObjMap() ?: return emptyList()
+        val bookNode = books[upper] ?: return emptyList()
+        val chNode = bookNode.asArrItems()?.getOrNull(chapter - 1) ?: return emptyList()
+        val items = chNode.asArrItems() ?: return emptyList()
+        val out = mutableListOf<BibleVerse>()
+        items.forEachIndexed { idx, it ->
+            val text = it.asStr()
+            if (text != null) {
+                if (text.isNotBlank()) out.add(BibleVerse(idx + 1, (idx + 1).toString(), text))
+            } else {
+                val pair = it.asArrItems() ?: return@forEachIndexed
+                val n = pair.getOrNull(0)?.asInt() ?: (idx + 1)
+                val t = pair.getOrNull(1)?.asStr() ?: return@forEachIndexed
+                if (t.isNotBlank()) out.add(BibleVerse(n, n.toString(), t))
+            }
+        }
+        if (out.isEmpty()) return emptyList()
+        return applyTopics(out, bundledHeadings(bookId, chapter, translation(transId).nepali))
+    }
+
+    /** Topic table for one chapter, taken from the bundled BSB/NPNCB heads. */
+    private fun bundledHeadings(bookId: String, chapter: Int, nepali: Boolean): List<Pair<Int, String>> {
+        val sourceId = if (nepali) "NPNCB" else "BSB"
+        val upper = BIBLE_BOOK_ID_UPPER[bookId] ?: return emptyList()
+        val head = packFor(sourceId)?.get("head")?.asObjMap() ?: return emptyList()
+        val bookHead = head[upper]?.asObjMap() ?: return emptyList()
+        val chHead = bookHead[chapter.toString()]?.asObjMap() ?: return emptyList()
+        return chHead.mapNotNull { (k, v) ->
+            val n = k.toIntOrNull() ?: return@mapNotNull null
+            val h = v.asStr()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            n to h
+        }.sortedBy { it.first }
+    }
+
+    /** True when the translation ships fully bundled (offline-complete). */
+    fun isBundled(transId: String): Boolean = packFor(transId) != null
+
     /** Chapter verses for a book/translation; empty list when unavailable. */
     suspend fun chapter(bookId: String, chapter: Int, transId: String): List<BibleVerse> {
         val key = "$transId/$bookId/$chapter"
         mutex.withLock { memo[key]?.let { return it } }
+        // 1) the bundled offline pack — instant, no network, works on first launch
+        val bundled = bundledChapter(bookId, chapter, transId)
+        if (bundled.isNotEmpty()) {
+            mutex.withLock { memo[key] = bundled }
+            return bundled
+        }
         // "bible2_" = the cache that carries pericope headings (topics); the
         // old "bible_" files predate topics and must be re-fetched once
         val cached = cacheReadFile("bible2_${transId}_${bookId}_$chapter.json")

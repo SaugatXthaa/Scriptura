@@ -49,33 +49,95 @@ fun metroPalette(pal: String, theme: String): MetroPalette =
     if (pal == "metal") (if (theme == "light") METAL_LIGHT else METAL_DARK)
     else (if (theme == "light") COLD_LIGHT else COLD_DARK)
 
-/* Tuner page palette (light, like the reference) */
-object TunerColors {
-    val pageBg = Color(0xFFECEDEF)
-    val ink = Color(0xFF1B1F24)
-    val titleInk = Color(0xFF111827)
-    val pillBg = Color(0xFFFFFFFF)
-    val gaugeStroke1 = Color(0xFFFAFAFA)
-    val gaugeStroke2 = Color(0xFFFCFDFD)
-    val gaugeStroke3 = Color(0xFFFFFFFF)
-    val labelBright = Color(0xFFEFF1F3)
-    val labelDim = Color(0xFFC7CCD2)
-    val statusIdle = Color(0xFFA8ADB5)
-    val statusOff = Color(0xFFFF8A66)
-    val statusGood = Color(0xFF7CEFC8)
-    val glowGood = Color(0xFF7CEFC8)
-    val glowOff = Color(0xFFFF5A3C)
-    val stringLabel = Color(0xFF9AA1A9)
-    val pegBg = Color(0xFFFFFFFF)
-    val pegInk = Color(0xFF1B1F24)
-    val pegOn = Color(0xFFF05A3C)
-    val pillTrack = Color(0xFFAFB4BB)
-    val pillChip = Color(0xFFF7F7F8)
-    val pillIdleText = Color(0xFF3F444B)
-    val sheetBg = Color(0xFF101013)
-    val sheetCard = Color(0xFF1C1C21)
-    val sheetText = Color(0xFFE4E4E7)
-    val sheetSub = Color(0xFFA1A1AA)
-    val sheetHead = Color(0xFF71717A)
-    val mint = Color(0xFF4ECDA2)
-}
+/* Tuner page palette — THEME-AWARE. The tuner used to be hardcoded to the
+ * light reference look (user: "guitar tuner is not adopting any themes, its
+ * only showing white even when the app is dark"). Now every screen, including
+ * the whole Guitar tab, follows the App Theme selected in Settings:
+ * LIGHT = the original IMG_5907/IMG_6254 reference palette (pixel-identical),
+ * DARK  = the Scriptura dark navy family (same tokens as the reader). The
+ * gauge panel itself stays a black instrument display in both themes, exactly
+ * like the reference screenshots. */
+data class TunerPalette(
+    val pageBg: Color,
+    val ink: Color,
+    val titleInk: Color,
+    val pillBg: Color,
+    val gaugeStroke1: Color,
+    val gaugeStroke2: Color,
+    val gaugeStroke3: Color,
+    val labelBright: Color,
+    val labelDim: Color,
+    val statusIdle: Color,
+    val statusOff: Color,
+    val statusGood: Color,
+    val glowGood: Color,
+    val glowOff: Color,
+    val stringLabel: Color,
+    val pegBg: Color,
+    val pegInk: Color,
+    val pegOn: Color,
+    val sheetBg: Color,
+    val sheetCard: Color,
+    val sheetText: Color,
+    val sheetSub: Color,
+    val sheetHead: Color,
+    val mint: Color,
+)
+
+/* LIGHT — the original reference palette (IMG_5907 / IMG_6254), unchanged */
+private val TUNER_LIGHT = TunerPalette(
+    pageBg = Color(0xFFECEDEF),
+    ink = Color(0xFF1B1F24),
+    titleInk = Color(0xFF111827),
+    pillBg = Color(0xFFFFFFFF),
+    gaugeStroke1 = Color(0xFFFAFAFA),
+    gaugeStroke2 = Color(0xFFFCFDFD),
+    gaugeStroke3 = Color(0xFFFFFFFF),
+    labelBright = Color(0xFFEFF1F3),
+    labelDim = Color(0xFFC7CCD2),
+    statusIdle = Color(0xFFA8ADB5),
+    statusOff = Color(0xFFFF8A66),
+    statusGood = Color(0xFF7CEFC8),
+    glowGood = Color(0xFF7CEFC8),
+    glowOff = Color(0xFFFF5A3C),
+    stringLabel = Color(0xFF9AA1A9),
+    pegBg = Color(0xFFFFFFFF),
+    pegInk = Color(0xFF1B1F24),
+    pegOn = Color(0xFFF05A3C),
+    sheetBg = Color(0xFF101013),
+    sheetCard = Color(0xFF1C1C21),
+    sheetText = Color(0xFFE4E4E7),
+    sheetSub = Color(0xFFA1A1AA),
+    sheetHead = Color(0xFF71717A),
+    mint = Color(0xFF4ECDA2),
+)
+
+/* DARK — the Scriptura dark family so the tuner melts into the rest of the app */
+private val TUNER_DARK = TunerPalette(
+    pageBg = Color(0xFF0B111E),
+    ink = Color(0xFFF3F1ED),
+    titleInk = Color(0xFFF3F1ED),
+    pillBg = Color(0xFF111827),
+    gaugeStroke1 = Color(0xFFFAFAFA),
+    gaugeStroke2 = Color(0xFFFCFDFD),
+    gaugeStroke3 = Color(0xFFFFFFFF),
+    labelBright = Color(0xFFEFF1F3),
+    labelDim = Color(0xFFC7CCD2),
+    statusIdle = Color(0xFFA8ADB5),
+    statusOff = Color(0xFFFF8A66),
+    statusGood = Color(0xFF7CEFC8),
+    glowGood = Color(0xFF7CEFC8),
+    glowOff = Color(0xFFFF5A3C),
+    stringLabel = Color(0xFF9AA1A9),
+    pegBg = Color(0xFF1B2232),
+    pegInk = Color(0xFFF3F1ED),
+    pegOn = Color(0xFFF05A3C),
+    sheetBg = Color(0xFF0B111E),
+    sheetCard = Color(0xFF111827),
+    sheetText = Color(0xFFF3F1ED),
+    sheetSub = Color(0xFF8F96A3),
+    sheetHead = Color(0xFF6A7181),
+    mint = Color(0xFF4ECDA2),
+)
+
+fun tunerColors(dark: Boolean): TunerPalette = if (dark) TUNER_DARK else TUNER_LIGHT

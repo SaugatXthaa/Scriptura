@@ -293,6 +293,10 @@ fun App() {
                                                 bibleTransId = it
                                                 settings.putString("bible_trans", it)
                                             },
+                                            // the reader's book pill opens the same slide-in
+                                            // sidebar the header logo toggles (user request:
+                                            // "make the books selection for slide menu")
+                                            onOpenSidebar = { sidebarOpen = true },
                                         )
                                     }
                                     AppTab.SONGS -> SongsScreen(store, dark)

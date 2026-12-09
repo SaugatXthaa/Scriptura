@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.audio.MetronomeEngine
 import com.scriptura.metropulse.core.SettingsStore
-import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.tuner.TunerController
 
 /* Guitar tab — the web app's YH: one guitar tool at a time, default Tuner,
@@ -36,12 +36,20 @@ fun GuitarScreen(
     engine: MetronomeEngine,
     settings: SettingsStore,
 ) {
-    scripturaTheme(true)
+    // NO scripturaTheme(true) here anymore — the Guitar tab (tuner, chords,
+    // metronome) follows the App Theme selected in Settings like every other
+    // section; the root App already provides LocalScriptura
     var view by remember(initialView) { mutableStateOf(initialView) } // tuner | chords | metronome
     // full-screen mode (like the tuner's full-page heads): the tool switcher
     // pill steps aside and the section owns the whole tab — content runs
     // edge-to-edge behind the floating glass tab bar
     var full by remember { mutableStateOf(false) }
+
+    /* belt-and-braces mic policy: the moment the Tuner view is not on
+     * screen (tool switch to Chords/Metronome), stop the mic even if the
+     * TunerScreen dispose event were missed — mic access may exist ONLY
+     * while the tuner tab is actually open (user request). */
+    LaunchedEffect(view) { if (view != "tuner") tunerController.stop() }
 
     Column(Modifier.fillMaxSize().background(scColors().background)) {
         // tool switcher — Liquid Glass segmented control with lifted lens

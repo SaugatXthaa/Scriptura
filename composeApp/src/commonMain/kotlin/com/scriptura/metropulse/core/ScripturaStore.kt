@@ -210,10 +210,13 @@ class ScripturaStore(private val kv: SettingsStore) {
         kv.putString("my_notes_v1", myNotesToJson(all.filter { it.id !in doomed }))
     }
 
+    /* ONE valid JSON object per note — the previous version closed the object
+     * after "b" (`}},""`), pushing "c"/"u"/"p" OUTSIDE it, so every stored
+     * array was malformed, parseJson returned null and NOTHING was ever
+     * persisted ("notes saved" toast, empty list on reopen). */
     private fun myNotesToJson(list: List<MyNote>): String =
         list.joinToString(",", "[", "]") { n ->
-            """{"id":${jsonEsc(n.id)},"t":${jsonEsc(n.title)},"b":${jsonEsc(n.body)}},""" +
-                """"c":${n.createdAt},"u":${n.updatedAt},"p":${jsonEsc(n.parentId ?: "")}"""
+            """{"id":${jsonEsc(n.id)},"t":${jsonEsc(n.title)},"b":${jsonEsc(n.body)},"c":${n.createdAt},"u":${n.updatedAt},"p":${jsonEsc(n.parentId ?: "")}}"""
         }
 
     private fun jsonEsc(s: String): String {

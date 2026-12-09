@@ -12,6 +12,30 @@ expect fun openAppSettings()
  *  Android: FLAG_KEEP_SCREEN_ON on the activity window; iOS: idleTimerDisabled. */
 expect fun setKeepScreenAwake(awake: Boolean)
 
+/** Observes the APP lifecycle: `onBackground` fires when the app is minimized
+ *  / paused, `onForeground` when it becomes interactive again. Returns a
+ *  dispose function that unregisters the observers.
+ *  The tuner uses this to RELEASE THE MICROPHONE the instant the app leaves
+ *  the screen — mic access must never survive minimization or a tab change
+ *  (the Dynamic Island / privacy dot must go dark when the tuner is closed). */
+expect fun watchAppLifecycle(onBackground: () -> Unit, onForeground: () -> Unit): () -> Unit
+
+/** Reads a text asset bundled INSIDE the app binary (offline bible packs).
+ *  `path` is relative to the asset root, e.g. "bible/BSB.json".
+ *  Android: assets/; iOS: the .app bundle. Null when the asset is absent —
+ *  callers fall back to the online fetchers. */
+expect fun bundledTextAsset(path: String): String?
+
+/** Device text-to-speech so the translations WITHOUT a recorded audio feed
+ *  (the Nepali NNRV / NCB / ULB) still get a working Audio Bible bar: the
+ *  app reads the real chapter text aloud with the platform voice.
+ *  `onDone` fires when the utterance finished (or was replaced/stopped) —
+ *  the reader uses it to advance verse-by-verse through the chapter. */
+expect fun ttsSpeak(text: String, langTag: String, rate: Float = 1f, onDone: (() -> Unit)? = null)
+
+/** Stops any in-flight text-to-speech playback. */
+expect fun ttsStop()
+
 /** Day of year (1..366) computed from the UTC epoch — pure Kotlin civil-date
  *  algorithm (Howard Hinnant's civil_from_days), no platform calendar APIs.
  *  All arithmetic in Int: z >= 719468 for any date since 1970, so plain

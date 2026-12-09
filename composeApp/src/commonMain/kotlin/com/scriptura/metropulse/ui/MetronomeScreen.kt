@@ -71,6 +71,7 @@ import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.TS_BEATS
 import com.scriptura.metropulse.core.TS_LIST
 import com.scriptura.metropulse.core.metroPalette
+import com.scriptura.metropulse.ui.scColors
 import com.scriptura.metropulse.update.UpdateCenter
 import com.scriptura.metropulse.update.UpdateStatus
 
@@ -148,7 +149,10 @@ fun MetronomeScreen(
      * the audio route open. */
     DisposableEffect(Unit) { onDispose { if (playing) engine.stop() } }
 
-    val palette = metroPalette(st.pal, st.theme)
+    // the metronome palette MODE follows the App Theme (Settings) so every
+    // section — including this one — switches together; COLD BLUES / METAL
+    // still pick the palette family as before
+    val palette = metroPalette(st.pal, if (scColors().isDark) "dark" else "light")
     val beats = TS_BEATS[TS_LIST[st.tsIdx]] ?: 4
     val shownBeat = if (playing && beat >= 0) ((beat % beats) + beats) % beats else -1
     var sheet by remember { mutableStateOf<String?>(null) }
@@ -313,7 +317,8 @@ private fun saveMetroState(settings: SettingsStore, st: MetroState) {
     settings.putString("eqMid", st.eq.mid.toString())
     settings.putString("eqHigh", st.eq.high.toString())
     settings.putString("stickF", st.stickF.toString())
-    settings.putString("theme", st.theme)
+    // "theme" is now owned by Settings → App Theme; the metronome only
+    // persists its palette family + its own knobs
     settings.putString("pal", st.pal)
     settings.putString("accent", st.accent.toString())
 }
@@ -621,10 +626,6 @@ private fun SigSheet(
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MPPillChip("COLD BLUES", st.pal == "cold", palette, dot = Color(0xFF7B6FEA), modifier = Modifier.weight(1f)) { onUpdate(st.copy(pal = "cold")) }
                 MPPillChip("METAL", st.pal == "metal", palette, dot = Color(0xFF8FE7F7), modifier = Modifier.weight(1f)) { onUpdate(st.copy(pal = "metal")) }
-            }
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MPPillChip("DARK", st.theme == "dark", palette, modifier = Modifier.weight(1f)) { onUpdate(st.copy(theme = "dark")) }
-                MPPillChip("LIGHT", st.theme == "light", palette, modifier = Modifier.weight(1f)) { onUpdate(st.copy(theme = "light")) }
             }
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 4.dp, horizontal = 2.dp),

@@ -48,3 +48,103 @@ actual fun openAppSettings() {
         }
     }
 }
+
+/* ── app lifecycle watcher (mic release on minimize) ───────────────────── */
+/* onResume/onPause with a counter: MainActivity is the only activity, so
+ * resumed==0 exactly when the app is minimized / another app is in front —
+ * the same moment Android's mic privacy dot is allowed to go dark. */
+private var lifecycleResumed = 0
+
+actual fun watchAppLifecycle(onBackground: () -> Unit, onForeground: () -> Unit): () -> Unit {
+    val app = AppContext.get() as? android.app.Application
+        ?: return {} // never observed without an Application — tuner still works
+    val cb = object : android.app.Application.ActivityLifecycleCallbacks {
+        override fun onActivityResumed(activity: android.app.Activity) {
+            lifecycleResumed++
+            if (lifecycleResumed == 1) onForeground()
+        }
+        override fun onActivityPaused(activity: android.app.Activity) {
+            lifecycleResumed = (lifecycleResumed - 1).coerceAtLeast(0)
+            if (lifecycleResumed == 0) onBackground()
+        }
+        override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
+        override fun onActivityStarted(activity: android.app.Activity) {}
+        override fun onActivityStopped(activity: android.app.Activity) {}
+        override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
+        override fun onActivityDestroyed(activity: android.app.Activity) {}
+    }
+    app.registerActivityLifecycleCallbacks(cb)
+    return { app.unregisterActivityLifecycleCallbacks(cb) }
+}
+
+/* ── bundled text assets (offline bible packs) ─────────────────────────── */
+actual fun bundledTextAsset(path: String): String? = try {
+    AppContext.get().assets.open(path).bufferedReader().use { it.readText() }
+} catch (_: Exception) {
+    null
+}
+
+/* ── device text-to-speech (Nepali audio bible) ────────────────────────── */
+private object AndroidTts {
+    var engine: android.speech.tts.TextToSpeech? = null
+    var ready = false
+    var pending: Pending? = null
+    var rate: Float = 1f
+    var seq = 0
+    val doneCallbacks = HashMap<String, () -> Unit>()
+
+    class Pending(val text: String, val langTag: String, val onDone: (() -> Unit)?)
+
+    fun ensure(ctx: android.content.Context, then: () -> Unit) {
+        if (engine != null) { then(); return }
+        engine = android.speech.tts.TextToSpeech(ctx) { status ->
+            ready = status == android.speech.tts.TextToSpeech.SUCCESS
+            val p = pending
+            pending = null
+            if (ready) {
+                engine?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) {
+                        val cb = utteranceId?.let { doneCallbacks.remove(it) }
+                        cb?.invoke()
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        val cb = utteranceId?.let { doneCallbacks.remove(it) }
+                        cb?.invoke()
+                    }
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        val cb = utteranceId?.let { doneCallbacks.remove(it) }
+                        cb?.invoke()
+                    }
+                })
+                if (p != null) speakNow(p.text, p.langTag, p.onDone) else then()
+            }
+        }
+    }
+
+    fun speakNow(text: String, langTag: String, onDone: (() -> Unit)?) {
+        val tts = engine ?: run { onDone?.invoke(); return }
+        try {
+            val locale = java.util.Locale.forLanguageTag(langTag.ifBlank { "en" })
+            tts.language = locale
+            tts.setSpeechRate(rate)
+            seq++
+            val id = "scriptura-tts-$seq"
+            if (onDone != null) doneCallbacks[id] = onDone
+            val params = android.os.Bundle()
+            tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, params, id)
+        } catch (_: Exception) {
+            onDone?.invoke()
+        }
+    }
+}
+
+actual fun ttsSpeak(text: String, langTag: String, rate: Float, onDone: (() -> Unit)?) {
+    AndroidTts.rate = rate
+    AndroidTts.ensure(AppContext.get()) { AndroidTts.speakNow(text, langTag, onDone) }
+}
+
+actual fun ttsStop() {
+    try { AndroidTts.engine?.stop() } catch (_: Exception) {}
+}

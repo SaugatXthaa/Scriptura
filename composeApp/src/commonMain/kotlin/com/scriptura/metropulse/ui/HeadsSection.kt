@@ -35,7 +35,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.scriptura.metropulse.core.TunerColors
+import com.scriptura.metropulse.ui.scColors
+import com.scriptura.metropulse.core.tunerColors
 import com.scriptura.metropulse.core.instrument
 import com.scriptura.metropulse.core.pegLayout
 import com.scriptura.metropulse.core.prettyNote
@@ -48,6 +49,14 @@ import kotlin.math.sin
 /* The tuner gauge panel + the guitar-heads section (no box outline) — the
  * exact same design as TunerView.jsx / IMG_5907. The heads section doubles as
  * its own full page (nothing re-mounts, nothing can flicker when switching). */
+
+/* Per-instrument headstock height caps (dp) — the calibrated "earlier" size
+ * from the IMG_6254 reference: on a 393×852 phone the 6-string headstock
+ * measures ~434pt tall and its string pegs ~50pt, which the 435 cap + the
+ * 11.5% peg formula reproduce exactly. The 7-string, 12-string and ukulele
+ * artworks get a LITTLE MORE LENGTH only (+35dp), never more width. */
+private fun headCap(instKey: String): Double =
+    if (instKey == "guitar7" || instKey == "guitar12" || instKey == "uke") 470.0 else 435.0
 
 private const val GCX = 180.0
 private const val GCY = 405.6
@@ -79,8 +88,11 @@ fun TunerGauge(
     stringLabel: String,
 ) {
     val textMeasurer = rememberTextMeasurer()
+    // the gauge is a black instrument display in BOTH themes (reference) —
+    // its internal palette never changes, so the light table is pinned here
+    val gc = tunerColors(false)
     val needleDeg = if (cents == null) 0f else (cents.coerceIn(-50, 50) / 50.0 * 28.5).toFloat()
-    val glowCol = if (inTune) TunerColors.glowGood else TunerColors.glowOff
+    val glowCol = if (inTune) gc.glowGood else gc.glowOff
     val domeTop = if (inTune) Color(0xFFC9F9E2) else Color(0xFFFFB49B)
     val domeBottom = if (inTune) Color(0xFF55D9A8) else Color(0xFFFF5A3C)
 
@@ -133,17 +145,17 @@ fun TunerGauge(
             val style = TextStyle(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (c == 0) TunerColors.labelBright else TunerColors.labelDim,
+                color = if (c == 0) gc.labelBright else gc.labelDim,
             )
             val layout = textMeasurer.measure(txt, style)
             drawText(layout, topLeft = Offset(x.toFloat() * u - layout.size.width / 2f, (y.toFloat() + 4f) * u - layout.size.height / 2f))
         }
 
         // tapered white arc (no ticks, no needle — reference design)
-        drawPath(gArcPath(-28.5, 28.5, 340.0, u), TunerColors.gaugeStroke1, style = Stroke(1.3f * u, cap = StrokeCap.Round))
-        drawPath(gArcPath(-22.0, 22.0, 340.0, u), TunerColors.gaugeStroke1, style = Stroke(2.2f * u, cap = StrokeCap.Round))
-        drawPath(gArcPath(-15.0, 15.0, 340.0, u), TunerColors.gaugeStroke2, style = Stroke(3.2f * u, cap = StrokeCap.Round))
-        drawPath(gArcPath(-9.0, 9.0, 340.0, u), TunerColors.gaugeStroke3, style = Stroke(4.2f * u, cap = StrokeCap.Round))
+        drawPath(gArcPath(-28.5, 28.5, 340.0, u), gc.gaugeStroke1, style = Stroke(1.3f * u, cap = StrokeCap.Round))
+        drawPath(gArcPath(-22.0, 22.0, 340.0, u), gc.gaugeStroke1, style = Stroke(2.2f * u, cap = StrokeCap.Round))
+        drawPath(gArcPath(-15.0, 15.0, 340.0, u), gc.gaugeStroke2, style = Stroke(3.2f * u, cap = StrokeCap.Round))
+        drawPath(gArcPath(-9.0, 9.0, 340.0, u), gc.gaugeStroke3, style = Stroke(4.2f * u, cap = StrokeCap.Round))
 
         // needle dome group, rotated around the far-below arc centre
         rotate(needleDeg, Offset(GCX.toFloat() * u, GCY.toFloat() * u)) {
@@ -175,7 +187,7 @@ fun TunerGauge(
         drawText(fL, topLeft = Offset(size.width / 2 - fL.size.width / 2f, 98f * u - fL.size.height / 2f))
         val sL = textMeasurer.measure(statusText, TextStyle(fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, color = statusFill))
         drawText(sL, topLeft = Offset(size.width / 2 - sL.size.width / 2f, 123f * u - sL.size.height / 2f))
-        val stL = textMeasurer.measure(stringLabel, TextStyle(fontSize = 12.5.sp, letterSpacing = 2.sp, fontWeight = FontWeight.SemiBold, color = TunerColors.stringLabel))
+        val stL = textMeasurer.measure(stringLabel, TextStyle(fontSize = 12.5.sp, letterSpacing = 2.sp, fontWeight = FontWeight.SemiBold, color = gc.stringLabel))
         drawText(stL, topLeft = Offset(size.width / 2 - stL.size.width / 2f, 143f * u - stL.size.height / 2f))
 
         val fb = textMeasurer.measure("♭", TextStyle(fontSize = 21.sp, color = Color(0xCCD8ECF0)))
@@ -210,16 +222,23 @@ fun HeadsSection(
     val artBaseKey = headArtKey(instKey)
     val aspect = if (artBaseKey != null) HeadImages.aspect(artBaseKey) else 0.55
 
+    // theme-aware: heads section background / pegs follow the App Theme
+    val dark = scColors().isDark
+    val tc = tunerColors(dark)
+
     BoxWithConstraints(
         modifier.then(
             // status bar is padded at the App root — no extra inset here
-            if (fullPage) Modifier.fillMaxSize().background(TunerColors.pageBg)
+            if (fullPage) Modifier.fillMaxSize().background(tc.pageBg)
             else Modifier.fillMaxWidth()
         ),
-        // BOTTOM-aligned: the guitar neck must run to the very bottom edge of
-        // the stage so it meets the footer / floating glass tab bar with no
-        // gap (IMG_6255 reference). Artwork fills the full stage height.
-        contentAlignment = Alignment.BottomCenter,
+        // TOP-aligned right under the gauge with the SAME small gap as the
+        // IMG_6254 reference: shrinking the artwork while bottom-pinning it
+        // would open a hole between the gauge and the headstock. The neck
+        // ends at the artwork bottom (cap height), just over the Manual/Auto
+        // pill — the earlier calibrated layout. The expanded full page keeps
+        // it centered in the whole stage.
+        contentAlignment = if (fullPage) Alignment.Center else Alignment.TopCenter,
     ) {
         if (!fullPage) {
             // expand affordance — this very section becomes the full heads page
@@ -229,10 +248,10 @@ fun HeadsSection(
                     .padding(top = 2.dp, end = 4.dp)
                     .size(34.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.78f))
+                    .background(if (dark) tc.pegBg.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.78f))
                     .noRippleClickable { onOpenFull() },
                 contentAlignment = Alignment.Center,
-            ) { ExpandIcon(Modifier.size(17.dp), Color(0xFF4B5563)) }
+            ) { ExpandIcon(Modifier.size(17.dp), if (dark) tc.pegInk else Color(0xFF4B5563)) }
         } else {
             Box(
                 Modifier
@@ -240,10 +259,10 @@ fun HeadsSection(
                     .padding(top = 8.dp, start = 10.dp)
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.92f))
+                    .background(if (dark) tc.pegBg.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.92f))
                     .noRippleClickable { onBackFromFull() },
                 contentAlignment = Alignment.Center,
-            ) { BackArrowIcon(Modifier.size(20.dp), TunerColors.titleInk) }
+            ) { BackArrowIcon(Modifier.size(20.dp), tc.titleInk) }
         }
 
         // fit artwork + pegs into the stage (same two-pass fitting as the web)
@@ -262,13 +281,15 @@ fun HeadsSection(
         var s = pegSzFor(stageH)
         var h = stageH
         repeat(2) {
-            // 540dp cap = the tuner-head size the user calibrated earlier.
+            // per-instrument cap = the calibrated "earlier" tuner-head size
+            // (IMG_6254): 435dp for the 6-string/bass/uke look, +35dp of extra
+            // LENGTH ONLY for the 7-string, 12-string and ukulele heads.
             // v1.13.0 dropped the cap and the artwork zoomed to fill the whole
-            // stage (too big). The cap is restored so the headstock keeps the
-            // previous size; BottomCenter alignment below still pins the neck
-            // to the stage bottom edge, flush with the glass footer.
+            // stage (too big); v1.14 restored 540 which was STILL bigger than
+            // the reference. Bottom-pinning is gone too — the artwork now sits
+            // directly under the gauge at the reference distance.
             val maxH = ((stageW - 2 * (s + 9) - 8) / aspect).coerceAtLeast(120.0)
-            h = minOf(stageH, 540.0, maxH)
+            h = minOf(stageH, headCap(instKey), maxH)
             s = pegSzFor(h)
         }
         val effArtH = h
@@ -315,7 +336,7 @@ fun HeadsSection(
                         )
                         .size(effPeg.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (on) TunerColors.pegOn else TunerColors.pegBg)
+                        .background(if (on) tc.pegOn else tc.pegBg)
                         .noRippleClickable { onPegTap(idx) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -324,7 +345,7 @@ fun HeadsSection(
                         style = TextStyle(
                             fontSize = (effPeg * 0.35).sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (on) Color.White else TunerColors.pegInk,
+                            color = if (on) Color.White else tc.pegInk,
                         ),
                     )
                 }

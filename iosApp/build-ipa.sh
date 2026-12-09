@@ -95,6 +95,12 @@ echo "  embedded ComposeApp.framework: $(du -sh "$APP/Frameworks/ComposeApp.fram
 if [ -d "$HERE/Icons" ]; then
   cp "$HERE/Icons/"*.png "$APP/"
 fi
+# offline bible packs (bundled translations — NSBundle.mainBundle/bible/*.json)
+if [ -d "$HERE/Resources/bible" ]; then
+  mkdir -p "$APP/bible"
+  cp "$HERE/Resources/bible/"*.json "$APP/bible/"
+  echo "  bundled bible packs: $(ls "$APP/bible" | wc -l | tr -d ' ') files, $(du -sh "$APP/bible" | cut -f1)"
+fi
 
 
 if [ -n "$SIGN_IDENTITY" ]; then

@@ -43,12 +43,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.audio.MetronomeEngine
 import com.scriptura.metropulse.core.TUNING_FAMILIES
-import com.scriptura.metropulse.core.TunerColors
 import com.scriptura.metropulse.core.headDef
 import com.scriptura.metropulse.core.instrument
 import com.scriptura.metropulse.core.noteToFrequency
 import com.scriptura.metropulse.core.prettyNote
+import com.scriptura.metropulse.ui.scColors
 import com.scriptura.metropulse.core.splitNote
+import com.scriptura.metropulse.core.tunerColors
+import com.scriptura.metropulse.core.watchAppLifecycle
 import com.scriptura.metropulse.tuner.TunerController
 
 /* Tuner page — the same design as TunerView.jsx / IMG_5907: title + instrument
@@ -81,6 +83,28 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
      * held the route hostage when the user switched to Songs. */
     DisposableEffect(Unit) { onDispose { controller.stop() } }
 
+    /* MIC ACCESS POLICY (user request): the microphone may run ONLY while the
+     * app is in the foreground AND the tuner screen is open. Minimizing the
+     * app (or answering a call, opening another app) STOPS the mic — the
+     * Dynamic Island / privacy dot must go dark — and coming back restarts
+     * it automatically. Tab changes are covered by onDispose above. */
+    var micWasRunning by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        val dispose = watchAppLifecycle(
+            onBackground = {
+                micWasRunning = controller.state.value.listening
+                controller.stop()
+            },
+            onForeground = {
+                if (micWasRunning && !controller.state.value.listening) {
+                    micWasRunning = false
+                    controller.start()
+                }
+            },
+        )
+        onDispose { dispose() }
+    }
+
     val detIdx = tunerState.targetIdx
     val showIdx = if (detIdx != null) detIdx else manualIdx
     val stringLabel = showIdx?.let { idx -> targets.getOrNull(idx)?.let { n -> "STRING: " + prettyNote(n.note) } } ?: ""
@@ -100,13 +124,15 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
         centsNow < 0 -> "PULL UP"
         else -> "TUNE DOWN"
     }
+    val dark = scColors().isDark
+    val tc = tunerColors(dark)
     val statusFill = when {
-        tunerState.inTune -> TunerColors.statusGood
-        tunerState.listening && tunerState.cents != null && !tunerState.inTune -> TunerColors.statusOff
-        else -> TunerColors.statusIdle
+        tunerState.inTune -> tc.statusGood
+        tunerState.listening && tunerState.cents != null && !tunerState.inTune -> tc.statusOff
+        else -> tc.statusIdle
     }
 
-    Box(Modifier.fillMaxSize().background(TunerColors.pageBg)) {
+    Box(Modifier.fillMaxSize().background(tc.pageBg)) {
         // status bar is padded at the App root — do NOT pad again here
         Column(Modifier.fillMaxSize()) {
             // top bar — Tuner title + instrument pill (reference) + menu
@@ -114,15 +140,15 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp).height(42.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Tuner", style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = TunerColors.titleInk))
+                Text("Tuner", style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = tc.titleInk))
                 Spacer(Modifier.width(12.dp))
                 Box(
                     Modifier
                         .height(42.dp)
                         .widthIn(max = 240.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(glassFillBrush(false))
-                        .border(1.dp, glassRimBrush(false), RoundedCornerShape(50))
+                        .background(glassFillBrush(dark))
+                        .border(1.dp, glassRimBrush(dark), RoundedCornerShape(50))
                         .noRippleClickable { pickerOpen = true }
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
@@ -131,15 +157,15 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                         Text(
                             instrument(instKey).name.replace("-string", " strings"),
                             maxLines = 1,
-                            style = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = TunerColors.titleInk),
+                            style = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = tc.titleInk),
                         )
                         Spacer(Modifier.width(6.dp))
-                        ChevronDownIcon(Modifier.size(13.dp), TunerColors.titleInk)
+                        ChevronDownIcon(Modifier.size(13.dp), tc.titleInk)
                     }
                 }
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.size(38.dp).noRippleClickable { pickerOpen = true }, contentAlignment = Alignment.Center) {
-                    HamburgerIcon(Modifier.size(22.dp), TunerColors.titleInk)
+                    HamburgerIcon(Modifier.size(22.dp), tc.titleInk)
                 }
             }
 
@@ -199,7 +225,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                             controller.resetForNewTargets()
                             targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it) }
                         }
-                    }, onAuto = { manualIdx = null })
+                    }, onAuto = { manualIdx = null }, dark = dark)
                 }
             }
         }
@@ -231,7 +257,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
         // full-page heads mode — the very same HeadsSection rendered fullscreen
         // (bitmaps are cached, so nothing re-decodes and nothing flickers)
         AnimatedVisibility(visible = headsOpen, enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.fillMaxSize().background(TunerColors.pageBg)) {
+            Box(Modifier.fillMaxSize().background(tc.pageBg)) {
                 HeadsSection(
                     instKey = instKey,
                     targets = targetNotes,
@@ -262,7 +288,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                             controller.resetForNewTargets()
                             targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it) }
                         }
-                    }, onAuto = { manualIdx = null })
+                    }, onAuto = { manualIdx = null }, dark = dark)
                 }
             }
         }
@@ -286,14 +312,14 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
 }
 
 @Composable
-private fun ManualAutoPill(manualActive: Boolean, onManual: () -> Unit, onAuto: () -> Unit) {
+private fun ManualAutoPill(manualActive: Boolean, onManual: () -> Unit, onAuto: () -> Unit, dark: Boolean) {
     GlassSegmented(
         options = listOf("Manual", "Auto"),
         selected = if (manualActive) 0 else 1,
         onSelect = { if (it == 0) onManual() else onAuto() },
         height = 40.dp,
         fontSize = 13.sp,
-        dark = false,
+        dark = dark,
     )
 }
 
@@ -306,18 +332,20 @@ fun InstrumentPicker(
     onSelect: (com.scriptura.metropulse.core.HeadDef, com.scriptura.metropulse.core.Tuning) -> Unit,
     onClose: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().background(TunerColors.sheetBg)) {
+    // the picker follows the app theme as well (dark sheet in dark, light in light)
+    val tc = tunerColors(scColors().isDark)
+    Column(Modifier.fillMaxSize().background(tc.sheetBg)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(36.dp).clickable { onClose() }, contentAlignment = Alignment.Center) {
-                BackArrowIcon(Modifier.size(20.dp), Color(0xFFA1A1AA))
+                BackArrowIcon(Modifier.size(20.dp), tc.sheetSub)
             }
             Spacer(Modifier.width(10.dp))
-            Text("Select instrument", modifier = Modifier.weight(1f), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TunerColors.sheetText))
+            Text("Select instrument", modifier = Modifier.weight(1f), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = tc.sheetText))
             val count = TUNING_FAMILIES.sumOf { it.heads.size }
-            Text("$count heads", style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = TunerColors.sheetHead))
+            Text("$count heads", style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = tc.sheetHead))
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
@@ -328,7 +356,7 @@ fun InstrumentPicker(
                 Text(
                     f.label.uppercase(),
                     modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 8.dp),
-                    style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp, color = TunerColors.sheetHead),
+                    style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp, color = tc.sheetHead),
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     f.heads.forEach { hd ->
@@ -339,10 +367,10 @@ fun InstrumentPicker(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(if (cur) Color(0x1A4ECDA2) else Color(0x14FFFFFF))
+                                .background(if (cur) tc.mint.copy(alpha = 0.10f) else tc.sheetCard.copy(alpha = 0.6f))
                                 .let { m ->
-                                    if (cur) m.border(1.5.dp, TunerColors.mint, RoundedCornerShape(16.dp))
-                                    else m.border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(16.dp))
+                                    if (cur) m.border(1.5.dp, tc.mint, RoundedCornerShape(16.dp))
+                                    else m.border(1.dp, tc.sheetHead.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
                                 }
                                 .clickable { onSelect(hd, hd.tunings.first()) }
                                 .padding(10.dp),
@@ -361,17 +389,17 @@ fun InstrumentPicker(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         instrument(hd.inst).name.replace("-string", " strings"),
-                                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (cur) TunerColors.mint else TunerColors.sheetText),
+                                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (cur) tc.mint else tc.sheetText),
                                     )
                                     if (cur) {
                                         Spacer(Modifier.width(6.dp))
-                                        CheckIcon(Modifier.size(13.dp), TunerColors.mint)
+                                        CheckIcon(Modifier.size(13.dp), tc.mint)
                                     }
                                 }
                                 Text(
                                     hd.tunings.first().notes.joinToString(" ") { prettyNote(it) },
                                     modifier = Modifier.padding(top = 3.dp),
-                                    style = TextStyle(fontSize = 11.sp, color = TunerColors.sheetSub),
+                                    style = TextStyle(fontSize = 11.sp, color = tc.sheetSub),
                                 )
                                 if (hd.tunings.size > 1) {
                                     Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -380,13 +408,13 @@ fun InstrumentPicker(
                                             Box(
                                                 Modifier
                                                     .clip(RoundedCornerShape(50))
-                                                    .background(if (selT) TunerColors.mint else Color(0x17FFFFFF))
+                                                    .background(if (selT) tc.mint else tc.sheetHead.copy(alpha = 0.15f))
                                                     .clickable { onSelect(hd, tn) }
                                                     .padding(horizontal = 8.dp, vertical = 3.dp),
                                             ) {
                                                 Text(
                                                     tn.name,
-                                                    style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (selT) Color(0xFF0B0D0C) else Color(0xFFC7CCD2)),
+                                                    style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (selT) Color(0xFF0B0D0C) else tc.sheetSub),
                                                 )
                                             }
                                         }

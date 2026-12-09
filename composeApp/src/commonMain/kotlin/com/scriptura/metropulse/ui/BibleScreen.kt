@@ -72,6 +72,8 @@ import com.scriptura.metropulse.core.copyToClipboard
 import com.scriptura.metropulse.core.shareText
 import com.scriptura.metropulse.core.crossRefsFor
 import com.scriptura.metropulse.core.scripturaTheme
+import com.scriptura.metropulse.core.ttsSpeak
+import com.scriptura.metropulse.core.ttsStop
 
 /* Bible tab — port of the web reader (u7 + c7 audio player + WH picker):
  * top book/chapter pill, translation picker, single/side-by-side toggle,
@@ -98,6 +100,7 @@ fun BibleScreen(
     initialChapter: Int,
     initialTransId: String = "BSB",
     onTransIdChanged: (String) -> Unit = {},
+    onOpenSidebar: () -> Unit = {},
 ) {
     scripturaTheme(dark)
     // The Bible tab opens straight into the reader — Genesis chapter 1 on the
@@ -124,8 +127,9 @@ fun BibleScreen(
     var transId by remember { mutableStateOf(initialTransId) }
     var trans2Id by remember { mutableStateOf("NNRV") }
     var sideBySide by remember { mutableStateOf(false) }
-    // WH dropdown visibility (web: one open at a time)
-    var showBooks by remember { mutableStateOf(false) }
+    // WH dropdown visibility (web: one open at a time). Books open the
+    // slide-in sidebar (user request) — only chapter/verse/translation
+    // popups remain here.
     var showChapters by remember { mutableStateOf(false) }
     var showVerses by remember { mutableStateOf(false) }
     var showTrans by remember { mutableStateOf(false) }
@@ -141,8 +145,13 @@ fun BibleScreen(
     var selectedVerse by remember { mutableIntStateOf(0) }
     // real cross references for the current chapter (OpenBible dataset, per-book JSON)
     var refsByVerse by remember { mutableStateOf<Map<Int, List<CrossRef>>>(emptyMap()) }
-    // Settings → Font Size (web V6): the reader honours the user's choice
-    val readerFontSize = store.getString("font_size")?.toIntOrNull() ?: 16
+    // Settings → Font Size (web V6): the reader honours the user's choice;
+    // A− / A+ beside the verse selector change it live and persist it
+    var readerFontSize by remember { mutableStateOf(store.getString("font_size")?.toIntOrNull() ?: 16) }
+    fun bumpFontSize(delta: Int) {
+        readerFontSize = (readerFontSize + delta).coerceIn(12, 24) // same range as Settings → Font Size
+        store.putString("font_size", readerFontSize.toString())
+    }
     // audio state lives at screen level so playback keeps going while the
     // LazyColumn virtualizes the Audio Bible bar away on long chapters
     val audio = remember { AudioState() }
@@ -210,9 +219,11 @@ fun BibleScreen(
                 // Book dropdown button (web WH: icon + name + chevron, bordered)
                 // enlarged per user request for comfortable touch targets
                 Box(Modifier.weight(1f, fill = false)) {
-                    HeaderPill(highlighted = showBooks, onClick = {
-                        showBooks = !showBooks
+                    HeaderPill(highlighted = false, onClick = {
+                        // the book picker IS the slide-in menu now (user request:
+                        // "make the books selection for slide menu")
                         showChapters = false; showVerses = false; showTrans = false; showTrans2 = false
+                        onOpenSidebar()
                     }) {
                         ScBibleIcon(Modifier.size(15.dp), scColors().mutedFg)
                         Text(
@@ -224,26 +235,12 @@ fun BibleScreen(
                         )
                         ScChevronDown(Modifier.size(14.dp), scColors().mutedFg)
                     }
-                    if (showBooks) {
-                        DropdownPopup(onDismiss = { showBooks = false }) {
-                            BooksDropdown(bk.id, isNe) { b ->
-                                showBooks = false
-                                book = b
-                                chapter = 1
-                                focusVerse = 0
-                                selectedVerse = 0
-                                // web WH: picking a book auto-opens the chapter grid
-                                showChapters = b.chapters > 1
-                                reloadKey++
-                            }
-                        }
-                    }
                 }
                 // Chapter dropdown (web: "Ch. N")
                 Box {
                     HeaderPill(highlighted = showChapters, onClick = {
                         showChapters = !showChapters
-                        showBooks = false; showVerses = false; showTrans = false; showTrans2 = false
+                        showVerses = false; showTrans = false; showTrans2 = false
                     }) {
                         Text(
                             "Ch. $chapter",
@@ -269,7 +266,7 @@ fun BibleScreen(
                     Box {
                         HeaderPill(highlighted = showVerses, onClick = {
                             showVerses = !showVerses
-                            showBooks = false; showChapters = false; showTrans = false; showTrans2 = false
+                            showChapters = false; showTrans = false; showTrans2 = false
                         }) {
                             Text(
                                 if (focusVerse > 0) "v. $focusVerse" else "Verse",
@@ -288,6 +285,10 @@ fun BibleScreen(
                         }
                     }
                 }
+                // A− / A+ reader text size, right beside the verse selector
+                // (user request) — persists into Settings → Font Size
+                FontStepPill("A−", readerFontSize) { bumpFontSize(-2) }
+                FontStepPill("A+", readerFontSize) { bumpFontSize(2) }
             }
             // Row 2 — the translation pickers get a full-width row of their
             // own (single mode: one wide pill; side-by-side: both pills at
@@ -302,7 +303,7 @@ fun BibleScreen(
                     Box(Modifier.weight(1f)) {
                         TranslationPill(tr.name, highlighted = showTrans, fill = true, onClick = {
                             showTrans = !showTrans
-                            showBooks = false; showChapters = false; showVerses = false; showTrans2 = false
+                            showChapters = false; showVerses = false; showTrans2 = false
                         })
                         if (showTrans) {
                             DropdownPopup(onDismiss = { showTrans = false }) {
@@ -318,7 +319,7 @@ fun BibleScreen(
                     Box(Modifier.weight(1f)) {
                         TranslationPill(tr2.name, highlighted = showTrans2, fill = true, onClick = {
                             showTrans2 = !showTrans2
-                            showBooks = false; showChapters = false; showVerses = false; showTrans = false
+                            showChapters = false; showVerses = false; showTrans = false
                         })
                         if (showTrans2) {
                             DropdownPopup(onDismiss = { showTrans2 = false }, endAligned = true) {
@@ -334,7 +335,7 @@ fun BibleScreen(
                     Box(Modifier.weight(1f)) {
                         TranslationPill(tr.name, highlighted = showTrans, fill = true, onClick = {
                             showTrans = !showTrans
-                            showBooks = false; showChapters = false; showVerses = false; showTrans2 = false
+                            showChapters = false; showVerses = false; showTrans2 = false
                         })
                         if (showTrans) {
                             DropdownPopup(onDismiss = { showTrans = false }, endAligned = true) {
@@ -355,7 +356,7 @@ fun BibleScreen(
                     { m2, c2 -> if (sideBySide) ScLyricsIcon(m2, c2) else ScBibleIcon(m2, c2) },
                     {
                         sideBySide = !sideBySide
-                        showBooks = false; showChapters = false; showVerses = false
+                        showChapters = false; showVerses = false
                         showTrans = false; showTrans2 = false
                         reloadKey++
                     },
@@ -421,8 +422,11 @@ fun BibleScreen(
                             }
                         }
                     }
-                    // Audio Bible (BSB/KJV only, like the web hasAudio flag)
-                    item(key = "audio") { AudioBibleBar(bk.id, chapter, transId, audio, audioPlayer) }
+                    // Audio Bible — recorded feeds (BSB/KJV) + a device-voice
+                    // reader for the translations that ship without recordings
+                    // (the Nepali NNRV/NCB/ULB — user request "fix nnrv
+                    // translation is not showing the audio bible")
+                    item(key = "audio") { AudioBibleBar(bk.id, chapter, transId, verses, audio, audioPlayer) }
                     if (loading && verses.isEmpty()) {
                         item(key = "loading") {
                             Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -491,21 +495,45 @@ fun BibleScreen(
 private const val AUDIO_SPEEDS = "0.75,1,1.25,1.5,2"
 
 /* Audio state hoisted to the screen so playback survives the LazyColumn
- * virtualizing the bar away on long chapters (Psalms 119 etc.). */
+ * virtualizing the bar away on long chapters (Psalms 119 etc.). voiceSeg is
+ * the device-voice reader's position (segment index into the chapter). */
 class AudioState {
     var url by mutableStateOf<String?>(null)
     var playing by mutableStateOf(false)
     var pos by mutableStateOf(0f)
     var dur by mutableStateOf(-1f)
     var speed by mutableStateOf(1f)
+    var voiceSeg by mutableStateOf(0)
+}
+
+/* Chapter text split into TTS-sized chunks (verses kept intact, ≤700 chars)
+ * so even Psalms 119 reads through without tripping the engine string limits. */
+private fun voiceSegments(verses: List<BibleVerse>): List<String> {
+    val out = mutableListOf<String>()
+    val sb = StringBuilder()
+    for (v in verses) {
+        val piece = v.text.trim() + " "
+        if (sb.length + piece.length > 700 && sb.isNotEmpty()) {
+            out.add(sb.toString().trim()); sb.clear()
+        }
+        sb.append(piece)
+    }
+    if (sb.isNotEmpty()) out.add(sb.toString().trim())
+    return out.filter { it.isNotBlank() }
 }
 
 @Composable
-private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, audio: AudioState, player: AudioStreamPlayer) {
-    val hasAudio = transId == "BSB" || transId == "KJV"
-    if (!hasAudio) return
+private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses: List<BibleVerse>, audio: AudioState, player: AudioStreamPlayer) {
+    // BSB/KJV stream real recordings; every OTHER translation (the Nepali
+    // NNRV/NCB/ULB the user asked about) gets the device-voice reader that
+    // speaks the actual bundled chapter text — the bar shows for all of them
+    val recorded = transId == "BSB" || transId == "KJV"
+    val voice = !recorded && verses.isNotEmpty()
+    if (!recorded && !voice) return
 
     val upper = com.scriptura.metropulse.core.BIBLE_BOOK_ID_UPPER[bookId] ?: return
+    val segs = remember(transId, bookId, chapter, verses) { voiceSegments(verses) }
+    val langTag = if (translation(transId).nepali) "ne-NP" else "en-US"
 
     LaunchedEffect(bookId, chapter, transId) {
         audio.url = when (transId) {
@@ -513,10 +541,15 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, audio: 
             else -> null // KJV audio resolved lazily on first play
         }
         player.stop()
+        ttsStop()
         audio.playing = false
         audio.pos = 0f
         audio.dur = -1f
+        audio.voiceSeg = 0
     }
+
+    // leaving the screen (or virtualizing the bar away) must silence the voice
+    DisposableEffect(Unit) { onDispose { ttsStop() } }
 
     LaunchedEffect(audio.playing) {
         while (audio.playing) {
@@ -524,6 +557,28 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, audio: 
             audio.pos = p.first
             if (p.second > 0) audio.dur = p.second
             kotlinx.coroutines.delay(500)
+        }
+    }
+
+    // device-voice reader: speak segment, await its callback, advance —
+    // pause flips `playing`, the effect restarts and the OS voice is stopped
+    LaunchedEffect(audio.playing, segs) {
+        if (!voice || !audio.playing || segs.isEmpty()) return@LaunchedEffect
+        var seg = audio.voiceSeg.coerceIn(0, segs.lastIndex)
+        while (audio.playing && seg <= segs.lastIndex) {
+            audio.voiceSeg = seg
+            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+                ttsSpeak(segs[seg], langTag, audio.speed) {
+                    if (cont.isActive) cont.resumeWith(kotlin.Result.success(Unit))
+                }
+            }
+            if (!audio.playing) break
+            seg++
+            audio.voiceSeg = seg
+        }
+        if (audio.playing) { // finished the whole chapter
+            audio.playing = false
+            audio.voiceSeg = 0
         }
     }
 
@@ -553,6 +608,14 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, audio: 
                             .clip(CircleShape)
                             .background(scColors().primary)
                             .clickable {
+                                if (voice) {
+                                    if (audio.playing) {
+                                        ttsStop(); audio.playing = false
+                                    } else {
+                                        audio.playing = true
+                                    }
+                                    return@clickable
+                                }
                                 val resolved = audioUrl
                                     ?: if (transId == "KJV") "https://audio.bible.helloao.org/api/eng_kjv/$upper/$chapter/audio/wordproject.mp3" else null
                                 if (resolved != null) {
@@ -573,7 +636,15 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, audio: 
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    Text(fmtTime(audio.pos), fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+                    if (voice) {
+                        Text(
+                            if (audio.playing) "${audio.voiceSeg + 1}/${segs.size.coerceAtLeast(1)}" else "Voice",
+                            fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg,
+                            textAlign = TextAlign.End, modifier = Modifier.width(46.dp),
+                        )
+                    } else {
+                        Text(fmtTime(audio.pos), fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+                    }
                     // seekable progress bar
                     Box(
                         Modifier
@@ -582,11 +653,15 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, audio: 
                             .clip(RoundedCornerShape(50))
                             .background(scColors().border),
                     ) {
-                        val frac = if (audio.dur > 0) (audio.pos / audio.dur).coerceIn(0f, 1f) else 0f
-                        Box(Modifier.fillMaxWidth(frac).height(6.dp).clip(RoundedCornerShape(50)).background(scColors().accent))
+                        val frac = if (voice) {
+                            if (segs.isNotEmpty()) (audio.voiceSeg + 1f) / segs.size else 0f
+                        } else if (audio.dur > 0) (audio.pos / audio.dur).coerceIn(0f, 1f) else 0f
+                        Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(50)).background(scColors().accent))
                     }
                     Spacer(Modifier.width(8.dp))
-                    Text(fmtTime(if (audio.dur > 0) audio.dur else 0f), fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg, modifier = Modifier.width(34.dp))
+                    if (!voice) {
+                        Text(fmtTime(if (audio.dur > 0) audio.dur else 0f), fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg, modifier = Modifier.width(34.dp))
+                    }
                     Spacer(Modifier.width(6.dp))
                     AUDIO_SPEEDS.split(",").forEach { s ->
                         val rate = s.toFloat()
@@ -597,7 +672,7 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, audio: 
                                 .background(if (active) scColors().primary else scColors().muted)
                                 .clickable {
                                     audio.speed = rate
-                                    player.setSpeed(rate)
+                                    if (!voice) player.setSpeed(rate)
                                 }
                                 .padding(horizontal = 6.dp, vertical = 3.dp),
                         ) {
@@ -1150,6 +1225,35 @@ private fun HeaderPill(
     )
 }
 
+/* A− / A+ reader font-size stepper pill — sits beside the verse selector so
+ * the reader text can be resized without a trip to Settings. Shows the
+ * current size between the steps; persists via Settings' font_size key. */
+@Composable
+private fun FontStepPill(label: String, current: Int, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, scColors().border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text(
+            label,
+            fontFamily = ScBody,
+            fontSize = if (label.endsWith("-")) 11.sp else 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = scColors().mutedFg,
+        )
+        Text(
+            "$current",
+            fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+            color = scColors().accent,
+        )
+    }
+}
+
 /* Translation picker pill (web M2: search icon + name + chevron). In
  * side-by-side row 2 both pills fill their half at exactly the same size. */
 @Composable
@@ -1176,54 +1280,6 @@ private fun TranslationPill(
         )
         if (fill) Spacer(Modifier.weight(1f))
         ScChevronDown(Modifier.size(13.dp), scColors().mutedFg)
-    }
-}
-
-/* Book picker (web WH): single scrollable list with OLD/NEW TESTAMENT
- * sections; rows show "Name (chapters)" and highlight the selection. */
-@Composable
-private fun BooksDropdown(selectedId: String?, nepaliNames: Boolean, onSelect: (BibleBook) -> Unit) {
-    Column(
-        Modifier
-            .width(324.dp)
-            .heightIn(max = 420.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(scColors().card)
-            .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 4.dp),
-    ) {
-        @Composable fun section(label: String, books: List<BibleBook>) {
-            Text(
-                // web BookSelector.jsx: section labels follow the bible language
-                if (nepaliNames) label else label.uppercase(),
-                fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.2.sp, color = scColors().mutedFg,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(scColors().muted.copy(alpha = 0.4f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-            )
-            books.forEach { b ->
-                val active = b.id == selectedId
-                Text(
-                    // web BookSelector.jsx: names follow the bible language
-                    if (nepaliNames) "${b.nepali} (${b.chapters})" else "${b.name} (${b.chapters})",
-                    fontFamily = ScBody,
-                    fontSize = 15.5.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (active) scColors().primary else scColors().foreground,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (active) scColors().primary.copy(alpha = 0.1f) else Color.Transparent)
-                        .clickable { onSelect(b) }
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
-                )
-            }
-        }
-        section(if (nepaliNames) "पुरानो नियम" else "Old Testament", BIBLE_OLD_TESTAMENT)
-        section(if (nepaliNames) "नयाँ नियम" else "New Testament", BIBLE_NEW_TESTAMENT)
     }
 }
 

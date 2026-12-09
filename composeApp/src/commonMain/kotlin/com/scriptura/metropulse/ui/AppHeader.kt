@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -203,6 +204,8 @@ private fun SidebarContent(
                 color = scColors().foreground,
             )
         }
+        // chapter grid — bottom clearance so the LAST chapter row is never
+        // hidden behind the floating glass pills (user request, IMG_6273)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
             (1..book.chapters).toList().chunked(4).forEach { rowChs ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -229,15 +232,12 @@ private fun SidebarContent(
                 }
                 Spacer(Modifier.height(6.dp))
             }
+            // clears the floating glass tab bar + the navigation bar zone
+            Spacer(Modifier.navigationBarsPadding().height(112.dp))
         }
     } else {
-        // web w8 — book list
-        Text(
-            "SELECT BOOK",
-            fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.2.sp, color = scColors().mutedFg,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-        )
+        // web w8 — book list (the "SELECT BOOK" caption is GONE per the user
+        // request; OLD TESTAMENT now sits at the very top with no gap above)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
             listOf(
                 // web BookSelector.jsx: section labels follow the bible language
@@ -279,6 +279,8 @@ private fun SidebarContent(
                     }
                 }
             }
+            // clears the floating glass tab bar + the navigation bar zone
+            Spacer(Modifier.navigationBarsPadding().height(112.dp))
         }
     }
 }
