@@ -61,14 +61,17 @@ fun AppHeader(
     onOpenSettings: () -> Unit,
 ) {
     scripturaTheme(dark)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(glassFillBrush(dark))
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    // MeeTube's top bar (Glass.barTint): the page colour at 70%, never
+    // washed out, with a hairline under the strip
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(scColors().background.copy(alpha = 0.70f))
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         // logo — white rounded box with the app icon; ring when sidebar open
         Box(
             Modifier
@@ -115,6 +118,14 @@ fun AppHeader(
         ) {
             ScSettingsIcon(Modifier.size(17.dp), scColors().mutedFg)
         }
+        }
+        // hairline under the strip (MeeTube top bar edge)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(if (dark) Color(0x14FFFFFF) else Color(0x1A000000)),
+        )
     }
 }
 

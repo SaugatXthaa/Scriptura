@@ -441,6 +441,10 @@ fun BibleScreen(
                         }
                     } else {
                         items(verses, key = { "${transId}-${it.verse}" }) { v ->
+                            // chapter topic (pericope section heading) — sits
+                            // above its verse in EVERY translation, exactly
+                            // where the print/reference editions show it
+                            v.heading?.let { TopicHeading(it) }
                             VerseRow(
                                 verse = v,
                                 book = bk,
@@ -621,6 +625,25 @@ private fun fmtTime(sec: Float): String {
  * they appear the same frame the verse is tapped. The actions row wraps
  * (FlowRow) so no option is ever pushed horizontally off-screen — including
  * the narrow side-by-side column. Verse rows stay compact (no long gaps). */
+
+/* Chapter section topic (pericope heading) — the same inline section title
+ * the reference reading view shows ("Cornelius Sends for Peter" /
+ * "पत्रुसको दर्शन"): bold body type, drawn above its verse in every
+ * translation, outside the highlight box so highlights never tint it. */
+@Composable
+private fun TopicHeading(text: String) {
+    Text(
+        text,
+        fontFamily = ScBody,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        lineHeight = 21.sp,
+        color = scColors().foreground,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 3.dp),
+    )
+}
 
 @Composable
 private fun VerseRow(

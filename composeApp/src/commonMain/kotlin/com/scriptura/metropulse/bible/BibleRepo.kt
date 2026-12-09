@@ -26,7 +26,15 @@ import kotlinx.coroutines.sync.withLock
  * Chapters are cached on disk + in memory so flipping back and forth is instant
  * and previously-read chapters stay available offline. */
 
-data class BibleVerse(val verse: Int, val label: String, val text: String)
+data class BibleVerse(
+    val verse: Int,
+    val label: String,
+    val text: String,
+    /* The pericope section heading (chapter topic) printed right above this
+     * verse — real pericope data from the helloao chapter feeds (BSB English,
+     * NCB Nepali), borrowed for the feeds that lack their own. Null = none. */
+    val heading: String? = null,
+)
 
 data class TranslationDef(
     val id: String,
@@ -89,7 +97,9 @@ object BibleRepo {
     suspend fun chapter(bookId: String, chapter: Int, transId: String): List<BibleVerse> {
         val key = "$transId/$bookId/$chapter"
         mutex.withLock { memo[key]?.let { return it } }
-        val cached = cacheReadFile("bible_${transId}_${bookId}_$chapter.json")
+        // "bible2_" = the cache that carries pericope headings (topics); the
+        // old "bible_" files predate topics and must be re-fetched once
+        val cached = cacheReadFile("bible2_${transId}_${bookId}_$chapter.json")
         if (cached != null) {
             parseJson(cached)?.let { node ->
                 val verses = versesFromCache(node)
@@ -101,15 +111,33 @@ object BibleRepo {
         }
         val verses = fetch(bookId, chapter, transId)
         if (verses.isNotEmpty()) {
-            cacheWriteFile("bible_${transId}_${bookId}_$chapter.json", versesToJson(verses))
+            cacheWriteFile("bible2_${transId}_${bookId}_$chapter.json", versesToJson(verses))
             mutex.withLock { memo[key] = verses }
         }
         return verses
     }
 
+    /* ── chapter topics (pericope section headings) ─────────────────────
+     * Every book of every translation shows the section topics seen in the
+     * reference reading view ("Cornelius Sends for Peter", "पत्रुसको दर्शन").
+     * helloao feeds carry them natively; bible-api.com (KJV/ASV/DBY) and the
+     * repo's NNRV borrow the same-language dataset's headings, matched by
+     * verse number — real pericope data, never invented. */
+    private suspend fun headingTable(bookId: String, chapter: Int, nepali: Boolean): List<Pair<Int, String>> {
+        val sourceId = if (nepali) "NPNCB" else "BSB"
+        if (sourceId.isEmpty()) return emptyList()
+        return chapter(bookId, chapter, sourceId).mapNotNull { v -> v.heading?.let { v.verse to it } }
+    }
+
+    private fun applyTopics(verses: List<BibleVerse>, table: List<Pair<Int, String>>): List<BibleVerse> {
+        if (table.isEmpty() || verses.isEmpty()) return verses
+        val byVerse = table.toMap()
+        return verses.map { v -> byVerse[v.verse]?.let { h -> if (v.heading == null) v.copy(heading = h) else v } ?: v }
+    }
+
     private fun versesToJson(verses: List<BibleVerse>): String =
         verses.joinToString(",", "[", "]") { v ->
-            """{"n":${v.verse},"l":${jsonStr(v.label)},"t":${jsonStr(v.text)}}"""
+            """{"n":${v.verse},"l":${jsonStr(v.label)},"t":${jsonStr(v.text)},"h":${jsonStr(v.heading ?: "")}}"""
         }
 
     private fun jsonStr(s: String): String {
@@ -129,7 +157,7 @@ object BibleRepo {
         node.asArrItems()?.mapNotNull { it ->
             val n = it.int("n") ?: return@mapNotNull null
             val t = it.str("t") ?: return@mapNotNull null
-            BibleVerse(n, it.str("l") ?: n.toString(), t)
+            BibleVerse(n, it.str("l") ?: n.toString(), t, it.str("h")?.takeIf { h -> h.isNotBlank() })
         } ?: emptyList()
 
     private suspend fun fetch(bookId: String, chapter: Int, transId: String): List<BibleVerse> {
@@ -142,22 +170,41 @@ object BibleRepo {
         }
     }
 
-    /* bible-api.com — {"verses":[{"book_name","chapter","verse","text"},...]} */
+    /* A helloao content item's readable text: a bare string, or an object
+     * fragment carrying "text" ({"text":"…","poem":1}, {"text":"…",
+     * "descriptive":true}); note-id / line-break markers contribute nothing.
+     * Joining the fragments keeps poetical books (Psalms etc.) — whose verse
+     * content is ALL object fragments — from collapsing to empty verses. */
+    private fun itemFragmentText(item: JsonNode): String {
+        val content = item.arr("content") ?: return ""
+        val parts = content.mapNotNull { frag ->
+            frag.asStr() ?: frag["text"]?.asStr()?.takeIf { s -> s.isNotBlank() }
+        }
+        return parts.joinToString(" ").replace(Regex("\\s+"), " ").trim()
+    }
+
+    /* bible-api.com — {"verses":[{"book_name","chapter","verse","text"},...]}
+     * (verse text only, no topics) — the English BSB pericope table fills in
+     * the section headings, matched by verse number. */
     private suspend fun fetchBibleApi(bookId: String, chapter: Int, transId: String): List<BibleVerse> {
         val slug = BIBLE_API_SLUGS[transId] ?: return emptyList()
         val bookName = BIBLE_API_BOOK_NAMES[bookId] ?: return emptyList()
         val json = httpGetString("$BIBLE_API_BASE/$bookName+$chapter?translation=$slug", 15_000) ?: return emptyList()
         val node = parseJson(json) ?: return emptyList()
-        return (node.arr("verses") ?: emptyList())
+        val verses = (node.arr("verses") ?: emptyList())
             .mapNotNull { v ->
                 val num = v.int("verse") ?: return@mapNotNull null
                 val text = v.str("text")?.trim()?.replace(Regex("\\s+"), " ") ?: return@mapNotNull null
                 if (text.isEmpty()) null else BibleVerse(num, num.toString(), text)
             }
             .sortedBy { it.verse }
+        return applyTopics(verses, headingTable(bookId, chapter, nepali = false))
     }
 
-    /* helloao — {"chapter":{"content":[{"type":"verse","number":"1","content":["..."]},...]}} */
+    /* helloao — {"chapter":{"content":[{"type":"heading","content":["…"]},
+     * {"type":"verse","number":"1","content":["..."]},...]}} — headings are
+     * attached to the verse that follows them, exactly where the print
+     * edition shows them. */
     private suspend fun fetchHelloao(bookId: String, chapter: Int, transId: String): List<BibleVerse> {
         val apiTrans = HELLOAO_API_IDS[transId] ?: return emptyList()
         val apiBook = BIBLE_BOOK_ID_UPPER[bookId] ?: return emptyList()
@@ -166,25 +213,32 @@ object BibleRepo {
         val content = node["chapter"]?.arr("content") ?: return emptyList()
         val out = mutableListOf<BibleVerse>()
         var seq = 0
+        var pendingHeadings = mutableListOf<String>()
         content.forEach { item ->
-            if (item.str("type") == "verse") {
-                val text = (item.arr("content") ?: emptyList())
-                    .mapNotNull { it.asStr() }
-                    .joinToString(" ")
-                    .replace(Regex("\\s+"), " ")
-                    .trim()
-                if (text.isNotEmpty()) {
-                    seq++
-                    val number = item.str("number")?.trim().takeUnless { it.isNullOrEmpty() } ?: seq.toString()
-                    val num = number.toIntOrNull() ?: seq
-                    out.add(BibleVerse(num, number, text))
+            when (item.str("type")) {
+                "heading" -> {
+                    val text = itemFragmentText(item)
+                    if (text.isNotEmpty()) pendingHeadings.add(text)
+                }
+                "verse" -> {
+                    val text = itemFragmentText(item)
+                    if (text.isNotEmpty()) {
+                        seq++
+                        val number = item.str("number")?.trim().takeUnless { it.isNullOrEmpty() } ?: seq.toString()
+                        val num = number.toIntOrNull() ?: seq
+                        val heading = pendingHeadings.joinToString(" ").takeIf { it.isNotBlank() }
+                        pendingHeadings = mutableListOf()
+                        out.add(BibleVerse(num, number, text, heading))
+                    }
                 }
             }
         }
         return out
     }
 
-    /* NNRV Nepali — {"id":"jhn","Chapter":[{"Verse":[{"Verseid":"…","Verse":"…"}]}]} */
+    /* NNRV Nepali — {"id":"jhn","Chapter":[{"Verse":[{"Verseid":"…","Verse":"…"}]}]}
+     * (verse text only) — the Nepali NCB pericope table fills in the section
+     * topics, matched by verse number. */
     private suspend fun fetchNnrv(bookId: String, chapter: Int): List<BibleVerse> {
         if (bibleBook(bookId) == null) return emptyList()
         val name = "nnrv_$bookId.json"
@@ -207,6 +261,6 @@ object BibleRepo {
                 out.add(BibleVerse(seq, seq.toString(), text))
             }
         }
-        return out
+        return applyTopics(out, headingTable(bookId, chapter, nepali = true))
     }
 }

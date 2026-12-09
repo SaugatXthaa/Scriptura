@@ -161,6 +161,73 @@ class ScripturaStore(private val kv: SettingsStore) {
         val list = prayerRequests().filter { it != text }
         kv.putString("prayer_requests", list.joinToString("\u0001"))
     }
+
+    /* ── My Notes (free-standing, NESTED, dated) ──────────────────────────
+     * The reference app's Notes page: title + body notes saved on the phone,
+     * each stamped with the date and day it was written. One note can hold
+     * ANOTHER NOTE inside it (parentId → parent note), any depth, so a study
+     * note can grow sub-points as its own notes. Stored as one JSON array in
+     * the KV store ("my_notes_v1"), parsed with the shared JsonNode helpers. */
+
+    fun myNotes(): List<MyNote> {
+        val node = kv.getString("my_notes_v1")?.let { parseJson(it) } ?: return emptyList()
+        return node.asArrItems()?.mapNotNull { it ->
+            val id = it.str("id") ?: return@mapNotNull null
+            MyNote(
+                id = id,
+                title = it.str("t") ?: "",
+                body = it.str("b") ?: "",
+                createdAt = it.str("c")?.toLongOrNull() ?: 0L,
+                updatedAt = it.str("u")?.toLongOrNull() ?: 0L,
+                parentId = it.str("p")?.takeIf { p -> p.isNotBlank() },
+            )
+        } ?: emptyList()
+    }
+
+    /** Insert or replace one note, keeping the list newest-first. */
+    fun putMyNote(note: MyNote) {
+        val list = myNotes().filter { it.id != note.id }.toMutableList()
+        list.add(0, note)
+        kv.putString("my_notes_v1", myNotesToJson(list))
+    }
+
+    fun myNote(id: String): MyNote? = myNotes().firstOrNull { it.id == id }
+
+    /** Delete a note AND every note inside it (all descendants). */
+    fun deleteMyNote(id: String) {
+        val doomed = mutableSetOf(id)
+        var grew = true
+        val all = myNotes()
+        while (grew) {
+            grew = false
+            all.forEach { n ->
+                if (n.parentId != null && n.parentId in doomed && n.id !in doomed) {
+                    doomed.add(n.id)
+                    grew = true
+                }
+            }
+        }
+        kv.putString("my_notes_v1", myNotesToJson(all.filter { it.id !in doomed }))
+    }
+
+    private fun myNotesToJson(list: List<MyNote>): String =
+        list.joinToString(",", "[", "]") { n ->
+            """{"id":${jsonEsc(n.id)},"t":${jsonEsc(n.title)},"b":${jsonEsc(n.body)}},""" +
+                """"c":${n.createdAt},"u":${n.updatedAt},"p":${jsonEsc(n.parentId ?: "")}"""
+        }
+
+    private fun jsonEsc(s: String): String {
+        val sb = StringBuilder("\"")
+        for (c in s) when (c) {
+            '"' -> sb.append("\\\"")
+            '\\' -> sb.append("\\\\")
+            '\n' -> sb.append("\\n")
+            '\r' -> sb.append("\\r")
+            '\t' -> sb.append("\\t")
+            else -> if (c.code < 32) sb.append("\\u").append(c.code.toString(16).padStart(4, '0')) else sb.append(c)
+        }
+        return sb.append('"').toString()
+    }
 }
 
 data class Bookmark(
@@ -186,3 +253,15 @@ data class StudySession(
 )
 
 data class ChatProfile(val username: String, val displayName: String, val status: String, val colorIndex: Int)
+
+/* A free-standing note on the Notes page: title + body, stamped with the
+ * date/day it was created and last touched, and optionally INSIDE another
+ * note (parentId) — the "note inside a note" tree. */
+data class MyNote(
+    val id: String,
+    val title: String,
+    val body: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val parentId: String? = null,
+)

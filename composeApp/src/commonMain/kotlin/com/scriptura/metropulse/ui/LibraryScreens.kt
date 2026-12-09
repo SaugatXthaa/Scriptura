@@ -1,6 +1,7 @@
 package com.scriptura.metropulse.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,22 +23,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.core.Bookmark
+import com.scriptura.metropulse.core.MyNote
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
+import com.scriptura.metropulse.core.epochMillis
 import com.scriptura.metropulse.core.scripturaTheme
 
 /* Home overlay routes — Prayer Requests, Saved Verses (bookmarks + notes),
@@ -225,20 +233,173 @@ private fun BookmarkCard(b: Bookmark, store: ScripturaStore, onReadChapter: () -
     }
 }
 
-/* ── Notes ─────────────────────────────────────────────────────────────── */
+/* ── Notes ───────────────────────────────────────────────────────────────
+ * The reference app's Notes page (IMG_6264 / IMG_6265): a searchable list of
+ * free-standing notes — title, body preview, date chip — a floating new-note
+ * button, and a full editor (Title + note body + Cancel/Save). On top of the
+ * reference we add what was asked: a note can hold ANOTHER NOTE inside it
+ * (nested, any depth, "Add note inside"), and every note is stamped with its
+ * date AND day ("Dec 9, 2026 · Tuesday"). The Bible reader's verse notes
+ * stay listed underneath, read-only, exactly like the web NotesPage. */
+
+private val NOTE_MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+private val NOTE_DAYS = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+
+/* "Dec 9, 2026 · Tuesday" from an epoch-millis stamp — pure-Kotlin civil
+ * calendar (Howard Hinnant's civil_from_days, same math as Platform.kt), no
+ * platform date APIs so it compiles for Android and iOS alike. */
+internal fun noteDateDay(ts: Long): String {
+    if (ts <= 0L) return ""
+    val days = ts / 86_400_000L
+    val z = (days + 719_468L).toInt()
+    val era = z / 146_097
+    val doe = z - era * 146_097
+    val yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    val y = yoe + era * 400
+    val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    val mp = (5 * doy + 2) / 153
+    val d = doy - (153 * mp + 2) / 5 + 1
+    val m = if (mp < 10) mp + 3 else mp - 9
+    val yy = if (m <= 2) y + 1 else y
+    val wdRaw = ((days + 4) % 7).toInt()
+    val wd = if (wdRaw < 0) wdRaw + 7 else wdRaw
+    return "${NOTE_MONTHS[m - 1]} $d, $yy · ${NOTE_DAYS[wd]}"
+}
+
+/* Editor target: noteId == null → a NEW note (inside parentId when nesting);
+ * otherwise the saved note being edited. */
+private data class NotesEditorTarget(val noteId: String?, val parentId: String?)
 
 @Composable
 fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onReadChapter: (String, Int) -> Unit) {
     scripturaTheme(dark)
-    val noted = remember { store.bookmarks().filter { it.note.isNotBlank() } }
+    var notes by remember { mutableStateOf(store.myNotes()) }
+    var query by remember { mutableStateOf("") }
+    // parents whose nested notes are visible
+    var expanded by remember { mutableStateOf(setOf<String>()) }
+    // editor stack — top entry is on screen; a child editor pops back to the
+    // note that holds it
+    val editorStack = remember { mutableStateListOf<NotesEditorTarget>() }
+    var justSaved by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().background(scColors().background)) {
-        OverlayHeader("Notes", onBack)
-        if (noted.isEmpty()) {
-            ScEmptyState({ m2, c2 -> ScNoteIcon(m2, c2) }, "No notes yet", "Open a verse, tap Note, and your reflection appears here.")
-        } else {
-            LazyColumn(Modifier.fillMaxSize().padding(14.dp).padding(bottom = 96.dp)) {
-                items(noted, key = { "${it.bookId}.${it.chapter}.${it.verse}" }) { b ->
+    fun refresh() { notes = store.myNotes() }
+
+    /* ── editor view (stack top) ── */
+    if (editorStack.isNotEmpty()) {
+        val target = editorStack.last()
+        NoteEditorView(
+            store = store,
+            target = target,
+            children = notes.filter { it.parentId == target.noteId }.sortedByDescending { it.updatedAt },
+            onClose = {
+                editorStack.removeAt(editorStack.lastIndex)
+                refresh()
+            },
+            onSaved = { id ->
+                val last = editorStack.lastIndex
+                if (editorStack[last].noteId == null) editorStack[last] = editorStack[last].copy(noteId = id)
+                justSaved = true
+                refresh()
+            },
+            onOpenNote = { id -> editorStack.add(NotesEditorTarget(id, null)) },
+            onCreateChild = { parentId -> editorStack.add(NotesEditorTarget(null, parentId)) },
+            onDelete = {
+                store.deleteMyNote(target.noteId ?: return@NoteEditorView)
+                editorStack.removeAt(editorStack.lastIndex)
+                refresh()
+            },
+        )
+        return
+    }
+
+    /* ── list view ── */
+    val roots = notes
+        .filter { it.parentId == null }
+        .sortedByDescending { it.updatedAt }
+    val q = query.trim().lowercase()
+    val shown = if (q.isEmpty()) roots else roots.filter { r ->
+        subtreeMatches(r, notes, q)
+    }
+    val verseNotes = remember(notes.size) { store.bookmarks().filter { it.note.isNotBlank() } }
+
+    /* Box root so the floating + button and the toast can pin to the bottom
+     * edges over the scrolling list (Column align only knows Horizontal). */
+    Box(Modifier.fillMaxSize().background(scColors().background)) {
+        Column(Modifier.fillMaxSize()) {
+            OverlayHeader("Notes", onBack)
+        if (notes.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(scColors().muted.copy(alpha = 0.4f))
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ScSearchIcon(Modifier.size(16.dp), scColors().mutedFg)
+                Spacer(Modifier.width(8.dp))
+                androidx.compose.foundation.text.BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        fontFamily = ScBody, fontSize = 14.sp, color = scColors().foreground,
+                    ),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
+                    modifier = Modifier.weight(1f),
+                    decorationBox = { inner ->
+                        Box {
+                            if (query.isEmpty()) {
+                                Text("Search", fontFamily = ScBody, fontSize = 14.sp, color = scColors().mutedFg)
+                            }
+                            inner()
+                        }
+                    },
+                )
+                if (query.isNotEmpty()) {
+                    ScIconButton({ m2, c2 -> ScCloseIcon(m2, c2) }, { query = "" }, size = 24.dp)
+                }
+            }
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
+                .padding(bottom = 132.dp),
+        ) {
+            if (shown.isEmpty()) {
+                ScEmptyState(
+                    { m2, c2 -> ScNoteIcon(m2, c2) },
+                    if (notes.isEmpty()) "No notes yet" else "No notes match your search",
+                    if (notes.isEmpty())
+                        "Tap + to write your first note. Notes are saved on your phone — they work offline."
+                    else "Try another word, or create a note inside a note.",
+                )
+            } else {
+                shown.forEach { root ->
+                    NoteCardRow(
+                        note = root,
+                        depth = 0,
+                        notes = notes,
+                        expandedSet = expanded,
+                        onToggle = { id ->
+                            expanded = if (id in expanded) expanded - id else expanded + id
+                        },
+                        onOpen = { id -> editorStack.add(NotesEditorTarget(id, null)) },
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
+
+            /* Verse notes — read-only, written from the Bible reader (web NotesPage) */
+            if (verseNotes.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                ScGoldLabel("Verse notes")
+                Spacer(Modifier.height(8.dp))
+                verseNotes.forEach { b ->
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -253,11 +414,418 @@ fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onRead
                                 b.note,
                                 fontFamily = ScBody, fontSize = 14.sp, color = scColors().foreground,
                                 modifier = Modifier.padding(top = 4.dp), lineHeight = 21.sp,
+                                maxLines = 3,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             )
                         }
                         ScChevronRight(Modifier.size(15.dp), scColors().mutedFg.copy(alpha = 0.4f))
                     }
                     Spacer(Modifier.height(10.dp))
+                }
+            }
+        }
+        }
+
+        /* floating new-note button (reference: red round + FAB) — Box scope,
+         * pinned to the bottom-end over the list */
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 96.dp)
+                .size(56.dp)
+                .shadow(8.dp, RoundedCornerShape(50))
+                .clip(RoundedCornerShape(50))
+                .background(scColors().primary)
+                .clickable { editorStack.add(NotesEditorTarget(null, null)) },
+            contentAlignment = Alignment.Center,
+        ) {
+            ScPlusIcon(Modifier.size(24.dp), scColors().primaryFg)
+        }
+
+        /* "Note saved." confirmation toast (reference IMG_6265) */
+        var toastVisible by remember { mutableStateOf(false) }
+        LaunchedEffect(justSaved) {
+            if (justSaved) {
+                toastVisible = true
+                kotlinx.coroutines.delay(1600)
+                toastVisible = false
+                justSaved = false
+            }
+        }
+        if (toastVisible) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 88.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(scColors().card.copy(alpha = 0.96f))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ScCheckIcon(Modifier.size(14.dp), Color(0xFFEF4444))
+                Spacer(Modifier.width(8.dp))
+                Text("Note saved.", fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
+            }
+        }
+    }
+}
+
+/* Does the note — or ANY note inside it — match the search? */
+private fun subtreeMatches(note: MyNote, all: List<MyNote>, q: String): Boolean {
+    fun hit(n: MyNote) = n.title.lowercase().contains(q) || n.body.lowercase().contains(q)
+    if (hit(note)) return true
+    val kids = all.filter { it.parentId == note.id }
+    return kids.any { subtreeMatches(it, all, q) }
+}
+
+/* One note row — nested rows indent and render their own children when the
+ * parent is expanded ("N inside" chip). */
+@Composable
+private fun NoteCardRow(
+    note: MyNote,
+    depth: Int,
+    notes: List<MyNote>,
+    expandedSet: Set<String>,
+    onToggle: (String) -> Unit,
+    onOpen: (String) -> Unit,
+) {
+    val kids = notes.filter { it.parentId == note.id }.sortedByDescending { it.updatedAt }
+    Column(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = (depth * 16).dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(scColors().card)
+                .clickable { onOpen(note.id) }
+                .padding(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    note.title.ifBlank { "Untitled note" },
+                    fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    color = scColors().foreground,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                if (kids.isNotEmpty()) {
+                    ScIconButton(
+                        { m2, c2 -> if (note.id in expandedSet) ScChevronDown(m2, c2) else ScChevronRight(m2, c2) },
+                        { onToggle(note.id) },
+                        size = 26.dp,
+                        tint = scColors().accent,
+                    )
+                }
+            }
+            if (note.body.isNotBlank()) {
+                Text(
+                    note.body,
+                    fontFamily = ScBody, fontSize = 13.5.sp, color = scColors().mutedFg,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.padding(top = 4.dp),
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
+            Row(
+                Modifier.padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ScClockIcon(Modifier.size(12.dp), scColors().mutedFg.copy(alpha = 0.6f))
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    noteDateDay(note.updatedAt),
+                    fontFamily = ScBody, fontSize = 11.sp,
+                    color = scColors().mutedFg.copy(alpha = 0.8f),
+                )
+                if (kids.isNotEmpty()) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "${kids.size} inside",
+                        fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        color = scColors().accent,
+                    )
+                }
+            }
+        }
+        if (note.id in expandedSet) {
+            Spacer(Modifier.height(8.dp))
+            kids.forEach { kid ->
+                NoteCardRow(kid, depth + 1, notes, expandedSet, onToggle, onOpen)
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+}
+
+/* ── note editor — reference IMG_6264: back · "Add Notes" · Save ──────────
+ * Title field ("Insert Your Note Title"), the note body ("Insert your note
+ * here"), the date·day line, "Add note inside" (nested notes) and, for saved
+ * notes, the delete footer (a delete takes every note inside it too). */
+@Composable
+private fun NoteEditorView(
+    store: ScripturaStore,
+    target: NotesEditorTarget,
+    children: List<MyNote>,
+    onClose: () -> Unit,
+    onSaved: (String) -> Unit,
+    onOpenNote: (String) -> Unit,
+    onCreateChild: (String) -> Unit,
+    onDelete: () -> Unit,
+) {
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val existing = remember(target) { target.noteId?.let { store.myNote(it) } }
+    var title by remember(target) { mutableStateOf(existing?.title ?: "") }
+    var body by remember(target) { mutableStateOf(existing?.body ?: "") }
+    var savedId by remember(target) { mutableStateOf(target.noteId) }
+    var createdTs by remember(target) { mutableStateOf(existing?.createdAt ?: 0L) }
+    var flash by remember(target) { mutableStateOf(false) }
+    var confirmDelete by remember(target) { mutableStateOf(false) }
+
+    fun save(): String {
+        val now = epochMillis()
+        val id = savedId ?: "n$now"
+        val created = if (createdTs == 0L) now else createdTs
+        val parentId = existing?.parentId ?: target.parentId
+        store.putMyNote(
+            MyNote(
+                id = id,
+                title = title.trim().ifBlank { "Untitled note" },
+                body = body,
+                createdAt = created,
+                updatedAt = now,
+                parentId = parentId,
+            ),
+        )
+        createdTs = created
+        savedId = id
+        flash = true
+        focusManager.clearFocus()
+        onSaved(id)
+        return id
+    }
+
+    LaunchedEffect(flash) {
+        if (flash) {
+            kotlinx.coroutines.delay(1400)
+            flash = false
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(scColors().background)
+            .imePadding(),
+    ) {
+        /* top bar — back · title · Save */
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(scColors().background.copy(alpha = 0.9f))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                Modifier.clickable { onClose() },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ScArrowLeft(Modifier.size(18.dp), scColors().mutedFg)
+                Spacer(Modifier.width(6.dp))
+                Text("Home", fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg)
+            }
+            Text(
+                if (savedId == null) "Add Notes" else "Edit Notes",
+                fontFamily = ScDisplay, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                color = scColors().foreground,
+                modifier = Modifier.weight(1f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (flash) Color(0xFF16A34A) else scColors().primary)
+                    .clickable { save() }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ScCheckIcon(Modifier.size(13.dp), scColors().primaryFg)
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        if (flash) "Saved" else "Save",
+                        fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = scColors().primaryFg,
+                    )
+                }
+            }
+        }
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
+                .padding(bottom = 132.dp),
+        ) {
+            /* title — rename in place (web NotesPage editor) */
+            androidx.compose.foundation.text.BasicTextField(
+                value = title,
+                onValueChange = { title = it },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    fontFamily = ScDisplay, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                    color = scColors().foreground,
+                ),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                    onDone = { focusManager.clearFocus() },
+                ),
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { inner ->
+                    Box {
+                        if (title.isEmpty()) {
+                            Text(
+                                "Insert Your Note Title",
+                                fontFamily = ScDisplay, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                                color = scColors().mutedFg.copy(alpha = 0.5f),
+                            )
+                        }
+                        inner()
+                    }
+                },
+            )
+            /* the note's date AND day */
+            Text(
+                noteDateDay(if (createdTs == 0L) epochMillis() else createdTs),
+                fontFamily = ScBody, fontSize = 11.5.sp,
+                color = scColors().mutedFg.copy(alpha = 0.7f),
+                modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
+            )
+
+            Spacer(Modifier.height(10.dp))
+            /* body */
+            androidx.compose.foundation.text.BasicTextField(
+                value = body,
+                onValueChange = { body = it },
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    fontFamily = ScBody, fontSize = 15.5.sp,
+                    lineHeight = 24.sp, color = scColors().foreground,
+                ),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
+                decorationBox = { inner ->
+                    Box {
+                        if (body.isEmpty()) {
+                            Text(
+                                "Insert your note here",
+                                fontFamily = ScBody, fontSize = 15.5.sp,
+                                color = scColors().mutedFg.copy(alpha = 0.5f),
+                            )
+                        }
+                        inner()
+                    }
+                },
+            )
+
+            /* notes INSIDE this note — tap to open, or add a new one */
+            Spacer(Modifier.height(18.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ScGoldLabel("Notes inside")
+                Spacer(Modifier.width(8.dp))
+                if (children.isNotEmpty()) {
+                    Text("(${children.size})", fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            children.forEach { kid ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(scColors().muted.copy(alpha = 0.4f))
+                        .clickable { onOpenNote(kid.id) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ScNoteIcon(Modifier.size(14.dp), scColors().accent)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            kid.title.ifBlank { "Untitled note" },
+                            fontFamily = ScBody, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                            color = scColors().foreground,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            noteDateDay(kid.updatedAt),
+                            fontFamily = ScBody, fontSize = 10.5.sp,
+                            color = scColors().mutedFg.copy(alpha = 0.7f),
+                        )
+                    }
+                    ScChevronRight(Modifier.size(13.dp), scColors().mutedFg.copy(alpha = 0.4f))
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .clickable { onCreateChild(save()) }
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ScPlusIcon(Modifier.size(14.dp), scColors().primary)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Add a note inside this note",
+                    fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    color = scColors().primary,
+                )
+            }
+
+            /* delete footer (existing notes only) — deletes nested notes too */
+            if (savedId != null) {
+                Spacer(Modifier.height(22.dp))
+                if (confirmDelete) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Delete this note" + if (children.isNotEmpty()) " and its ${children.size} inside?" else "?",
+                            fontFamily = ScBody, fontSize = 13.sp, color = Color(0xFFEF4444),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x14EF4444))
+                                .clickable { onDelete() }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        ) {
+                            Text("Delete", fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFEF4444))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(scColors().muted.copy(alpha = 0.5f))
+                                .clickable { confirmDelete = false }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        ) {
+                            ScCloseIcon(Modifier.size(14.dp), scColors().mutedFg)
+                        }
+                    }
+                } else {
+                    Text(
+                        "Delete note",
+                        fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                        color = scColors().mutedFg,
+                        modifier = Modifier.clickable { confirmDelete = true },
+                    )
                 }
             }
         }

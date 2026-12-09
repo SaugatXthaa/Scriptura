@@ -1,8 +1,13 @@
 package com.scriptura.metropulse.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -30,12 +35,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -46,23 +59,33 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toIntSize
 import com.scriptura.metropulse.core.ScBody
 
-/* ── Liquid Glass design system (Apple iOS 26 "Liquid Glass") ────────────
- * Calibrated against sdegenaar/liquid_glass_widgets (GlassTabBar.bottom and
- * LiquidGlassSettings.ios27) and the App Store reference screenshots. The
- * signature iOS material is now REAL: the app content is recorded into a
- * GraphicsLayer every frame (Compose 1.7 GraphicsLayer API, works on
- * Android + iOS), and every `backdrop = true` glass surface draws a blurred
- * copy of that layer behind a translucent fill — genuine backdrop frost,
- * plus the specular rim gradient, top sheen sweep and lifted-lens indicator
- * for the chrome details. Glass surfaces that live INSIDE the recorded
- * content (cards, sheets, pills) stay on the translucent fallback material
- * so they can never sample themselves. */
+/* ── Liquid Glass design system ──────────────────────────────────────────
+ * The material is calibrated SAME-TO-SAME against MeeTube's glass engine
+ * (github.com/yashoncode/meetube, mobile/src/stmobile/java/com/newtube/
+ * mobile/ui/common/GlassView.java + GlassDrawable.java), which itself
+ * follows Kyant's iOS-26 backdrop recipe:
+ *   • dark tint   #121212 @ 40% (0x66121212) over a live backdrop frost;
+ *   • light tint  0xD9F2F2F4 — the milky LIGHT_TINT of their page pills;
+ *   • fine grain  ~4% noise (96px tile, alpha 10) over every glass;
+ *   • specular rim — 1dp, lit from the top-left along a 45° normal:
+ *     0x66FFFFFF → 0x14FFFFFF → 0x0AFFFFFF → 0x2EFFFFFF (light from above,
+ *     a faint bounce at the bottom — their pre-API-33 rim shader);
+ *   • picked chip  solid pill (dark theme 0xF2FFFFFF + black ink, light
+ *     0xF21C1C1E + white ink) and a press sheen 0x3DFFFFFF→0x14FFFFFF with
+ *     a 0x47FFFFFF hairline, fading in 90ms / out 380ms.
+ * The app content is recorded into a GraphicsLayer every frame (Compose 1.7,
+ * Android + iOS) and every `backdrop = true` glass surface draws a blurred
+ * copy of that layer behind the tint — genuine backdrop frost. Glass
+ * surfaces INSIDE the recorded content (cards, sheets, pills) stay on the
+ * tint-only material so they can never sample themselves. */
 
 /* ── backdrop frost machinery ──────────────────────────────────────────── */
 
@@ -114,64 +137,43 @@ fun rememberGlassBackdrop(blur: Dp = 25.dp): Pair<GlassBackdrop, Modifier> {
     return holder to recorder
 }
 
-/* ── material tokens ───────────────────────────────────────────────────── */
+/* ── material tokens (MEETUBE numbers) ─────────────────────────────────── */
 
 private class GlassTokens(
-    val fill: Color,
-    val sheen: Brush,
-    val rim: Brush,
-    val lensFill: Color,
-    val lensRim: Brush,
+    val fill: Color,        // the platter tint over the frost
+    val rim: Brush,         // 1dp specular rim
+    val pickedFill: Color,  // the selected chip's solid pill
+    val pickedInk: Color,   // ink on the picked pill
     val shadow: Color,
     val elevation: Dp,
 )
 
-/* iOS 27 dark: white @ 12% platter over the frost, crisp specular rim
- * (rimLight 1.15) lit from the bottom, tight floating shadow. */
+/* Dark: #121212 @ 40% over the frost, the 45° specular rim, solid white
+ * picked pill with black ink (MeeTube pickedPill / pickedInk, dark). */
 private val GLASS_DARK = GlassTokens(
-    fill = Color(0x1FFFFFFF),
-    sheen = Brush.verticalGradient(
+    fill = Color(0x66121212),
+    rim = Brush.linearGradient(
+        // light from above, a faint bounce at the bottom (45° fallback rim)
         colorStops = arrayOf(
-            0.0f to Color(0x1AFFFFFF),
-            0.45f to Color(0x05FFFFFF),
-            1.0f to Color(0x00FFFFFF),
+            0.0f to Color(0x66FFFFFF),
+            0.35f to Color(0x14FFFFFF),
+            0.7f to Color(0x0AFFFFFF),
+            1.0f to Color(0x2EFFFFFF),
         )
     ),
-    rim = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.0f to Color(0x8CFFFFFF),
-            0.22f to Color(0x1FFFFFFF),
-            0.55f to Color(0x0DFFFFFF),
-            1.0f to Color(0x33FFFFFF),
-        )
-    ),
-    lensFill = Color(0x2EFFFFFF),
-    lensRim = Brush.verticalGradient(listOf(Color(0x80FFFFFF), Color(0x1FFFFFFF))),
+    pickedFill = Color(0xF2FFFFFF),
+    pickedInk = Color(0xFF000000),
     shadow = Color(0x52000000),
     elevation = 16.dp,
 )
 
-/* iOS 27 light: #F8F8F8 @ ~55% over the frost, bright white rim
- * (rimLight 1.0), soft shadow (black @ 4%). */
+/* Light: the milky LIGHT_TINT (0xD9F2F2F4) over the frost, a dark hairline
+ * rim (0x1A000000), solid near-black picked pill with white ink. */
 private val GLASS_LIGHT = GlassTokens(
-    fill = Color(0x8DF8F8F8),
-    sheen = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.0f to Color(0x59FFFFFF),
-            0.50f to Color(0x0FFFFFFF),
-            1.0f to Color(0x00FFFFFF),
-        )
-    ),
-    rim = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.0f to Color(0xFFFFFFFF),
-            0.25f to Color(0x59FFFFFF),
-            0.60f to Color(0x08000000),
-            1.0f to Color(0x12000000),
-        )
-    ),
-    lensFill = Color(0xB8FFFFFF),
-    lensRim = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0x66FFFFFF))),
+    fill = Color(0xD9F2F2F4),
+    rim = Brush.verticalGradient(listOf(Color(0x1A000000), Color(0x1A000000))),
+    pickedFill = Color(0xF21C1C1E),
+    pickedInk = Color(0xFFFFFFFF),
     shadow = Color(0x1F000000),
     elevation = 8.dp,
 )
@@ -182,16 +184,94 @@ private fun glassTokens(dark: Boolean): GlassTokens = if (dark) GLASS_DARK else 
 @Composable
 fun isGlassDark(): Boolean = scColors().isDark
 
-/* Rim-light gradient (bright specular top edge → soft bottom) — reusable for
- * full-width glass strips (header) and sheets that GlassSurface doesn't wrap. */
+/* Rim brush — reusable for full-width glass strips (header) and sheets that
+ * GlassSurface doesn't wrap. Dark: the 45° specular. Light: the hairline. */
 @Composable
 fun glassRimBrush(dark: Boolean = scColors().isDark): Brush = glassTokens(dark).rim
 
-/* Translucent glass fill gradient for full-width surfaces. */
+/* Translucent tint for full-width strips and page pills (MeeTube's
+ * PAGE_TINT dark / LIGHT_TINT light), kept as a Brush for call sites. */
 fun glassFillBrush(dark: Boolean): Brush = Brush.verticalGradient(
-    if (dark) listOf(Color(0x26FFFFFF), Color(0x0FFFFFFF))
-    else listOf(Color(0x9CF8F8F8), Color(0x8CF8F8F8))
+    if (dark) listOf(Color(0x66000000), Color(0x66000000))
+    else listOf(Color(0xD9F2F2F4), Color(0xD9F2F2F4))
 )
+
+/* ── the ~4% grain (MeeTube noise(): 96px tile, alpha 10, grayscale) ───── */
+
+private const val GRAIN_TILE = 96
+private const val GRAIN_ALPHA = 10f / 255f
+
+private val glassGrain: ImageBitmap by lazy {
+    val bmp = ImageBitmap(GRAIN_TILE, GRAIN_TILE)
+    val canvas = Canvas(bmp)
+    val random = kotlin.random.Random(7)
+    val buckets = Array(16) { mutableListOf<Offset>() }
+    for (y in 0 until GRAIN_TILE) {
+        for (x in 0 until GRAIN_TILE) {
+            buckets[random.nextInt(16)].add(Offset(x.toFloat() + 0.5f, y.toFloat() + 0.5f))
+        }
+    }
+    val paint = Paint()
+    buckets.forEachIndexed { i, pts ->
+        if (pts.isEmpty()) return@forEachIndexed
+        val v = i * 17
+        val gray = (v shl 16) or (v shl 8) or v
+        paint.color = Color(0xFF000000.toInt() or gray)
+        canvas.drawPoints(PointMode.Points, pts, paint)
+    }
+    bmp
+}
+
+private fun DrawScope.drawGrainTiles() {
+    var y = 0
+    while (y < size.height.toInt()) {
+        var x = 0
+        while (x < size.width.toInt()) {
+            drawImage(
+                glassGrain,
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(GRAIN_TILE, GRAIN_TILE),
+                dstOffset = IntOffset(x, y),
+                dstSize = IntSize(GRAIN_TILE, GRAIN_TILE),
+                alpha = GRAIN_ALPHA,
+                filterQuality = FilterQuality.None,
+            )
+            x += GRAIN_TILE
+        }
+        y += GRAIN_TILE
+    }
+}
+
+/* ── press sheen (MeeTube GlassDrawable.press) ───────────────────────────
+ * Glass under a finger: a white sheen from the top and a light rim, fading
+ * in fast (90ms) and out slowly (380ms), in place of a ripple. The corners
+ * are pill-rounded (minDimension/2) — a match for tabs and chips alike. */
+@Composable
+private fun Modifier.glassPressSheen(interaction: MutableInteractionSource): Modifier {
+    val pressed by interaction.collectIsPressedAsState()
+    val a by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = tween(if (pressed) 90 else 380, easing = LinearEasing),
+        label = "glassPress",
+    )
+    return this.drawWithContent {
+        drawContent()
+        if (a > 0f) {
+            val r = CornerRadius(size.minDimension / 2f, size.minDimension / 2f)
+            drawRoundRect(
+                brush = Brush.verticalGradient(listOf(Color(0x3DFFFFFF), Color(0x14FFFFFF))),
+                cornerRadius = r,
+                alpha = a,
+            )
+            drawRoundRect(
+                color = Color(0x47FFFFFF),
+                style = Stroke(1.dp.toPx()),
+                cornerRadius = r,
+                alpha = a,
+            )
+        }
+    }
+}
 
 /* ── GlassSurface — the base liquid-glass container ──────────────────────
  * `backdrop = true` draws the blurred content layer behind the fill (real
@@ -206,7 +286,7 @@ fun GlassSurface(
     shape: Shape = RoundedCornerShape(20.dp),
     elevation: Dp = 0.dp,
     fillAlpha: Float = 1f,
-    sheen: Boolean = true,
+    sheen: Boolean = false,
     backdrop: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -226,18 +306,20 @@ fun GlassSurface(
                 } else Modifier
             )
             .background(t.fill.copy(alpha = t.fill.alpha * fillAlpha))
+            .drawBehind { drawGrainTiles() }
             .border(1.dp, t.rim, shape)
     ) {
-        if (sheen) Box(Modifier.matchParentSize().background(t.sheen))
+        if (sheen) Box(Modifier.matchParentSize().background(t.rim))
         content()
     }
 }
 
-/* ── GlassTabBar — floating App-Store-style bottom navigation ────────────
+/* ── GlassTabBar — floating MeeTube-style bottom navigation ──────────────
  * 32dp-radius glass capsule, 64dp tall, floating 10dp from the side edges
- * and 8dp above the system nav bar; the selected tab sits on a lifted
- * "lens" pill (iOS 26 indicator). The capsule frosts the live content that
- * scrolls underneath it. */
+ * and 8dp above the system nav bar; the selected tab sits on the solid
+ * picked pill (dark theme: white pill + black ink; light: near-black pill
+ * + white ink), every tab carries the press sheen. The capsule frosts the
+ * live content that scrolls underneath it. */
 
 data class GlassTab(val label: String, val icon: @Composable (Modifier, Color) -> Unit)
 
@@ -278,22 +360,23 @@ fun GlassTabBar(
                                     .fillMaxSize()
                                     .padding(horizontal = 2.dp)
                                     .clip(RoundedCornerShape(24.dp))
-                                    .background(t.lensFill)
-                                    .border(1.dp, t.lensRim, RoundedCornerShape(24.dp))
+                                    .background(t.pickedFill)
                             )
                         }
+                        val press = remember { MutableInteractionSource() }
                         Column(
                             Modifier
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(24.dp))
-                                .clickable { onSelect(i) }
+                                .glassPressSheen(press)
+                                .clickable(interactionSource = press, indication = null) { onSelect(i) }
                                 .padding(vertical = 3.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
                             tab.icon(
                                 Modifier.size(22.dp),
-                                if (sel) theme.primary else theme.mutedFg,
+                                if (sel) t.pickedInk else theme.mutedFg,
                             )
                             Text(
                                 tab.label,
@@ -303,7 +386,7 @@ fun GlassTabBar(
                                     fontFamily = ScBody,
                                     fontSize = 10.sp,
                                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (sel) theme.primary else theme.mutedFg,
+                                    color = if (sel) t.pickedInk else theme.mutedFg,
                                 ),
                                 modifier = Modifier.padding(top = 2.dp),
                             )
@@ -315,9 +398,11 @@ fun GlassTabBar(
     }
 }
 
-/* ── GlassSegmented — glass track + lifted lens chip ─────────────────────
+/* ── GlassSegmented — glass track + solid picked chip ────────────────────
  * Used by the Guitar tool switcher (Tuner/Chords/Metronome), the tuner's
- * Manual|Auto pill and Settings toggles. */
+ * Manual|Auto pill and Settings toggles. MeeTube chip track: the same glass
+ * platter, the picked option a solid pill with inverted ink, press sheen on
+ * every option. */
 
 @Composable
 fun GlassSegmented(
@@ -328,11 +413,10 @@ fun GlassSegmented(
     height: Dp = 40.dp,
     fontSize: TextUnit = 13.sp,
     dark: Boolean = scColors().isDark,
-    activeColor: Color = if (dark) scColors().primary else Color(0xFF111118),
-    idleColor: Color = if (dark) scColors().mutedFg else Color(0xFF3F444B),
     trackFillAlpha: Float = 1f,
 ) {
     val t = glassTokens(dark)
+    val idleInk = if (dark) scColors().mutedFg else Color(0xFF3F444B)
     GlassSurface(
         modifier = modifier,
         dark = dark,
@@ -345,18 +429,17 @@ fun GlassSegmented(
         ) {
             options.forEachIndexed { i, option ->
                 val sel = i == selected
+                val press = remember { MutableInteractionSource() }
                 Box(
                     Modifier
                         .weight(1f)
                         .height(height - 6.dp)
                         .clip(RoundedCornerShape(50))
                         .then(
-                            if (sel) Modifier
-                                .background(t.lensFill)
-                                .border(1.dp, t.lensRim, RoundedCornerShape(50))
-                            else Modifier
+                            if (sel) Modifier.background(t.pickedFill) else Modifier
                         )
-                        .clickable { onSelect(i) },
+                        .glassPressSheen(press)
+                        .clickable(interactionSource = press, indication = null) { onSelect(i) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -365,7 +448,7 @@ fun GlassSegmented(
                             fontFamily = ScBody,
                             fontSize = fontSize,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (sel) activeColor else idleColor,
+                            color = if (sel) t.pickedInk else idleInk,
                         ),
                         maxLines = 1,
                     )

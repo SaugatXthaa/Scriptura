@@ -38,29 +38,40 @@ fun GuitarScreen(
 ) {
     scripturaTheme(true)
     var view by remember(initialView) { mutableStateOf(initialView) } // tuner | chords | metronome
+    // full-screen mode (like the tuner's full-page heads): the tool switcher
+    // pill steps aside and the section owns the whole tab — content runs
+    // edge-to-edge behind the floating glass tab bar
+    var full by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(scColors().background)) {
         // tool switcher — Liquid Glass segmented control with lifted lens
-        GlassSegmented(
-            options = listOf("Tuner", "Chords", "Metronome"),
-            selected = when (view) {
-                "chords" -> 1
-                "metronome" -> 2
-                else -> 0
-            },
-            onSelect = { idx -> view = when (idx) { 1 -> "chords"; 2 -> "metronome"; else -> "tuner" } },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            height = 38.dp,
-            fontSize = 12.5.sp,
-        )
+        // (hidden while a section is expanded full-screen)
+        if (!full) {
+            GlassSegmented(
+                options = listOf("Tuner", "Chords", "Metronome"),
+                selected = when (view) {
+                    "chords" -> 1
+                    "metronome" -> 2
+                    else -> 0
+                },
+                onSelect = { idx -> view = when (idx) { 1 -> "chords"; 2 -> "metronome"; else -> "tuner" } },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                height = 38.dp,
+                fontSize = 12.5.sp,
+            )
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (view) {
-                // chords content must stay clear of the floating glass tab bar
-                // (its surface is transparent — the tab background shows below)
-                "chords" -> Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 78.dp)) { ChordsScreen() }
-                "metronome" -> MetronomeScreen(engine, settings)
+                // chords clears the floating glass tab bar in the normal
+                // layout; in full-screen the content scrolls under the pill
+                // (iOS-style) and its scroll tail carries its own clearance
+                "chords" -> Box(
+                    Modifier.fillMaxSize().navigationBarsPadding()
+                        .then(if (full) Modifier else Modifier.padding(bottom = 78.dp)),
+                ) { ChordsScreen(full = full, onToggleFull = { full = !full }) }
+                "metronome" -> MetronomeScreen(engine, settings, full = full, onToggleFull = { full = !full })
                 else -> TunerScreen(tunerController, engine)
             }
         }

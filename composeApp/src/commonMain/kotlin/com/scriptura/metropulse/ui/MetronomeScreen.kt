@@ -131,7 +131,12 @@ private fun buildConfig(s: MetroState) = MetronomeConfig(
 private val tapTimes = mutableListOf<kotlin.time.TimeMark>()
 
 @Composable
-fun MetronomeScreen(engine: MetronomeEngine, settings: SettingsStore) {
+fun MetronomeScreen(
+    engine: MetronomeEngine,
+    settings: SettingsStore,
+    full: Boolean = false,
+    onToggleFull: () -> Unit = {},
+) {
     var st by remember { mutableStateOf(loadMetroState(settings)) }
     val playing by engine.playing.collectAsState()
     val beat by engine.beat.collectAsState()
@@ -166,7 +171,7 @@ fun MetronomeScreen(engine: MetronomeEngine, settings: SettingsStore) {
         // status bar is padded at the App root; the tab bar below handles the
         // navigation bar inset — no systemBarsPadding here
         Column(Modifier.fillMaxSize()) {
-            MetroTopBar(palette, onModify = { modOpen = true }, onOptions = { sheet = "sig" })
+            MetroTopBar(palette, full, onToggleFull, onModify = { modOpen = true }, onOptions = { sheet = "sig" })
             // time signature
             Text(
                 TS_LIST[st.tsIdx],
@@ -316,14 +321,22 @@ private fun saveMetroState(settings: SettingsStore, st: MetroState) {
 /* ── top bar ─────────────────────────────────────────────────────── */
 
 @Composable
-private fun MetroTopBar(palette: MetroPalette, onModify: () -> Unit, onOptions: () -> Unit) {
+private fun MetroTopBar(
+    palette: MetroPalette,
+    full: Boolean,
+    onToggleFull: () -> Unit,
+    onModify: () -> Unit,
+    onOptions: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // web: "Modify sound" — opens the EQ/MODIFY SOUND overlay
-        Box(Modifier.size(36.dp).clickable { onModify() }, contentAlignment = Alignment.Center) {
-            FadersIcon(Modifier.size(19.dp), palette.dim)
+        // full-screen: the back arrow replaces the faders (modify sound is a
+        // normal-mode control); otherwise the web's "Modify sound" opens
+        Box(Modifier.size(36.dp).clickable { if (full) onToggleFull() else onModify() }, contentAlignment = Alignment.Center) {
+            if (full) BackArrowIcon(Modifier.size(19.dp), palette.dim)
+            else FadersIcon(Modifier.size(19.dp), palette.dim)
         }
         Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -332,8 +345,17 @@ private fun MetroTopBar(palette: MetroPalette, onModify: () -> Unit, onOptions: 
             Text("METROPULSE", style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.5.sp, color = palette.dim))
         }
         Spacer(Modifier.weight(1f))
-        Box(Modifier.size(36.dp).clickable { onOptions() }, contentAlignment = Alignment.Center) {
-            HamburgerIcon(Modifier.size(19.dp), palette.dim)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // full-screen toggle — the same affordance as the tuner's
+            // full-page heads (hidden once already expanded)
+            if (!full) {
+                Box(Modifier.size(36.dp).clickable { onToggleFull() }, contentAlignment = Alignment.Center) {
+                    ExpandIcon(Modifier.size(19.dp), palette.dim)
+                }
+            }
+            Box(Modifier.size(36.dp).clickable { onOptions() }, contentAlignment = Alignment.Center) {
+                HamburgerIcon(Modifier.size(19.dp), palette.dim)
+            }
         }
     }
 }

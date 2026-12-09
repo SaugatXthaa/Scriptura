@@ -60,7 +60,7 @@ private val DotInk = Color(0xFF111111)
 private val FingerColors = listOf(Color(0xFF4AA8E8), Color(0xFFF5993D), Color(0xFFC94FF0), Color(0xFF3DDC84))
 
 @Composable
-fun ChordsScreen() {
+fun ChordsScreen(full: Boolean = false, onToggleFull: () -> Unit = {}) {
     var instId by remember { mutableStateOf("guitar") }
     var root by remember { mutableStateOf("C") }
     var typeId by remember { mutableStateOf("major") }
@@ -74,17 +74,35 @@ fun ChordsScreen() {
     Column(
         // status bar is padded at the App root — no extra inset here
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp)
+            // in full-screen the content scrolls UNDER the floating glass tab
+            // bar (iOS-style), so the scroll tail carries its own clearance
+            .then(if (full) Modifier.padding(bottom = 100.dp) else Modifier),
     ) {
         Spacer(Modifier.height(14.dp))
-        // header — web FH: back-less title + ♯/♭ toggle
+        // header — back (full-screen only) · title · ♯/♭ toggle · expand
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Chord library", fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = scColors().foreground)
-            ScIconButton(
-                icon = { m, c -> Text("♯", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c, modifier = m) },
-                onClick = { sharpNames = !sharpNames },
-                tint = scColors().mutedFg,
-            )
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                if (full) {
+                    ScIconButton({ m2, c2 -> BackArrowIcon(m2, c2) }, onToggleFull, size = 30.dp, tint = scColors().mutedFg)
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text("Chord library", fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = scColors().foreground)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                ScIconButton(
+                    icon = { m2, c2 -> Text("♯", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c2, modifier = m2) },
+                    onClick = { sharpNames = !sharpNames },
+                    tint = scColors().mutedFg,
+                )
+                // full-screen toggle — the same affordance as the tuner's
+                // full-page heads (expand out, back arrow to return)
+                ScIconButton(
+                    icon = { m2, c2 -> ExpandIcon(m2, c2) },
+                    onClick = onToggleFull,
+                    tint = scColors().mutedFg,
+                )
+            }
         }
         Spacer(Modifier.height(12.dp))
 
