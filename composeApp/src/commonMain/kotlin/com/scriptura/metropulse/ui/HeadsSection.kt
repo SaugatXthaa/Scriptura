@@ -15,10 +15,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -58,6 +62,34 @@ import kotlin.math.sin
 private fun headCap(instKey: String): Double =
     if (instKey == "guitar7" || instKey == "guitar12" || instKey == "uke") 470.0 else 435.0
 
+/* The calibrated side string-label size (dp) of the 6-string guitar tuner —
+ * 435dp artwork × the 11.5% peg formula. EVERY instrument renders its labels
+ * at this same size (user: "use the same strings label sizes as well like the
+ * guitar tuner 6 strings head"), except where the artwork's own tuner pegs
+ * sit closer together than the label, in which case the long-standing gap
+ * guard shrinks it so labels never overlap each other (12-string). */
+private const val REFERENCE_PEG_DP = 435.0 * 0.115
+
+/* Transparent side margins of each headstock artwork, (left, right) as
+ * fractions of the image WIDTH (measured from the decoded artwork's alpha
+ * channel). The Gibson guitar/bass artwork fills its canvas edge-to-edge —
+ * that is why the 6-string (and 4-string bass) labels already sit at the
+ * perfect distance from the visible headstock. The web headstock images
+ * (electric7 / black12 / modern5 / ukulele) carry wide dead margins which
+ * pushed THEIR labels far off the head. Labels are pulled in by exactly this
+ * margin, so every instrument's labels sit the SAME 9dp from the visible
+ * headstock edge as the 6-string guitar (user: "move closer strings label
+ * same to same like 6 strings guitar tuner labels. Don't break the 6strings
+ * guitar labels"). */
+private val ART_SIDE_INSET: Map<String, Pair<Double, Double>> = mapOf(
+    "gibson_guitar_base" to (0.0 to 0.0),
+    "gibson_bass_base" to (0.0 to 0.0),
+    "head_electric7" to (0.2241 to 0.2265),
+    "head_black12" to (0.2120 to 0.2149),
+    "head_modern5" to (0.1290 to 0.1290),
+    "head_ukulele" to (0.0791 to 0.0767),
+)
+
 private const val GCX = 180.0
 private const val GCY = 405.6
 
@@ -77,6 +109,20 @@ private fun gArcPath(a0: Double, a1: Double, r: Double, u: Float): Path {
     return p
 }
 
+/* Per-tick gauge values passed through a stable MutableState holder — the
+ * cached draw geometry below must NOT rebuild on every tuner tick (~15 Hz),
+ * so the draw phase reads the current values from state instead of capturing
+ * them in the cache-building lambda. */
+private data class GaugeDyn(
+    val cents: Int?,
+    val inTune: Boolean,
+    val off: Boolean,
+    val freqText: String,
+    val statusText: String,
+    val statusFill: Color,
+    val stringLabel: String,
+)
+
 @Composable
 fun TunerGauge(
     cents: Int?,
@@ -90,111 +136,144 @@ fun TunerGauge(
     val textMeasurer = rememberTextMeasurer()
     // the gauge is a black instrument display in BOTH themes (reference) —
     // its internal palette never changes, so the light table is pinned here
-    val gc = tunerColors(false)
-    val needleDeg = if (cents == null) 0f else (cents.coerceIn(-50, 50) / 50.0 * 28.5).toFloat()
-    val glowCol = if (inTune) gc.glowGood else gc.glowOff
-    val domeTop = if (inTune) Color(0xFFC9F9E2) else Color(0xFFFFB49B)
-    val domeBottom = if (inTune) Color(0xFF55D9A8) else Color(0xFFFF5A3C)
+    val gc = remember { tunerColors(false) }
+    val dyn = remember { mutableStateOf(GaugeDyn(cents, inTune, off, freqText, statusText, statusFill, stringLabel)) }
+    // publish after every successful composition — the draw phase reads the
+    // state, so a new tick invalidates ONLY the draw, never the geometry cache
+    SideEffect {
+        dyn.value = GaugeDyn(cents, inTune, off, freqText, statusText, statusFill, stringLabel)
+    }
 
-    Canvas(
+    // Every static piece of the gauge (panel gradients, border, arc paths,
+    // axis-label text layouts, needle dome path) is built ONCE per size and
+    // only the needle + the three dynamic readouts redraw on each tuner tick
+    // (~15 Hz). The old version re-allocated every gradient, path and layout
+    // on every tick, which compounded with the glass frost pipeline into the
+    // tuner-tab jank/freezing the user reported. The modifier itself is
+    // remembered (stable captures only) so the cache truly persists across
+    // recompositions and rebuilds ONLY when the size changes.
+    val gaugeModifier = remember(textMeasurer, gc, dyn) {
         Modifier
             .fillMaxWidth()
             .height(174.dp)
-    ) {
-        val u = size.width / 360f
+            .drawWithCache {
+            val u = size.width / 360f
 
-        // panel background + off/perfect tints
-        drawRoundRect(
-            Brush.radialGradient(
+            // panel background + off/perfect tints (the gauge is a black
+            // instrument display in BOTH themes — reference palette)
+            val panelBrush = Brush.radialGradient(
                 colors = listOf(Color(0xFF2A2E2C), Color(0xFF171A18), Color(0xFF0B0D0C)),
                 center = Offset(size.width / 2, size.height * 0.18f),
                 radius = size.width,
-            ),
-            cornerRadius = CornerRadius(11f * u),
-        )
-        drawRoundRect(
-            Brush.radialGradient(
+            )
+            val offBrush = Brush.radialGradient(
                 colors = listOf(Color(0xFF5C2A1C), Color(0xFF34190F), Color(0xFF120806)),
                 center = Offset(size.width / 2, size.height * 0.18f),
                 radius = size.width,
-            ),
-            cornerRadius = CornerRadius(11f * u),
-            alpha = if (off) 1f else 0f,
-        )
-        drawRoundRect(
-            Brush.radialGradient(
+            )
+            val inTuneBrush = Brush.radialGradient(
                 colors = listOf(Color(0xFF3A6B4F), Color(0xFF224A31), Color(0xFF0D1B12)),
                 center = Offset(size.width / 2, size.height * 0.18f),
                 radius = size.width,
-            ),
-            cornerRadius = CornerRadius(11f * u),
-            alpha = if (inTune) 1f else 0f,
-        )
-        drawRoundRect(
-            Color(0xFF0A0A0A),
-            topLeft = Offset(1.7f * u, 1.7f * u),
-            size = Size(size.width - 3.4f * u, size.height - 3.4f * u),
-            cornerRadius = CornerRadius(11f * u),
-            style = Stroke(3.4f * u),
-        )
-
-        // -50..+50 labels riding above the arc
-        for (c in listOf(-50, -25, 0, 25, 50)) {
-            val (x, y) = gPol((c / 50.0) * 22.0, 379.0)
-            val txt = if (c > 0) "+$c" else "$c"
-            val style = TextStyle(
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (c == 0) gc.labelBright else gc.labelDim,
             )
-            val layout = textMeasurer.measure(txt, style)
-            drawText(layout, topLeft = Offset(x.toFloat() * u - layout.size.width / 2f, (y.toFloat() + 4f) * u - layout.size.height / 2f))
+
+            // -50..+50 labels riding above the arc
+            val axisLayouts = listOf(-50, -25, 0, 25, 50).map { c ->
+                val (x, y) = gPol((c / 50.0) * 22.0, 379.0)
+                val txt = if (c > 0) "+$c" else "$c"
+                val style = TextStyle(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (c == 0) gc.labelBright else gc.labelDim,
+                )
+                val layout = textMeasurer.measure(txt, style)
+                Triple(layout, x.toFloat() * u, (y.toFloat() + 4f) * u)
+            }
+
+            // tapered white arc (no ticks, no needle — reference design)
+            val arcOuter = gArcPath(-28.5, 28.5, 340.0, u)
+            val arcMid = gArcPath(-22.0, 22.0, 340.0, u)
+            val arcInner = gArcPath(-15.0, 15.0, 340.0, u)
+            val arcCore = gArcPath(-9.0, 9.0, 340.0, u)
+            val glowArc = gArcPath(-7.5, 7.5, 340.0, u)
+            val glowArcStrokeOuter = Stroke(5f * u, cap = StrokeCap.Round)
+            val glowArcStrokeInner = Stroke(3f * u, cap = StrokeCap.Round)
+
+            // needle dome group — both in-tune and off variants pre-built
+            val glowCenter = Offset(180f * u, 64f * u)
+            val domePath = Path().apply {
+                moveTo(170.5f * u, 66f * u)
+                cubicTo(170.5f * u, 58f * u, 174f * u, 52.5f * u, 180f * u, 52.5f * u)
+                cubicTo(186f * u, 52.5f * u, 189.5f * u, 58f * u, 189.5f * u, 66f * u)
+                close()
+            }
+            val domeBrushes = listOf(false, true).associateWith { inTuneV ->
+                Brush.verticalGradient(
+                    listOf(
+                        if (inTuneV) Color(0xFFC9F9E2) else Color(0xFFFFB49B),
+                        if (inTuneV) Color(0xFF55D9A8) else Color(0xFFFF5A3C),
+                    ),
+                    startY = 52.5f * u, endY = 66f * u,
+                )
+            }
+            val glowBrushes = listOf(false, true).associateWith { inTuneV ->
+                val col = if (inTuneV) gc.glowGood else gc.glowOff
+                Brush.radialGradient(listOf(col.copy(alpha = 0.6f), col.copy(alpha = 0f)), center = glowCenter, radius = 11f * u)
+            }
+            val glowCols = listOf(false, true).associateWith { inTuneV -> if (inTuneV) gc.glowGood else gc.glowOff }
+            val needlePivot = Offset(GCX.toFloat() * u, GCY.toFloat() * u)
+
+            val fbLayout = textMeasurer.measure("♭", TextStyle(fontSize = 21.sp, color = Color(0xCCD8ECF0)))
+            val shLayout = textMeasurer.measure("♯", TextStyle(fontSize = 24.sp, color = Color(0xCCD8ECF0)))
+
+            onDrawBehind {
+                val d = dyn.value
+                val u2 = size.width / 360f
+                val needleDeg = if (d.cents == null) 0f else (d.cents.coerceIn(-50, 50) / 50.0 * 28.5).toFloat()
+
+                drawRoundRect(panelBrush, cornerRadius = CornerRadius(11f * u2))
+                drawRoundRect(offBrush, cornerRadius = CornerRadius(11f * u2), alpha = if (d.off) 1f else 0f)
+                drawRoundRect(inTuneBrush, cornerRadius = CornerRadius(11f * u2), alpha = if (d.inTune) 1f else 0f)
+                drawRoundRect(
+                    Color(0xFF0A0A0A),
+                    topLeft = Offset(1.7f * u2, 1.7f * u2),
+                    size = Size(size.width - 3.4f * u2, size.height - 3.4f * u2),
+                    cornerRadius = CornerRadius(11f * u2),
+                    style = Stroke(3.4f * u2),
+                )
+
+                axisLayouts.forEach { (layout, x, y) ->
+                    drawText(layout, topLeft = Offset(x - layout.size.width / 2f, y - layout.size.height / 2f))
+                }
+
+                drawPath(arcOuter, gc.gaugeStroke1, style = Stroke(1.3f * u2, cap = StrokeCap.Round))
+                drawPath(arcMid, gc.gaugeStroke1, style = Stroke(2.2f * u2, cap = StrokeCap.Round))
+                drawPath(arcInner, gc.gaugeStroke2, style = Stroke(3.2f * u2, cap = StrokeCap.Round))
+                drawPath(arcCore, gc.gaugeStroke3, style = Stroke(4.2f * u2, cap = StrokeCap.Round))
+
+                // needle dome group, rotated around the far-below arc centre
+                rotate(needleDeg, needlePivot) {
+                    val vis = if (d.cents == null) 0f else 1f
+                    drawPath(glowArc, glowCols[d.inTune]!!, style = glowArcStrokeOuter, alpha = 0.4f * vis)
+                    drawPath(glowArc, glowCols[d.inTune]!!, style = glowArcStrokeInner, alpha = 0.9f * vis)
+                    drawCircle(glowBrushes[d.inTune]!!, 11f * u2, glowCenter, alpha = vis)
+                    drawPath(domePath, domeBrushes[d.inTune]!!, alpha = vis)
+                }
+
+                // readouts (TextMeasurer caches identical inputs internally)
+                val fL = textMeasurer.measure(d.freqText, TextStyle(fontSize = 20.5.sp, fontWeight = FontWeight.Bold, color = Color.White))
+                drawText(fL, topLeft = Offset(size.width / 2 - fL.size.width / 2f, 98f * u2 - fL.size.height / 2f))
+                val sL = textMeasurer.measure(d.statusText, TextStyle(fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, color = d.statusFill))
+                drawText(sL, topLeft = Offset(size.width / 2 - sL.size.width / 2f, 123f * u2 - sL.size.height / 2f))
+                val stL = textMeasurer.measure(d.stringLabel, TextStyle(fontSize = 12.5.sp, letterSpacing = 2.sp, fontWeight = FontWeight.SemiBold, color = gc.stringLabel))
+                drawText(stL, topLeft = Offset(size.width / 2 - stL.size.width / 2f, 143f * u2 - stL.size.height / 2f))
+
+                drawText(fbLayout, topLeft = Offset(28f * u2 - fbLayout.size.width / 2f, 141f * u2 - fbLayout.size.height / 2f))
+                drawText(shLayout, topLeft = Offset(332f * u2 - shLayout.size.width / 2f, 142f * u2 - shLayout.size.height / 2f))
+            }
+            }
         }
-
-        // tapered white arc (no ticks, no needle — reference design)
-        drawPath(gArcPath(-28.5, 28.5, 340.0, u), gc.gaugeStroke1, style = Stroke(1.3f * u, cap = StrokeCap.Round))
-        drawPath(gArcPath(-22.0, 22.0, 340.0, u), gc.gaugeStroke1, style = Stroke(2.2f * u, cap = StrokeCap.Round))
-        drawPath(gArcPath(-15.0, 15.0, 340.0, u), gc.gaugeStroke2, style = Stroke(3.2f * u, cap = StrokeCap.Round))
-        drawPath(gArcPath(-9.0, 9.0, 340.0, u), gc.gaugeStroke3, style = Stroke(4.2f * u, cap = StrokeCap.Round))
-
-        // needle dome group, rotated around the far-below arc centre
-        rotate(needleDeg, Offset(GCX.toFloat() * u, GCY.toFloat() * u)) {
-            val vis = if (cents == null) 0f else 1f
-            drawPath(gArcPath(-7.5, 7.5, 340.0, u), glowCol, style = Stroke(5f * u, cap = StrokeCap.Round), alpha = 0.4f * vis)
-            drawPath(gArcPath(-7.5, 7.5, 340.0, u), glowCol, style = Stroke(3f * u, cap = StrokeCap.Round), alpha = 0.9f * vis)
-            drawCircle(
-                Brush.radialGradient(
-                    listOf(glowCol.copy(alpha = 0.6f), glowCol.copy(alpha = 0f)),
-                    center = Offset(180f * u, 64f * u),
-                    radius = 11f * u,
-                ),
-                11f * u, Offset(180f * u, 64f * u), alpha = vis,
-            )
-            drawPath(
-                Path().apply {
-                    moveTo(170.5f * u, 66f * u)
-                    cubicTo(170.5f * u, 58f * u, 174f * u, 52.5f * u, 180f * u, 52.5f * u)
-                    cubicTo(186f * u, 52.5f * u, 189.5f * u, 58f * u, 189.5f * u, 66f * u)
-                    close()
-                },
-                Brush.verticalGradient(listOf(domeTop, domeBottom), startY = 52.5f * u, endY = 66f * u),
-                alpha = vis,
-            )
-        }
-
-        // readouts
-        val fL = textMeasurer.measure(freqText, TextStyle(fontSize = 20.5.sp, fontWeight = FontWeight.Bold, color = Color.White))
-        drawText(fL, topLeft = Offset(size.width / 2 - fL.size.width / 2f, 98f * u - fL.size.height / 2f))
-        val sL = textMeasurer.measure(statusText, TextStyle(fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, color = statusFill))
-        drawText(sL, topLeft = Offset(size.width / 2 - sL.size.width / 2f, 123f * u - sL.size.height / 2f))
-        val stL = textMeasurer.measure(stringLabel, TextStyle(fontSize = 12.5.sp, letterSpacing = 2.sp, fontWeight = FontWeight.SemiBold, color = gc.stringLabel))
-        drawText(stL, topLeft = Offset(size.width / 2 - stL.size.width / 2f, 143f * u - stL.size.height / 2f))
-
-        val fb = textMeasurer.measure("♭", TextStyle(fontSize = 21.sp, color = Color(0xCCD8ECF0)))
-        drawText(fb, topLeft = Offset(28f * u - fb.size.width / 2f, 141f * u - fb.size.height / 2f))
-        val sh = textMeasurer.measure("♯", TextStyle(fontSize = 24.sp, color = Color(0xCCD8ECF0)))
-        drawText(sh, topLeft = Offset(332f * u - sh.size.width / 2f, 142f * u - sh.size.height / 2f))
-    }
+    Box(gaugeModifier)
 }
 
 private fun noteLetter(n: String): String =
@@ -232,13 +311,13 @@ fun HeadsSection(
             if (fullPage) Modifier.fillMaxSize().background(tc.pageBg)
             else Modifier.fillMaxWidth()
         ),
-        // TOP-aligned right under the gauge with the SAME small gap as the
-        // IMG_6254 reference: shrinking the artwork while bottom-pinning it
-        // would open a hole between the gauge and the headstock. The neck
-        // ends at the artwork bottom (cap height), just over the Manual/Auto
-        // pill — the earlier calibrated layout. The expanded full page keeps
-        // it centered in the whole stage.
-        contentAlignment = if (fullPage) Alignment.Center else Alignment.TopCenter,
+        // INLINE mode pins the artwork to the BOTTOM of the stage (IMG_6278
+        // reference): the neck runs all the way down to the end of the footer
+        // with NO size change — the calibrated cap height is untouched — and
+        // the space that frees up above the headstock becomes the gap between
+        // the tuner gauge and the head. The expanded full page keeps it
+        // centered in the whole stage.
+        contentAlignment = if (fullPage) Alignment.Center else Alignment.BottomCenter,
     ) {
         if (!fullPage) {
             // expand affordance — this very section becomes the full heads page
@@ -284,17 +363,35 @@ fun HeadsSection(
             // per-instrument cap = the calibrated "earlier" tuner-head size
             // (IMG_6254): 435dp for the 6-string/bass/uke look, +35dp of extra
             // LENGTH ONLY for the 7-string, 12-string and ukulele heads.
-            // v1.13.0 dropped the cap and the artwork zoomed to fill the whole
-            // stage (too big); v1.14 restored 540 which was STILL bigger than
-            // the reference. Bottom-pinning is gone too — the artwork now sits
-            // directly under the gauge at the reference distance.
+            // v1.17: the artwork keeps this EXACT size — it is no longer
+            // pinned under the gauge but BOTTOM-ALIGNED, so the neck runs all
+            // the way down to the footer (IMG_6278 reference) and the freed
+            // space becomes the gap between the tuner gauge and the head.
             val maxH = ((stageW - 2 * (s + 9) - 8) / aspect).coerceAtLeast(120.0)
             h = minOf(stageH, headCap(instKey), maxH)
             s = pegSzFor(h)
         }
         val effArtH = h
-        val effPeg = s
+
         val artW = effArtH * aspect
+        // every instrument renders its labels at the 6-string guitar's size;
+        // the gap guard still wins when the artwork's tuner pegs sit tighter
+        // than that (12-string) so labels never overlap each other
+        fun renderPegSize(): Double {
+            var ss = REFERENCE_PEG_DP.coerceIn(30.0, 58.0)
+            val all = layout.topsLeft + layout.topsRight
+            for (j in 1 until all.size) {
+                val gap = abs(all[j] - all[j - 1]) / 100.0 * effArtH
+                if (gap > 10) ss = minOf(ss, (gap * 0.9).coerceAtLeast(22.0))
+            }
+            return ss
+        }
+        val effPegRender = renderPegSize()
+        // pull the labels in by the artwork's own transparent side margins so
+        // they sit the same 9dp from the VISIBLE headstock edge as the 6-string
+        val (insetL, insetR) = ART_SIDE_INSET[artBaseKey] ?: (0.0 to 0.0)
+        val insetLDp = artW * insetL
+        val insetRDp = artW * insetR
 
         Box(Modifier.height(effArtH.dp), contentAlignment = Alignment.Center) {
             val bmp = artBaseKey?.let { HeadImages.bitmap(it) }
@@ -331,10 +428,15 @@ fun HeadsSection(
                     Modifier
                         .align(Alignment.TopStart)
                         .offset(
-                            x = (if (isLeft) -(effPeg + 9) else artW + 9).dp,
-                            y = (effArtH * topPct / 100.0 - effPeg / 2).dp,
+                            // labels hug the visible headstock edge: the 6-string
+                            // sits 9dp off the artwork edge (the artwork fills its
+                            // canvas), every other instrument adds its own
+                            // transparent-margin inset so the visible distance
+                            // matches the 6-string exactly
+                            x = (if (isLeft) insetLDp - effPegRender - 9.0 else artW + 9.0 - insetRDp).dp,
+                            y = (effArtH * topPct / 100.0 - effPegRender / 2).dp,
                         )
-                        .size(effPeg.dp)
+                        .size(effPegRender.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (on) tc.pegOn else tc.pegBg)
                         .noRippleClickable { onPegTap(idx) },
@@ -343,7 +445,7 @@ fun HeadsSection(
                     Text(
                         prettyNote(noteLetter(note)),
                         style = TextStyle(
-                            fontSize = (effPeg * 0.35).sp,
+                            fontSize = (effPegRender * 0.35).sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (on) Color.White else tc.pegInk,
                         ),

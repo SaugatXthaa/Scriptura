@@ -111,7 +111,23 @@ actual fun ttsSpeak(text: String, langTag: String, rate: Float, onDone: (() -> U
     try {
         IosTts.stop()
         val utterance = AVSpeechUtterance(string = text)
-        utterance.voice = AVSpeechSynthesisVoice.voiceWithLanguage(langTag.ifBlank { "en-US" })
+        val tag = langTag.ifBlank { "en-US" }
+        var voice = AVSpeechSynthesisVoice.voiceWithLanguage(tag)
+        if (voice == null && tag.startsWith("ne")) {
+            // No Nepali voice installed — iOS otherwise drops every
+            // Devanagari letter and speaks the punctuation names ("comma …
+            // question mark") instead of the verse. A Devanagari voice (Hindi)
+            // still READS the chapter, so fall back to it (the NNRV fix).
+            voice = AVSpeechSynthesisVoice.voiceWithLanguage("hi-IN")
+            if (voice == null) {
+                runCatching {
+                    val all = AVSpeechSynthesisVoice.speechVoices()
+                    voice = all.firstOrNull { it.language.startsWith("ne") }
+                        ?: all.firstOrNull { it.language.startsWith("hi") }
+                }
+            }
+        }
+        utterance.voice = voice
         // documented AVSpeech constants: default 0.5, min 0.0, max 1.0
         utterance.rate = (0.5f * rate).coerceIn(0.0f, 1.0f)
         IosTts.gen++

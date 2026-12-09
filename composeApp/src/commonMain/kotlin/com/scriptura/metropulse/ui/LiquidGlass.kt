@@ -29,6 +29,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,9 +103,27 @@ class GlassBackdrop internal constructor(
      * up with what sits behind them. */
     var contentOrigin by mutableStateOf(Offset.Zero)
     internal var blurPx by mutableStateOf(0f)
+
+    /* Live backdrop consumers (GlassSurface backdrop=true). The frost mirror
+     * is only recorded while at least one consumer is mounted — with none,
+     * the per-frame frost blit disappears entirely. */
+    var consumers: Int = 0
+
+    /* last frost refresh timestamp — the frosted blur cannot resolve
+     * per-frame motion anyway, so it refreshes at FROST_REFRESH_MS instead
+     * of every single frame (the tuner ticks 15×/s; the frost simply does
+     * not need to) */
+    internal var lastFrost: TimeMark? = null
 }
 
 val LocalGlassBackdrop = compositionLocalOf<GlassBackdrop?> { null }
+
+/* Frost refresh cadence: a blurred, tinted frost cannot resolve per-frame
+ * motion, so re-recording it every frame was pure waste — the old pipeline
+ * re-blitted the entire app into the frost layer on EVERY frame (plus a
+ * full-screen blur), which was the single biggest source of the tuner-tab
+ * jank/freezing. ~20 Hz refresh is visually identical behind the tint. */
+private const val FROST_REFRESH_MS = 50L
 
 /* Create the backdrop pair. Call once at the app root, provide it through
  * LocalGlassBackdrop, and put the returned recorder modifier on the content
@@ -121,17 +141,27 @@ fun rememberGlassBackdrop(blur: Dp = 25.dp): Pair<GlassBackdrop, Modifier> {
         frostLayer.renderEffect = BlurEffect(blurPx, blurPx, TileMode.Decal)
     }
     val recorder = Modifier.drawWithContent {
-        // mirror the content, then snapshot that mirror into the frost layer
+        // mirror the content (this IS the app's visible draw path — runs every
+        // frame anything changed, as before)
         holder.contentLayer.record(
             density = this,
             layoutDirection = layoutDirection,
             size = size.toIntSize(),
         ) { this@drawWithContent.drawContent() }
-        holder.frostLayer.record(
-            density = this,
-            layoutDirection = layoutDirection,
-            size = size.toIntSize(),
-        ) { drawLayer(holder.contentLayer) }
+        // the frost mirror only exists while a backdrop consumer is mounted,
+        // and refreshes at ~20 Hz instead of every frame — same frost, a
+        // fraction of the previous cost
+        if (holder.consumers > 0) {
+            val now = TimeSource.Monotonic.markNow()
+            if (holder.lastFrost == null || holder.lastFrost!!.elapsedNow().inWholeMilliseconds >= FROST_REFRESH_MS) {
+                holder.lastFrost = now
+                holder.frostLayer.record(
+                    density = this,
+                    layoutDirection = layoutDirection,
+                    size = size.toIntSize(),
+                ) { drawLayer(holder.contentLayer) }
+            }
+        }
         drawLayer(holder.contentLayer)
     }
     return holder to recorder
@@ -293,6 +323,12 @@ fun GlassSurface(
     val t = glassTokens(dark)
     val holder = if (backdrop) LocalGlassBackdrop.current else null
     var origin by remember { mutableStateOf(Offset.Zero) }
+    // register/unregister as a frost consumer so the root recorder skips the
+    // per-frame frost blit entirely when no frosted surface is on screen
+    androidx.compose.runtime.DisposableEffect(holder) {
+        if (holder != null) holder.consumers += 1
+        onDispose { if (holder != null) holder.consumers -= 1 }
+    }
     Box(
         modifier
             .onGloballyPositioned { origin = it.positionInRoot() }

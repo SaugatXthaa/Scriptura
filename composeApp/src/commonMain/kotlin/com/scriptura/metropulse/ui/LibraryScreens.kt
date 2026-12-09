@@ -1,8 +1,10 @@
 package com.scriptura.metropulse.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -267,8 +269,11 @@ internal fun noteDateDay(ts: Long): String {
 }
 
 /* Editor target: noteId == null → a NEW note (inside parentId when nesting);
- * otherwise the saved note being edited. */
-private data class NotesEditorTarget(val noteId: String?, val parentId: String?)
+ * otherwise the saved note being edited. readOnly = the note is OPEN (viewing
+ * mode) — the exact same layout as the editor, fields not editable (user:
+ * "make the same note layout for creating notes and saved note layout. And
+ * when pressed open the note."). */
+private data class NotesEditorTarget(val noteId: String?, val parentId: String?, val readOnly: Boolean = false)
 
 @Composable
 fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onReadChapter: (String, Int) -> Unit) {
@@ -281,6 +286,8 @@ fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onRead
     // note that holds it
     val editorStack = remember { mutableStateListOf<NotesEditorTarget>() }
     var justSaved by remember { mutableStateOf(false) }
+    // saved-note context menu (three-dot / long-press → Read · Edit · Delete)
+    var menuNote by remember { mutableStateOf<MyNote?>(null) }
 
     fun refresh() { notes = store.myNotes() }
 
@@ -301,8 +308,12 @@ fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onRead
                 justSaved = true
                 refresh()
             },
-            onOpenNote = { id -> editorStack.add(NotesEditorTarget(id, null)) },
+            onOpenNote = { id -> editorStack.add(NotesEditorTarget(id, null, readOnly = true)) },
             onCreateChild = { parentId -> editorStack.add(NotesEditorTarget(null, parentId)) },
+            onEditRequest = {
+                val i = editorStack.lastIndex
+                editorStack[i] = editorStack[i].copy(readOnly = false)
+            },
             onDelete = {
                 store.deleteMyNote(target.noteId ?: return@NoteEditorView)
                 editorStack.removeAt(editorStack.lastIndex)
@@ -388,7 +399,8 @@ fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onRead
                         onToggle = { id ->
                             expanded = if (id in expanded) expanded - id else expanded + id
                         },
-                        onOpen = { id -> editorStack.add(NotesEditorTarget(id, null)) },
+                        onOpen = { id -> editorStack.add(NotesEditorTarget(id, null, readOnly = true)) },
+                        onMenu = { menuNote = it },
                     )
                     Spacer(Modifier.height(10.dp))
                 }
@@ -467,6 +479,78 @@ fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onRead
                 Text("Note saved.", fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
             }
         }
+
+        /* saved-note context menu — the reference IMG_6284 sheet: dim scrim,
+         * then Read / Edit / Delete (delete in the warning red). Opens from
+         * the card's three-dot button OR a long-press on the card. */
+        if (menuNote != null) {
+            val target = menuNote!!
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0x66000000))
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                    ) { menuNote = null },
+            ) {}
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 24.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(scColors().card)
+                    .padding(vertical = 6.dp),
+            ) {
+                NoteMenuRow(
+                    icon = { m2, c2 -> ScNoteIcon(m2, c2) },
+                    label = "Read",
+                    labelColor = scColors().foreground,
+                ) {
+                    menuNote = null
+                    editorStack.add(NotesEditorTarget(target.id, null, readOnly = true))
+                }
+                NoteMenuRow(
+                    icon = { m2, c2 -> ScEditIcon(m2, c2) },
+                    label = "Edit",
+                    labelColor = scColors().foreground,
+                ) {
+                    menuNote = null
+                    editorStack.add(NotesEditorTarget(target.id, null, readOnly = false))
+                }
+                NoteMenuRow(
+                    icon = { m2, c2 -> ScTrashIcon(m2, c2) },
+                    label = "Delete",
+                    labelColor = Color(0xFFEF4444),
+                ) {
+                    menuNote = null
+                    store.deleteMyNote(target.id)
+                    refresh()
+                }
+            }
+        }
+    }
+}
+
+/* one row of the note context menu sheet */
+@Composable
+private fun NoteMenuRow(
+    icon: @Composable (Modifier, Color) -> Unit,
+    label: String,
+    labelColor: Color,
+    onTap: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onTap() }
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon(Modifier.size(17.dp), labelColor.copy(alpha = 0.85f))
+        Spacer(Modifier.width(12.dp))
+        Text(label, fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = labelColor)
     }
 }
 
@@ -479,7 +563,10 @@ private fun subtreeMatches(note: MyNote, all: List<MyNote>, q: String): Boolean 
 }
 
 /* One note row — nested rows indent and render their own children when the
- * parent is expanded ("N inside" chip). */
+ * parent is expanded ("N inside" chip). Tap opens the note (read mode);
+ * long-press or the three-dot button opens the Read·Edit·Delete menu
+ * (reference IMG_6284). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun NoteCardRow(
     note: MyNote,
@@ -488,6 +575,7 @@ private fun NoteCardRow(
     expandedSet: Set<String>,
     onToggle: (String) -> Unit,
     onOpen: (String) -> Unit,
+    onMenu: (MyNote) -> Unit,
 ) {
     val kids = notes.filter { it.parentId == note.id }.sortedByDescending { it.updatedAt }
     Column(Modifier.fillMaxWidth()) {
@@ -497,7 +585,10 @@ private fun NoteCardRow(
                 .padding(start = (depth * 16).dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(scColors().card)
-                .clickable { onOpen(note.id) }
+                .combinedClickable(
+                    onClick = { onOpen(note.id) },
+                    onLongClick = { onMenu(note) },
+                )
                 .padding(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -509,6 +600,16 @@ private fun NoteCardRow(
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
+                // three-dot context menu (Read · Edit · Delete)
+                Box(
+                    Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onMenu(note) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ScMoreIcon(Modifier.size(16.dp), scColors().mutedFg)
+                }
                 if (kids.isNotEmpty()) {
                     ScIconButton(
                         { m2, c2 -> if (note.id in expandedSet) ScChevronDown(m2, c2) else ScChevronRight(m2, c2) },
@@ -552,7 +653,7 @@ private fun NoteCardRow(
         if (note.id in expandedSet) {
             Spacer(Modifier.height(8.dp))
             kids.forEach { kid ->
-                NoteCardRow(kid, depth + 1, notes, expandedSet, onToggle, onOpen)
+                NoteCardRow(kid, depth + 1, notes, expandedSet, onToggle, onOpen, onMenu)
                 Spacer(Modifier.height(8.dp))
             }
         }
@@ -572,6 +673,7 @@ private fun NoteEditorView(
     onSaved: (String) -> Unit,
     onOpenNote: (String) -> Unit,
     onCreateChild: (String) -> Unit,
+    onEditRequest: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -636,12 +738,36 @@ private fun NoteEditorView(
                 Text("Home", fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg)
             }
             Text(
-                if (savedId == null) "Add Notes" else "Edit Notes",
+                when {
+                    savedId == null -> "Add Notes"
+                    target.readOnly -> "Notes"
+                    else -> "Edit Notes"
+                },
                 fontFamily = ScDisplay, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 color = scColors().foreground,
                 modifier = Modifier.weight(1f),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
+            if (target.readOnly) {
+                // viewing a saved note — same layout, fields locked, Edit pill
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(scColors().primary)
+                        .clickable { onEditRequest() }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ScEditIcon(Modifier.size(13.dp), scColors().primaryFg)
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            "Edit",
+                            fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = scColors().primaryFg,
+                        )
+                    }
+                }
+            } else {
             Box(
                 Modifier
                     .clip(RoundedCornerShape(10.dp))
@@ -659,6 +785,7 @@ private fun NoteEditorView(
                     )
                 }
             }
+            }
         }
 
         Column(
@@ -673,6 +800,7 @@ private fun NoteEditorView(
                 value = title,
                 onValueChange = { title = it },
                 singleLine = true,
+                readOnly = target.readOnly,
                 textStyle = androidx.compose.ui.text.TextStyle(
                     fontFamily = ScDisplay, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
                     color = scColors().foreground,
@@ -711,6 +839,7 @@ private fun NoteEditorView(
             androidx.compose.foundation.text.BasicTextField(
                 value = body,
                 onValueChange = { body = it },
+                readOnly = target.readOnly,
                 textStyle = androidx.compose.ui.text.TextStyle(
                     fontFamily = ScBody, fontSize = 15.5.sp,
                     lineHeight = 24.sp, color = scColors().foreground,
@@ -771,26 +900,29 @@ private fun NoteEditorView(
                 }
                 Spacer(Modifier.height(6.dp))
             }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                    .clickable { onCreateChild(save()) }
-                    .padding(horizontal = 12.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ScPlusIcon(Modifier.size(14.dp), scColors().primary)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Add a note inside this note",
-                    fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    color = scColors().primary,
-                )
+            if (!target.readOnly) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .clickable { onCreateChild(save()) }
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ScPlusIcon(Modifier.size(14.dp), scColors().primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Add a note inside this note",
+                        fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = scColors().primary,
+                    )
+                }
             }
 
-            /* delete footer (existing notes only) — deletes nested notes too */
-            if (savedId != null) {
+            /* delete footer (existing notes, edit mode only) — deletes nested
+             * notes too */
+            if (savedId != null && !target.readOnly) {
                 Spacer(Modifier.height(22.dp))
                 if (confirmDelete) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

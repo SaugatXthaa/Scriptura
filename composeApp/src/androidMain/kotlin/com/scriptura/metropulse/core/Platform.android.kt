@@ -131,7 +131,21 @@ private object AndroidTts {
         if (!ready) { pending = Pending(text, langTag, onDone); return }
         try {
             val locale = java.util.Locale.forLanguageTag(langTag.ifBlank { "en" })
-            tts.language = locale
+            // Devanagari coverage: engines without a Nepali voice drop every
+            // letter and ANNOUNCE punctuation names ("comma … question mark")
+            // instead of reading the verse. When Nepali is missing, fall back
+            // to Hindi — a Devanagari voice that ships far more often — so
+            // Nepali chapters are actually READ (the NNRV audio bible fix).
+            val chosen = if (langTag.startsWith("ne")) {
+                val avail = tts.isLanguageAvailable(locale)
+                if (avail >= android.speech.tts.TextToSpeech.LANG_AVAILABLE) {
+                    locale
+                } else {
+                    val hi = java.util.Locale("hi", "IN")
+                    if (tts.isLanguageAvailable(hi) >= android.speech.tts.TextToSpeech.LANG_AVAILABLE) hi else locale
+                }
+            } else locale
+            tts.language = chosen
             tts.setSpeechRate(rate)
             seq++
             val id = "scriptura-tts-$seq"

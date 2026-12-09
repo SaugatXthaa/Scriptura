@@ -301,3 +301,29 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
     )
 })
 
+/* vertical three dots — the saved-note context menu affordance */
+@Composable fun ScMoreIcon(m: Modifier, c: Color) = scDraw(m, c, {}, {
+    val dot = 1.3f
+    drawCircle(c, dot, Offset(12f, 5.5f))
+    drawCircle(c, dot, Offset(12f, 12f))
+    drawCircle(c, dot, Offset(12f, 18.5f))
+})
+
+/* pencil — edit note */
+@Composable fun ScEditIcon(m: Modifier, c: Color) = scDraw(m, c, {
+    moveTo(4f, 20f); lineTo(4.6f, 16.4f); lineTo(15.8f, 5.2f)
+    cubicTo(16.6f, 4.4f, 17.9f, 4.4f, 18.7f, 5.2f)
+    cubicTo(19.5f, 6f, 19.5f, 7.3f, 18.7f, 8.1f)
+    lineTo(7.5f, 19.3f); close()
+    moveTo(14.4f, 6.6f); lineTo(17.3f, 9.5f)
+})
+
+/* trash — delete note (reference menu: red destructive row) */
+@Composable fun ScTrashIcon(m: Modifier, c: Color) = scDraw(m, c, {
+    moveTo(5f, 7f); lineTo(19f, 7f)
+    moveTo(9.5f, 4.5f); lineTo(14.5f, 4.5f); lineTo(15.2f, 7f); lineTo(8.8f, 7f); close()
+    moveTo(6.5f, 7f); lineTo(7.5f, 20f); lineTo(16.5f, 20f); lineTo(17.5f, 7f)
+    moveTo(10.2f, 10.5f); lineTo(10.2f, 16.5f)
+    moveTo(13.8f, 10.5f); lineTo(13.8f, 16.5f)
+})
+

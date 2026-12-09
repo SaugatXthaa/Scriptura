@@ -507,12 +507,32 @@ class AudioState {
 }
 
 /* Chapter text split into TTS-sized chunks (verses kept intact, ≤700 chars)
- * so even Psalms 119 reads through without tripping the engine string limits. */
+ * so even Psalms 119 reads through without tripping the engine string limits.
+ * Every chunk is passed through [sanitizeForSpeech] — TTS engines WITHOUT a
+ * voice for the verse's language silently drop the letters and ANNOUNCE the
+ * punctuation by name ("comma … comma … question mark"), which is exactly
+ * what the NNRV audio bible played. With the punctuation stripped the engine
+ * either reads the words or stays silent — it can never recite punctuation. */
+private fun sanitizeForSpeech(text: String): String {
+    val sb = StringBuilder(text.length)
+    for (i in text.indices) {
+        val ch = text[i]
+        when {
+            ch.isLetterOrDigit() || ch.isWhitespace() -> sb.append(ch)
+            (ch == '\'' || ch == '-') && i > 0 && i < text.length - 1 &&
+                text[i - 1].isLetterOrDigit() && text[i + 1].isLetterOrDigit() -> sb.append(ch)
+            // anything else (punctuation, symbols, zero-width marks) is dropped
+        }
+    }
+    return sb.toString().replace(Regex("\\s+"), " ").trim()
+}
+
 private fun voiceSegments(verses: List<BibleVerse>): List<String> {
     val out = mutableListOf<String>()
     val sb = StringBuilder()
     for (v in verses) {
-        val piece = v.text.trim() + " "
+        val piece = sanitizeForSpeech(v.text.trim()) + " "
+        if (piece.isBlank()) continue
         if (sb.length + piece.length > 700 && sb.isNotEmpty()) {
             out.add(sb.toString().trim()); sb.clear()
         }
@@ -524,22 +544,19 @@ private fun voiceSegments(verses: List<BibleVerse>): List<String> {
 
 @Composable
 private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses: List<BibleVerse>, audio: AudioState, player: AudioStreamPlayer) {
-    // BSB/KJV stream real recordings; every OTHER translation (the Nepali
-    // NNRV/NCB/ULB the user asked about) gets the device-voice reader that
-    // speaks the actual bundled chapter text — the bar shows for all of them
-    val recorded = transId == "BSB" || transId == "KJV"
-    val voice = !recorded && verses.isNotEmpty()
-    if (!recorded && !voice) return
+    // EVERY translation now plays the OFFLINE device-voice reader — the app
+    // speaks the bundled chapter text with the platform voice, so the Audio
+    // Bible works with no network for all 16 bundled translations, every book,
+    // every verse (user: "make all the bible translation audio bible also
+    // works offline for all translation and every books and verses"). The
+    // recorded BSB/KJV web feeds needed a connection and are retired here.
+    val voice = verses.isNotEmpty()
+    if (!voice) return
 
-    val upper = com.scriptura.metropulse.core.BIBLE_BOOK_ID_UPPER[bookId] ?: return
     val segs = remember(transId, bookId, chapter, verses) { voiceSegments(verses) }
     val langTag = if (translation(transId).nepali) "ne-NP" else "en-US"
 
     LaunchedEffect(bookId, chapter, transId) {
-        audio.url = when (transId) {
-            "BSB" -> "https://audio.bible.helloao.org/api/BSB/$upper/$chapter/audio/david.mp3"
-            else -> null // KJV audio resolved lazily on first play
-        }
         player.stop()
         ttsStop()
         audio.playing = false
@@ -550,15 +567,6 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses:
 
     // leaving the screen (or virtualizing the bar away) must silence the voice
     DisposableEffect(Unit) { onDispose { ttsStop() } }
-
-    LaunchedEffect(audio.playing) {
-        while (audio.playing) {
-            val p = player.position()
-            audio.pos = p.first
-            if (p.second > 0) audio.dur = p.second
-            kotlinx.coroutines.delay(500)
-        }
-    }
 
     // device-voice reader: speak segment, await its callback, advance —
     // pause flips `playing`, the effect restarts and the OS voice is stopped
@@ -582,7 +590,6 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses:
         }
     }
 
-    val audioUrl = audio.url
     Box(
         Modifier
             .fillMaxWidth()
@@ -601,30 +608,17 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses:
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                    // play/pause round button
+                    // play/pause round button (offline device-voice reader)
                     Box(
                         Modifier
                             .size(32.dp)
                             .clip(CircleShape)
                             .background(scColors().primary)
                             .clickable {
-                                if (voice) {
-                                    if (audio.playing) {
-                                        ttsStop(); audio.playing = false
-                                    } else {
-                                        audio.playing = true
-                                    }
-                                    return@clickable
-                                }
-                                val resolved = audioUrl
-                                    ?: if (transId == "KJV") "https://audio.bible.helloao.org/api/eng_kjv/$upper/$chapter/audio/wordproject.mp3" else null
-                                if (resolved != null) {
-                                    if (audio.playing) {
-                                        player.pause(); audio.playing = false
-                                    } else {
-                                        audio.url = resolved
-                                        player.play(resolved); audio.playing = true
-                                    }
+                                if (audio.playing) {
+                                    ttsStop(); audio.playing = false
+                                } else {
+                                    audio.playing = true
                                 }
                             },
                         contentAlignment = Alignment.Center,
@@ -636,16 +630,12 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses:
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    if (voice) {
-                        Text(
-                            if (audio.playing) "${audio.voiceSeg + 1}/${segs.size.coerceAtLeast(1)}" else "Voice",
-                            fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg,
-                            textAlign = TextAlign.End, modifier = Modifier.width(46.dp),
-                        )
-                    } else {
-                        Text(fmtTime(audio.pos), fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
-                    }
-                    // seekable progress bar
+                    Text(
+                        if (audio.playing) "${audio.voiceSeg + 1}/${segs.size.coerceAtLeast(1)}" else "Voice",
+                        fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg,
+                        textAlign = TextAlign.End, modifier = Modifier.width(46.dp),
+                    )
+                    // segment progress bar
                     Box(
                         Modifier
                             .weight(1f)
@@ -653,15 +643,10 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses:
                             .clip(RoundedCornerShape(50))
                             .background(scColors().border),
                     ) {
-                        val frac = if (voice) {
-                            if (segs.isNotEmpty()) (audio.voiceSeg + 1f) / segs.size else 0f
-                        } else if (audio.dur > 0) (audio.pos / audio.dur).coerceIn(0f, 1f) else 0f
+                        val frac = if (segs.isNotEmpty()) (audio.voiceSeg + 1f) / segs.size else 0f
                         Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(50)).background(scColors().accent))
                     }
                     Spacer(Modifier.width(8.dp))
-                    if (!voice) {
-                        Text(fmtTime(if (audio.dur > 0) audio.dur else 0f), fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg, modifier = Modifier.width(34.dp))
-                    }
                     Spacer(Modifier.width(6.dp))
                     AUDIO_SPEEDS.split(",").forEach { s ->
                         val rate = s.toFloat()
@@ -672,7 +657,6 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses:
                                 .background(if (active) scColors().primary else scColors().muted)
                                 .clickable {
                                     audio.speed = rate
-                                    if (!voice) player.setSpeed(rate)
                                 }
                                 .padding(horizontal = 6.dp, vertical = 3.dp),
                         ) {
