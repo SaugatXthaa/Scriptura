@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -65,16 +66,18 @@ fun ScSectionHeader(title: String, icon: @Composable (Modifier, Color) -> Unit =
     }
 }
 
-/* rounded-2xl card with border-border/50 */
+/* rounded-2xl Liquid Glass card — the app-wide card surface is now a
+ * translucent glass platter with a specular rim + top sheen (iOS 26/27
+ * Liquid Glass language). Same 16dp radius and same child layout as the
+ * previous opaque card — screens keep their structure untouched. */
 @Composable
 fun ScCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(scColors().card)
-            .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
-    ) { content() }
+    GlassSurface(
+        modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(Modifier.fillMaxWidth()) { content() }
+    }
 }
 
 /* Uppercase gold label — web: text-[10px] uppercase tracking-[0.2em] text-accent */
@@ -218,10 +221,11 @@ fun ScTextField(
     }
 }
 
-/* Bottom sheet container (web: rounded-t-3xl bg-background shadow-2xl).
- * The sheet clears the system navigation bar (gesture area) — without
- * navigationBarsPadding the last menu rows were hidden under it — and long
- * sheets scroll instead of clipping. */
+/* Bottom sheet container (web: rounded-t-3xl bg-background shadow-2xl) —
+ * now a Liquid Glass sheet: translucent platter + specular top rim over a
+ * readable backing tint. The sheet clears the system navigation bar
+ * (gesture area) — without navigationBarsPadding the last menu rows were
+ * hidden under it — and long sheets scroll instead of clipping. */
 @Composable
 fun ScSheet(open: Boolean, onDismiss: () -> Unit, title: String?, content: @Composable () -> Unit) {
     if (!open) return
@@ -236,34 +240,39 @@ fun ScSheet(open: Boolean, onDismiss: () -> Unit, title: String?, content: @Comp
                 .clickable(onClick = onDismiss),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                    .background(scColors().background)
-                    .clickable(enabled = false) {}
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(bottom = 16.dp),
+            val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+            GlassSurface(
+                Modifier.fillMaxWidth(),
+                shape = sheetShape,
             ) {
-                if (title != null) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            title,
-                            fontFamily = ScBody,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scColors().mutedFg,
-                        )
-                        ScIconButton({ m2, c2 -> ScCloseIcon(m2, c2) }, onDismiss)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(scColors().background.copy(alpha = 0.72f))
+                        .clickable(enabled = false) {}
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
+                ) {
+                    if (title != null) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                title,
+                                fontFamily = ScBody,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scColors().mutedFg,
+                            )
+                            ScIconButton({ m2, c2 -> ScCloseIcon(m2, c2) }, onDismiss)
+                        }
                     }
+                    content()
                 }
-                content()
             }
         }
     }

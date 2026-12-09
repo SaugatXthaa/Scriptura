@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -229,9 +230,10 @@ fun MetronomeScreen(engine: MetronomeEngine, settings: SettingsStore) {
                     },
                 )
             }
-            // bottom row
+            // bottom row — cleared above the floating glass tab bar (the
+            // metronome surface itself stays edge-to-edge behind the glass)
             Row(
-                Modifier.fillMaxWidth().padding(start = 30.dp, end = 30.dp, top = 6.dp, bottom = 14.dp),
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 30.dp, end = 30.dp, top = 6.dp, bottom = 80.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -492,7 +494,7 @@ private fun ClickSoundSheet(
             .background(palette.sheet),
     ) {
         SheetTitle("CLICK SOUND", palette)
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 0.dp, bottom = 80.dp)) {
             ClickType.entries.forEach { s ->
                 val sel = st.soundId == s.id
                 Row(
@@ -579,7 +581,7 @@ private fun SigSheet(
             .background(palette.sheet),
     ) {
         SheetTitle("TIME SIGNATURE", palette)
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 0.dp, bottom = 80.dp)) {
             TS_LIST.forEachIndexed { i, ts ->
                 val sel = i == st.tsIdx
                 Row(

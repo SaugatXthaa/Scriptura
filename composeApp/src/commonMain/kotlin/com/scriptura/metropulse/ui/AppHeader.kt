@@ -43,12 +43,14 @@ import com.scriptura.metropulse.core.BIBLE_OLD_TESTAMENT
 import com.scriptura.metropulse.core.BibleBook
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.scripturaTheme
+import com.scriptura.metropulse.ui.glassFillBrush
 
 /* App header — exact port of the web Z6: white rounded logo box (the same
  * /icons/icon-512.png the web renders) that toggles the Bible book sidebar,
  * a "Search Bible..." pill that opens full search, and the gear that opens
  * the Settings screen (web W6). Shown on the Home and Bible tabs, exactly
- * like the web (Z = daily || read). */
+ * like the web (Z = daily || read). The strip itself is now Liquid Glass:
+ * a translucent fill with a specular sheen so content reads through it. */
 
 @Composable
 fun AppHeader(
@@ -62,7 +64,7 @@ fun AppHeader(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(scColors().card.copy(alpha = 0.85f))
+            .background(glassFillBrush(dark))
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -84,13 +86,13 @@ fun AppHeader(
         ) {
             ScLogoImage(36.dp)
         }
-        // search pill (web: opens the full search overlay)
+        // search pill (web: opens the full search overlay) — glass capsule
         Row(
             Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(10.dp))
-                .border(1.dp, scColors().border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                .background(scColors().muted.copy(alpha = 0.4f))
+                .clip(RoundedCornerShape(50))
+                .background(glassFillBrush(dark))
+                .border(1.dp, glassRimBrush(dark), RoundedCornerShape(50))
                 .clickable { onOpenSearch() }
                 .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,

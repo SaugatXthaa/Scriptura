@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -120,7 +121,8 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                         .height(42.dp)
                         .widthIn(max = 240.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(TunerColors.pillBg)
+                        .background(glassFillBrush(false))
+                        .border(1.dp, glassRimBrush(false), RoundedCornerShape(50))
                         .noRippleClickable { pickerOpen = true }
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
@@ -156,38 +158,49 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                 )
             }
 
-            // heads — no box outline, fills the remaining space exactly
-            HeadsSection(
-                instKey = instKey,
-                targets = targetNotes,
-                showIdx = showIdx,
-                onPegTap = { idx ->
-                    if (manualIdx == idx) manualIdx = null
-                    else {
-                        manualIdx = idx
-                        controller.resetForNewTargets()
-                        targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it) }
-                    }
-                },
-                fullPage = false,
-                onOpenFull = { headsOpen = true },
-                onBackFromFull = {},
-                modifier = Modifier.weight(1f),
-            )
+            // heads — no box outline, fill the remaining space EXACTLY and
+            // bottom-aligned: the guitar neck runs to the very bottom of the
+            // screen so it meets the floating glass tab bar with NO gap
+            // (reference IMG_6255). The Manual/Auto pill floats over the
+            // neck, just above the tab bar, instead of stealing a row below
+            // it (which used to leave the art short of the footer).
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                HeadsSection(
+                    instKey = instKey,
+                    targets = targetNotes,
+                    showIdx = showIdx,
+                    onPegTap = { idx ->
+                        if (manualIdx == idx) manualIdx = null
+                        else {
+                            manualIdx = idx
+                            controller.resetForNewTargets()
+                            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it) }
+                        }
+                    },
+                    fullPage = false,
+                    onOpenFull = { headsOpen = true },
+                    onBackFromFull = {},
+                    modifier = Modifier.fillMaxSize(),
+                )
 
-            // Manual | Auto pill (inline page)
-            Row(
-                Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                ManualAutoPill(manualIdx != null, onManual = {
-                    if (manualIdx == null) {
-                        val idx = (targets.size + 1) / 2 - 1
-                        manualIdx = idx
-                        controller.resetForNewTargets()
-                        targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it) }
-                    }
-                }, onAuto = { manualIdx = null })
+                // Manual | Auto pill (floats over the artwork bottom, just
+                // above the floating glass tab bar)
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 80.dp),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    ManualAutoPill(manualIdx != null, onManual = {
+                        if (manualIdx == null) {
+                            val idx = (targets.size + 1) / 2 - 1
+                            manualIdx = idx
+                            controller.resetForNewTargets()
+                            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it) }
+                        }
+                    }, onAuto = { manualIdx = null })
+                }
             }
         }
 
@@ -238,7 +251,8 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                 Row(
                     Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 8.dp),
+                        .navigationBarsPadding()
+                        .padding(bottom = 24.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
                     ManualAutoPill(manualIdx != null, onManual = {
@@ -273,36 +287,14 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
 
 @Composable
 private fun ManualAutoPill(manualActive: Boolean, onManual: () -> Unit, onAuto: () -> Unit) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(TunerColors.pillTrack)
-            .padding(3.dp),
-    ) {
-        Row {
-            PillChip("Manual", manualActive, onManual)
-            PillChip("Auto", !manualActive, onAuto)
-        }
-    }
-}
-
-@Composable
-private fun PillChip(text: String, active: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (active) TunerColors.pillChip else Color.Transparent)
-            .noRippleClickable { onClick() }
-            .padding(horizontal = 22.dp, vertical = 8.dp),
-    ) {
-        Text(
-            text,
-            style = TextStyle(
-                fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp,
-                color = if (active) Color(0xFF111118) else TunerColors.pillIdleText,
-            ),
-        )
-    }
+    GlassSegmented(
+        options = listOf("Manual", "Auto"),
+        selected = if (manualActive) 0 else 1,
+        onSelect = { if (it == 0) onManual() else onAuto() },
+        height = 40.dp,
+        fontSize = 13.sp,
+        dark = false,
+    )
 }
 
 /* ── full-page instrument picker (heads browser) ─────────────────────── */
@@ -329,7 +321,8 @@ fun InstrumentPicker(
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .navigationBarsPadding()
+                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 84.dp),
         ) {
             TUNING_FAMILIES.forEach { f ->
                 Text(
@@ -346,10 +339,10 @@ fun InstrumentPicker(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(if (cur) Color(0x1A4ECDA2) else TunerColors.sheetCard)
+                                .background(if (cur) Color(0x1A4ECDA2) else Color(0x14FFFFFF))
                                 .let { m ->
                                     if (cur) m.border(1.5.dp, TunerColors.mint, RoundedCornerShape(16.dp))
-                                    else m.border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(16.dp))
+                                    else m.border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(16.dp))
                                 }
                                 .clickable { onSelect(hd, hd.tunings.first()) }
                                 .padding(10.dp),

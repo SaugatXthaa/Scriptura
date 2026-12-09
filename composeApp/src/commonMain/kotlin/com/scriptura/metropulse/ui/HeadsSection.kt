@@ -216,7 +216,10 @@ fun HeadsSection(
             if (fullPage) Modifier.fillMaxSize().background(TunerColors.pageBg)
             else Modifier.fillMaxWidth()
         ),
-        contentAlignment = Alignment.Center,
+        // BOTTOM-aligned: the guitar neck must run to the very bottom edge of
+        // the stage so it meets the footer / floating glass tab bar with no
+        // gap (IMG_6255 reference). Artwork fills the full stage height.
+        contentAlignment = Alignment.BottomCenter,
     ) {
         if (!fullPage) {
             // expand affordance — this very section becomes the full heads page
@@ -259,8 +262,11 @@ fun HeadsSection(
         var s = pegSzFor(stageH)
         var h = stageH
         repeat(2) {
+            // NO fixed 540dp cap any more: the headstock must fill the whole
+            // stage height so the neck ends exactly at the bottom edge (the
+            // old cap left a visible gap above the tab footer).
             val maxH = ((stageW - 2 * (s + 9) - 8) / aspect).coerceAtLeast(120.0)
-            h = minOf(stageH, 540.0, maxH)
+            h = minOf(stageH, maxH)
             s = pegSzFor(h)
         }
         val effArtH = h

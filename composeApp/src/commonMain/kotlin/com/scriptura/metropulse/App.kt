@@ -6,16 +6,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +50,9 @@ import com.scriptura.metropulse.tuner.TunerController
 import com.scriptura.metropulse.ui.AppHeader
 import com.scriptura.metropulse.ui.BibleSidebar
 import com.scriptura.metropulse.ui.BibleScreen
+import com.scriptura.metropulse.ui.GlassSurface
+import com.scriptura.metropulse.ui.GlassTab
+import com.scriptura.metropulse.ui.GlassTabBar
 import com.scriptura.metropulse.ui.SearchOverlay
 import com.scriptura.metropulse.ui.SettingsScreen
 import com.scriptura.metropulse.ui.CallScreen
@@ -192,7 +194,12 @@ fun App() {
         // settings icons) below the phone's status bar — edge-to-edge is
         // enforced on Android 15, so without this the header draws behind
         // the clock/battery. Per-screen insets were removed accordingly.
-        Column(Modifier.fillMaxSize().background(theme.background).statusBarsPadding()) {
+        // Root is a Box so the floating Liquid Glass tab bar can OVERLAY the
+        // content (iOS 26 style): scrollable screens run underneath the glass
+        // capsule, and the tuner's guitar headstock extends flush into it —
+        // the neck touches the footer with no gap.
+        Box(Modifier.fillMaxSize().background(theme.background).statusBarsPadding()) {
+            Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Column(Modifier.fillMaxSize()) {
                     // web: the header (logo + search + gear) shows on the Home
@@ -208,7 +215,22 @@ fun App() {
                             onOpenSettings = { screen = AppScreen.SETTINGS },
                         )
                     }
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                    // Screens clear the floating glass bar (bar = 64dp + 8dp
+                    // bottom margin, riding on the system nav bar ≈ nav+72dp
+                    // zone) EXCEPT the Guitar tab: its tuner headstock must
+                    // reach the very bottom of the screen so the neck meets
+                    // the glass footer with NO gap (reference IMG_6255).
+                    val guitarEdgeToEdge = screen == AppScreen.MAIN &&
+                        overlay == Overlay.NONE && tab == AppTab.GUITAR
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .then(
+                                if (guitarEdgeToEdge) Modifier
+                                else Modifier.navigationBarsPadding().padding(bottom = 74.dp)
+                            )
+                    ) {
                         when (overlay) {
                             Overlay.PRAYER -> PrayerScreen(store, dark) { overlay = Overlay.NONE }
                             Overlay.FAVORITES -> FavoritesScreen(store, dark, { overlay = Overlay.NONE }, ::openChapter)
@@ -281,56 +303,39 @@ fun App() {
                 }
             }
 
-            // ── bottom tab bar (web: sm:hidden fixed bottom-0 … 7 tabs) ──
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(theme.card.copy(alpha = 0.95f))
-                    .border(0.5.dp, theme.border.copy(alpha = 0.5f))
-                    .navigationBarsPadding()
-                    .padding(vertical = 8.dp),
-            ) {
-                AppTab.entries.forEach { t ->
-                    val selected = tab == t && overlay == Overlay.NONE && screen == AppScreen.MAIN
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                if (t == AppTab.GUITAR) guitarView = "tuner"
-                                overlay = Overlay.NONE
-                                screen = AppScreen.MAIN
-                                sidebarOpen = false
-                                tab = t
-                            }
-                            .padding(vertical = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        t.icon(Modifier.size(20.dp), if (selected) theme.primary else theme.mutedFg)
-                        Text(
-                            t.label,
-                            maxLines = 1,
-                            style = TextStyle(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (selected) theme.primary else theme.mutedFg,
-                            ),
-                        )
-                    }
-                }
-            }
         }
+
+        // ── floating Liquid Glass tab bar (iOS 26 App-Store style) ──
+        // Same seven tabs, same click logic as before — now a translucent
+        // glass capsule with a lifted lens on the selected tab, overlaying
+        // the content instead of being a flat footer strip.
+        GlassTabBar(
+            tabs = AppTab.entries.map { t -> GlassTab(t.label, t.icon) },
+            selected = if (overlay == Overlay.NONE && screen == AppScreen.MAIN) tab.ordinal else -1,
+            onSelect = { idx ->
+                val t = AppTab.entries[idx]
+                if (t == AppTab.GUITAR) guitarView = "tuner"
+                overlay = Overlay.NONE
+                screen = AppScreen.MAIN
+                sidebarOpen = false
+                tab = t
+            },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 
     // crash black box report (shown only when the previous run died)
     if (crashReport != null) {
         Dialog(onDismissRequest = { CrashBox.clear(); crashReport = null }) {
+            GlassSurface(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                fillAlpha = 1f,
+            ) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(theme.card)
+                    .background(theme.card.copy(alpha = 0.55f))
                     .padding(22.dp),
             ) {
                 Text(
@@ -358,18 +363,23 @@ fun App() {
                     Text("OK", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = theme.primaryFg))
                 }
             }
+            }
         }
     }
 
-    // OTA update prompt (Scriptura-styled dialog)
+    // OTA update prompt (Scriptura-styled Liquid Glass dialog)
     if (UpdateCenter.showPrompt) {
         val rel = UpdateCenter.release
         Dialog(onDismissRequest = { UpdateCenter.dismissPrompt() }) {
+            GlassSurface(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                fillAlpha = 1f,
+            ) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(theme.card)
+                    .background(theme.card.copy(alpha = 0.55f))
                     .padding(22.dp),
             ) {
                 Text(
@@ -412,6 +422,8 @@ fun App() {
                     }
                 }
             }
+            }
         }
     }
+}
 }
