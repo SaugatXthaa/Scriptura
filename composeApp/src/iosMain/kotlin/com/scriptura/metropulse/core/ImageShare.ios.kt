@@ -19,7 +19,8 @@ import platform.UIKit.UIModalPresentationFormSheet
 actual fun encodePngBytes(bitmap: ImageBitmap): ByteArray =
     Image.makeFromBitmap(bitmap.asSkiaBitmap())
         .encodeToData(EncodedImageFormat.PNG, 100)
-        .bytes
+        ?.bytes
+        ?: ByteArray(0)
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun shareImageBytes(png: ByteArray, fileName: String) {
