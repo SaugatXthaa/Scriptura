@@ -252,7 +252,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                     Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(bottom = 24.dp),
+                        .padding(bottom = 80.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
                     ManualAutoPill(manualIdx != null, onManual = {

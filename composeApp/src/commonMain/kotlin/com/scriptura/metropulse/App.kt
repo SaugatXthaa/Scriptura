@@ -228,7 +228,7 @@ fun App() {
                             .fillMaxWidth()
                             .then(
                                 if (guitarEdgeToEdge) Modifier
-                                else Modifier.navigationBarsPadding().padding(bottom = 74.dp)
+                                else Modifier.navigationBarsPadding().padding(bottom = 78.dp)
                             )
                     ) {
                         when (overlay) {
