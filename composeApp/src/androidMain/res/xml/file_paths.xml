@@ -2,4 +2,6 @@
 <paths>
     <!-- APKs downloaded by the in-app OTA updater (see update/UpdateCenter) -->
     <files-path name="updates" path="updates/" />
+    <!-- Verse images handed to the share sheet (see core/ImageShare.android) -->
+    <cache-path name="shared" path="shared/" />
 </paths>

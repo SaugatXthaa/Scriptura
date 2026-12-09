@@ -282,3 +282,22 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
     moveTo(4f, 14.5f); lineTo(20f, 14.5f)
     moveTo(4f, 19.5f); lineTo(13f, 19.5f)
 })
+
+/* picture (verse image / share-as-image) */
+@Composable fun ScImageIcon(m: Modifier, c: Color) = scDraw(m, c, {
+    addRoundRect(androidx.compose.ui.geometry.RoundRect(3f, 4f, 21f, 20f, 3f, 3f))
+}, {
+    drawCircle(c, 1.9f, androidx.compose.ui.geometry.Offset(8.6f, 9.6f), style = scStroke())
+    drawPath(
+        Path().apply {
+            moveTo(3.5f, 16.8f)
+            lineTo(8.5f, 12.2f)
+            lineTo(12.5f, 15.8f)
+            lineTo(16f, 12.8f)
+            lineTo(20.5f, 17.2f)
+        },
+        c,
+        style = scStroke(),
+    )
+})
+

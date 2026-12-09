@@ -55,7 +55,7 @@ class ScripturaStore(private val kv: SettingsStore) {
         if (p.size >= 6) Bookmark(
             bookId = p[0], chapter = p[1].toIntOrNull() ?: 1, verse = p[2].toIntOrNull() ?: 1,
             bookName = p[3], text = p[4], translation = p[5],
-            note = p.getOrElse(6) { "" },
+            note = p.getOrElse(6) { "" }, noteTitle = p.getOrElse(7) { "" },
         ) else null
     }
 
@@ -66,13 +66,23 @@ class ScripturaStore(private val kv: SettingsStore) {
         bookmarksRaw().firstOrNull { it.startsWith("$bookId\u0002$chapter\u0002$verse\u0002") }
             ?.split("\u0002")?.getOrElse(6) { "" } ?: ""
 
+    /** Optional note title (recording-style "Add Notes" sheet — Title field). */
+    fun bookmarkNoteTitle(bookId: String, chapter: Int, verse: Int): String =
+        bookmarksRaw().firstOrNull { it.startsWith("$bookId\u0002$chapter\u0002$verse\u0002") }
+            ?.split("\u0002")?.getOrElse(7) { "" } ?: ""
+
     fun setBookmarkNote(bookId: String, chapter: Int, verse: Int, note: String) {
+        setBookmarkNote(bookId, chapter, verse, bookmarkNoteTitle(bookId, chapter, verse), note)
+    }
+
+    fun setBookmarkNote(bookId: String, chapter: Int, verse: Int, title: String, note: String) {
         val list = bookmarksRaw()
         val idx = list.indexOfFirst { it.startsWith("$bookId\u0002$chapter\u0002$verse\u0002") }
         if (idx >= 0) {
             val p = list[idx].split("\u0002").toMutableList()
-            while (p.size < 7) p.add("")
+            while (p.size < 8) p.add("")
             p[6] = note
+            p[7] = title
             list[idx] = p.joinToString("\u0002")
             kv.putString("bookmarks", list.joinToString("\u0001"))
         }
@@ -161,6 +171,7 @@ data class Bookmark(
     val text: String,
     val translation: String,
     val note: String = "",
+    val noteTitle: String = "",
 )
 
 data class PrayerReminder(val id: Long, val time: String, val label: String, val enabled: Boolean)

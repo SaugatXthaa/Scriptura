@@ -126,7 +126,10 @@ fun App() {
     // same session-scoped state). It drives the BOOK-NAME language everywhere:
     // Nepali bible selected → sidebar/book-list names render in Nepali,
     // English bible → English names (web BookSelector `language === "ne"`).
-    var bibleTransId by remember { mutableStateOf("BSB") }
+    // Persisted too: reopening the app restores the last translation used.
+    var bibleTransId by remember {
+        mutableStateOf(settings.getString("bible_trans")?.takeIf { it.isNotBlank() } ?: "BSB")
+    }
     // header-driven overlays (web Z6): logo → sidebar, pill → search, gear → settings
     var sidebarOpen by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf(AppScreen.MAIN) }
@@ -245,7 +248,10 @@ fun App() {
                                         BibleScreen(
                                             store, dark, book, bibleChapter,
                                             initialTransId = bibleTransId,
-                                            onTransIdChanged = { bibleTransId = it },
+                                            onTransIdChanged = {
+                                                bibleTransId = it
+                                                settings.putString("bible_trans", it)
+                                            },
                                         )
                                     }
                                     AppTab.SONGS -> SongsScreen(store, dark)

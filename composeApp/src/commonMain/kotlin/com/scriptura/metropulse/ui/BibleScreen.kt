@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.scriptura.metropulse.ui
 
 import androidx.compose.foundation.background
@@ -8,6 +10,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -81,6 +85,9 @@ private val HIGHLIGHTS = listOf(
     "pink" to Color(0x59F8ADC8),
     "orange" to Color(0x59FDB277),
     "purple" to Color(0x59D0ABF5),
+    "red" to Color(0x59F87171),
+    "teal" to Color(0x592DD4BF),
+    "brown" to Color(0x59C08A5E),
 )
 
 @Composable
@@ -93,14 +100,21 @@ fun BibleScreen(
     onTransIdChanged: (String) -> Unit = {},
 ) {
     scripturaTheme(dark)
-    // fall back to the last position when opened without a target
+    // The Bible tab opens straight into the reader — Genesis chapter 1 on the
+    // very first launch, the last read book/chapter/verse afterwards (no
+    // verse-of-the-day placeholder screen).
     val fallbackBook = remember {
         initialBook
             ?: BIBLE_ALL_BOOKS.firstOrNull { it.id == store.getString("bible_book") }
+            ?: BIBLE_ALL_BOOKS.first { it.id == "gen" }
     }
     val fallbackChapter = remember {
         if (initialBook != null) initialChapter
-        else store.getString("bible_ch")?.toIntOrNull()?.coerceIn(1, 150) ?: 1
+        else store.getString("bible_ch")?.toIntOrNull()?.coerceIn(1, fallbackBook.chapters) ?: 1
+    }
+    val fallbackVerse = remember {
+        if (initialBook != null) 0
+        else store.getString("bible_verse")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
     }
     var book by remember { mutableStateOf(fallbackBook) }
     var chapter by remember { mutableIntStateOf(fallbackChapter) }
@@ -116,11 +130,15 @@ fun BibleScreen(
     var showVerses by remember { mutableStateOf(false) }
     var showTrans by remember { mutableStateOf(false) }
     var showTrans2 by remember { mutableStateOf(false) }
-    var focusVerse by remember { mutableIntStateOf(0) } // selected verse for the "v. N" button
+    var focusVerse by remember { mutableIntStateOf(fallbackVerse) } // selected verse for the "v. N" button
     var verses by remember { mutableStateOf<List<BibleVerse>>(emptyList()) }
     var verses2 by remember { mutableStateOf<List<BibleVerse>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableIntStateOf(0) }
+    // verse-image editor (recording feature): tapped verse number or null
+    var imageVerse by remember { mutableStateOf<Int?>(null) }
+    // the one verse whose options box is open (tap a verse → instant box)
+    var selectedVerse by remember { mutableIntStateOf(0) }
     // real cross references for the current chapter (OpenBible dataset, per-book JSON)
     var refsByVerse by remember { mutableStateOf<Map<Int, List<CrossRef>>>(emptyMap()) }
     // Settings → Font Size (web V6): the reader honours the user's choice
@@ -139,10 +157,12 @@ fun BibleScreen(
         }
     }
 
-    // remember the last position (web keeps the sidebar selection)
-    LaunchedEffect(book?.id, chapter) {
+    // remember the last position — book, chapter AND verse — so reopening the
+    // app lands exactly where the user left off
+    LaunchedEffect(book?.id, chapter, focusVerse) {
         book?.let { store.putString("bible_book", it.id) }
         store.putString("bible_ch", chapter.toString())
+        store.putString("bible_verse", focusVerse.toString())
     }
 
     LaunchedEffect(book, chapter, transId, sideBySide, reloadKey) {
@@ -154,7 +174,8 @@ fun BibleScreen(
         if (got.isNotEmpty()) store.markChapterRead(b.id, chapter)
         if (sideBySide) verses2 = BibleRepo.chapter(b.id, chapter, trans2Id) else verses2 = emptyList()
         loading = false
-        focusVerse = 0
+        // a restored "v. N" only survives while the new chapter actually has it
+        if (focusVerse > got.size) focusVerse = 0
     }
 
     val bk = book
@@ -170,180 +191,168 @@ fun BibleScreen(
 
     Column(Modifier.fillMaxSize().background(scColors().background)) {
         // ── top bar (web: WH book/chapter/verse dropdowns + SBS + M2) ──────
-        Row(
+        // two rows: row 1 = book/chapter/verse + toggle, row 2 (side-by-side
+        // only) = BOTH translation pickers on their own full-width row so the
+        // second one is always visible and sized exactly like the first
+        Column(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Book dropdown button (web WH: icon + name + chevron, bordered)
-            // enlarged per user request for comfortable touch targets
-            Box {
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, if (showBooks) scColors().primary else scColors().border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                        .background(if (showBooks) scColors().primary.copy(alpha = 0.1f) else Color.Transparent)
-                        .clickable {
-                            showBooks = !showBooks
-                            showChapters = false; showVerses = false; showTrans = false; showTrans2 = false
-                        }
-                        .padding(horizontal = 11.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    ScBibleIcon(Modifier.size(14.dp), scColors().mutedFg)
-                    Text(
-                        // web ChapterNav.jsx: current-book label follows the bible language
-                        bk?.let { if (isNe) it.nepali else it.name } ?: "Book",
-                        fontFamily = ScBody, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
-                        color = scColors().foreground, maxLines = 1,
-                        modifier = Modifier.widthIn(max = 112.dp),
-                    )
-                    ScChevronDown(Modifier.size(13.dp), scColors().mutedFg)
-                }
-                if (showBooks) {
-                    DropdownPopup(onDismiss = { showBooks = false }) {
-                        BooksDropdown(bk?.id, isNe) { b ->
-                            showBooks = false
-                            book = b
-                            chapter = 1
-                            // web WH: picking a book auto-opens the chapter grid
-                            showChapters = b.chapters > 1
-                            reloadKey++
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Book dropdown button (web WH: icon + name + chevron, bordered)
+                // enlarged per user request for comfortable touch targets
+                Box {
+                    HeaderPill(highlighted = showBooks, onClick = {
+                        showBooks = !showBooks
+                        showChapters = false; showVerses = false; showTrans = false; showTrans2 = false
+                    }) {
+                        ScBibleIcon(Modifier.size(15.dp), scColors().mutedFg)
+                        Text(
+                            // web ChapterNav.jsx: current-book label follows the bible language
+                            bk.let { if (isNe) it.nepali else it.name },
+                            fontFamily = ScBody, fontSize = 14.5.sp, fontWeight = FontWeight.Medium,
+                            color = scColors().foreground, maxLines = 1,
+                            modifier = Modifier.widthIn(max = 118.dp),
+                        )
+                        ScChevronDown(Modifier.size(14.dp), scColors().mutedFg)
+                    }
+                    if (showBooks) {
+                        DropdownPopup(onDismiss = { showBooks = false }) {
+                            BooksDropdown(bk.id, isNe) { b ->
+                                showBooks = false
+                                book = b
+                                chapter = 1
+                                focusVerse = 0
+                                selectedVerse = 0
+                                // web WH: picking a book auto-opens the chapter grid
+                                showChapters = b.chapters > 1
+                                reloadKey++
+                            }
                         }
                     }
                 }
-            }
-            // Chapter dropdown (web: "Ch. N" — only once a book is picked)
-            if (bk != null) {
+                // Chapter dropdown (web: "Ch. N")
                 Box {
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, if (showChapters) scColors().primary else scColors().border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                            .background(if (showChapters) scColors().primary.copy(alpha = 0.1f) else Color.Transparent)
-                            .clickable {
-                                showChapters = !showChapters
-                                showBooks = false; showVerses = false; showTrans = false; showTrans2 = false
-                            }
-                            .padding(horizontal = 11.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    HeaderPill(highlighted = showChapters, onClick = {
+                        showChapters = !showChapters
+                        showBooks = false; showVerses = false; showTrans = false; showTrans2 = false
+                    }) {
                         Text(
                             "Ch. $chapter",
-                            fontFamily = ScBody, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
+                            fontFamily = ScBody, fontSize = 14.5.sp, fontWeight = FontWeight.Medium,
                             color = scColors().foreground,
                         )
-                        ScChevronDown(Modifier.size(13.dp), scColors().mutedFg)
+                        ScChevronDown(Modifier.size(14.dp), scColors().mutedFg)
                     }
                     if (showChapters) {
                         DropdownPopup(onDismiss = { showChapters = false }) {
                             GridDropdown("Select Chapter", (1..bk.chapters).toList(), chapter) { c ->
                                 showChapters = false
                                 chapter = c
+                                focusVerse = 0
+                                selectedVerse = 0
                                 reloadKey++
                             }
                         }
                     }
                 }
-            }
-            // Verse dropdown (web: "v. N" — once the chapter has verses)
-            if (verses.isNotEmpty()) {
-                Box {
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, if (showVerses) scColors().primary else scColors().border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                            .background(if (showVerses) scColors().primary.copy(alpha = 0.1f) else Color.Transparent)
-                            .clickable {
-                                showVerses = !showVerses
-                                showBooks = false; showChapters = false; showTrans = false; showTrans2 = false
-                            }
-                            .padding(horizontal = 11.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            if (focusVerse > 0) "v. $focusVerse" else "Verse",
-                            fontFamily = ScBody, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
-                            color = scColors().foreground,
-                        )
-                        ScChevronDown(Modifier.size(13.dp), scColors().mutedFg)
-                    }
-                    if (showVerses) {
-                        DropdownPopup(onDismiss = { showVerses = false }) {
-                            GridDropdown("Select Verse", verses.map { it.verse }, focusVerse) { v ->
-                                showVerses = false
-                                focusVerse = v
+                // Verse dropdown (web: "v. N" — once the chapter has verses)
+                if (verses.isNotEmpty()) {
+                    Box {
+                        HeaderPill(highlighted = showVerses, onClick = {
+                            showVerses = !showVerses
+                            showBooks = false; showChapters = false; showTrans = false; showTrans2 = false
+                        }) {
+                            Text(
+                                if (focusVerse > 0) "v. $focusVerse" else "Verse",
+                                fontFamily = ScBody, fontSize = 14.5.sp, fontWeight = FontWeight.Medium,
+                                color = scColors().foreground,
+                            )
+                            ScChevronDown(Modifier.size(14.dp), scColors().mutedFg)
+                        }
+                        if (showVerses) {
+                            DropdownPopup(onDismiss = { showVerses = false }) {
+                                GridDropdown("Select Verse", verses.map { it.verse }, focusVerse) { v ->
+                                    showVerses = false
+                                    focusVerse = v
+                                }
                             }
                         }
                     }
                 }
-            }
-            Spacer(Modifier.weight(1f))
-            // single / side-by-side toggle (web: ghost icon button)
-            ScIconButton(
-                { m2, c2 -> if (sideBySide) ScLyricsIcon(m2, c2) else ScBibleIcon(m2, c2) },
-                {
-                    sideBySide = !sideBySide
-                    reloadKey++
-                },
-                tint = if (sideBySide) scColors().primary else scColors().mutedFg,
-            )
-            // translation dropdowns (web M2: search icon + name)
-            Box {
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, if (showTrans) scColors().primary else scColors().border, RoundedCornerShape(10.dp))
-                        .clickable {
+                Spacer(Modifier.weight(1f))
+                // single / side-by-side toggle (web: ghost icon button)
+                ScIconButton(
+                    { m2, c2 -> if (sideBySide) ScLyricsIcon(m2, c2) else ScBibleIcon(m2, c2) },
+                    {
+                        sideBySide = !sideBySide
+                        showBooks = false; showChapters = false; showVerses = false
+                        showTrans = false; showTrans2 = false
+                        reloadKey++
+                    },
+                    tint = if (sideBySide) scColors().primary else scColors().mutedFg,
+                )
+                // primary translation dropdown (single mode: lives on row 1)
+                if (!sideBySide) {
+                    Box {
+                        TranslationPill(tr.name, highlighted = showTrans, onClick = {
                             showTrans = !showTrans
                             showBooks = false; showChapters = false; showVerses = false; showTrans2 = false
-                        }
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    ScSearchIcon(Modifier.size(13.dp), scColors().mutedFg)
-                    Text(tr.name, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
-                }
-                if (showTrans) {
-                    DropdownPopup(onDismiss = { showTrans = false }, endAligned = true) {
-                        TranslationsDropdown(transId) {
-                            transId = it
-                            // keep App's session state in sync so the sidebar +
-                            // Home book lists switch language with the reader
-                            onTransIdChanged(it)
-                            showTrans = false
-                            reloadKey++
+                        })
+                        if (showTrans) {
+                            DropdownPopup(onDismiss = { showTrans = false }, endAligned = true) {
+                                TranslationsDropdown(transId) {
+                                    transId = it
+                                    // keep App's session state in sync so the sidebar +
+                                    // Home book lists switch language with the reader
+                                    onTransIdChanged(it)
+                                    showTrans = false
+                                    reloadKey++
+                                }
+                            }
                         }
                     }
                 }
             }
+            // side-by-side: both translation pickers share row 2 at equal width
             if (sideBySide) {
-                Box {
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, if (showTrans2) scColors().primary else scColors().border, RoundedCornerShape(10.dp))
-                            .clickable {
-                                showTrans2 = !showTrans2
-                                showBooks = false; showChapters = false; showVerses = false; showTrans = false
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        TranslationPill(tr.name, highlighted = showTrans, fill = true, onClick = {
+                            showTrans = !showTrans
+                            showBooks = false; showChapters = false; showVerses = false; showTrans2 = false
+                        })
+                        if (showTrans) {
+                            DropdownPopup(onDismiss = { showTrans = false }) {
+                                TranslationsDropdown(transId) {
+                                    transId = it
+                                    onTransIdChanged(it)
+                                    showTrans = false
+                                    reloadKey++
+                                }
                             }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        ScSearchIcon(Modifier.size(13.dp), scColors().mutedFg)
-                        Text(tr2.name, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
+                        }
                     }
-                    if (showTrans2) {
-                        DropdownPopup(onDismiss = { showTrans2 = false }, endAligned = true) {
-                            TranslationsDropdown(trans2Id) {
-                                trans2Id = it
-                                showTrans2 = false
-                                reloadKey++
+                    Box(Modifier.weight(1f)) {
+                        TranslationPill(tr2.name, highlighted = showTrans2, fill = true, onClick = {
+                            showTrans2 = !showTrans2
+                            showBooks = false; showChapters = false; showVerses = false; showTrans = false
+                        })
+                        if (showTrans2) {
+                            DropdownPopup(onDismiss = { showTrans2 = false }, endAligned = true) {
+                                TranslationsDropdown(trans2Id) {
+                                    trans2Id = it
+                                    showTrans2 = false
+                                    reloadKey++
+                                }
                             }
                         }
                     }
@@ -351,42 +360,33 @@ fun BibleScreen(
             }
         }
         // breadcrumb (web: BookName bold · Chapter N · translation in accent)
-        if (bk != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val name = if (isNe) bk.nepali else bk.name
-                Text(name, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
-                Text("·", fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
-                Text(
-                    if (isNe) "अध्याय $chapter" else "Chapter $chapter",
-                    fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg,
-                )
-                Text("·", fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
-                Text(tr.name, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().accent)
-            }
-        } else {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val name = if (isNe) bk.nepali else bk.name
+            Text(name, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
+            Text("·", fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
             Text(
-                "Select a book to begin",
+                if (isNe) "अध्याय $chapter" else "Chapter $chapter",
                 fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
+            Text("·", fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
+            Text(tr.name, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().accent)
         }
 
         Box(Modifier.weight(1f)) {
-            if (bk == null) {
-                BibleHomeEmpty(store, onPick = { showBooks = true })
-            } else {
-                val listState = rememberLazyListState()
-                // "v. N" jump — scroll the verse below the two header items
-                LaunchedEffect(focusVerse) {
-                    if (focusVerse > 0) {
-                        val idx = verses.indexOfFirst { it.verse == focusVerse }
-                        if (idx >= 0) listState.animateScrollToItem(idx + 2)
-                    }
+            val listState = rememberLazyListState()
+            // "v. N" jump — scroll the verse below the two header items; also
+            // re-runs when the chapter finishes loading so a restored last
+            // verse scrolls into view right after the verses arrive
+            LaunchedEffect(focusVerse, verses.size) {
+                if (focusVerse > 0 && verses.isNotEmpty()) {
+                    val idx = verses.indexOfFirst { it.verse == focusVerse }
+                    if (idx >= 0) listState.animateScrollToItem(idx + 2)
                 }
+            }
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     // chapter header (web: text-center py-8)
                     item(key = "header") {
@@ -449,97 +449,31 @@ fun BibleScreen(
                                 readerFontSize = readerFontSize,
                                 onNavigate = { bid, ch ->
                                     BIBLE_ALL_BOOKS.firstOrNull { it.id == bid }?.let {
-                                        book = it; chapter = ch; reloadKey++
+                                        book = it; chapter = ch; focusVerse = 0; selectedVerse = 0; reloadKey++
                                     }
                                 },
+                                onOpenImage = { imageVerse = it },
+                                selected = selectedVerse == v.verse,
+                                onSelect = { selectedVerse = if (selectedVerse == v.verse) 0 else v.verse },
                             )
                         }
                     }
                     item(key = "bottom") { Spacer(Modifier.height(24.dp)) }
                 }
-            }
         }
     }
 
-}
-
-/* ── empty state when no book selected (web zB) ────────────────────────── */
-
-@Composable
-private fun BibleHomeEmpty(store: ScripturaStore, onPick: () -> Unit) {
-    val day = com.scriptura.metropulse.core.dayOfYearUtc()
-    val v = com.scriptura.metropulse.core.DAILY_VERSES[day % com.scriptura.metropulse.core.DAILY_VERSES.size]
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(32.dp))
-        Text("Holy Bible", fontFamily = ScDisplay, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
-        Text(
-            "Read the Bible in Nepali & English translations",
-            fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg, modifier = Modifier.padding(top = 4.dp),
-        )
-        Spacer(Modifier.height(28.dp))
-        ScCard {
-            Column(Modifier.padding(20.dp)) {
-                ScGoldLabel("Verse of the Day")
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "\u201C${v.text}\u201D",
-                    fontFamily = ScDisplay, fontSize = 16.sp, fontStyle = FontStyle.Italic, lineHeight = 26.sp,
-                    color = scColors().foreground.copy(alpha = 0.9f),
-                )
-                Text("— ${v.ref} (KJV)", fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg, modifier = Modifier.padding(top = 10.dp))
-                Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f).height(1.dp).background(scColors().border.copy(alpha = 0.5f)))
-                    Text("नेपाली", fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg, modifier = Modifier.padding(horizontal = 10.dp))
-                    Box(Modifier.weight(1f).height(1.dp).background(scColors().border.copy(alpha = 0.5f)))
-                }
-                Text("\u201C${v.textNe}\u201D", fontFamily = ScBody, fontSize = 15.sp, lineHeight = 25.sp, color = scColors().foreground.copy(alpha = 0.85f))
-                Text("— ${v.refNe}", fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg, modifier = Modifier.padding(top = 8.dp))
-            }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(scColors().muted.copy(alpha = 0.2f))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(Modifier.clickable { onPick() }, verticalAlignment = Alignment.CenterVertically) {
-                    ScBibleIcon(Modifier.size(14.dp), scColors().mutedFg)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Read Chapter", fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
-                }
-                var savedVod by remember { mutableStateOf(store.isBookmarked(v.bookId, v.chapter, v.verse)) }
-                Row(
-                    Modifier
-                        .clickable {
-                            savedVod = store.toggleBookmark(
-                                com.scriptura.metropulse.core.Bookmark(v.bookId, v.chapter, v.verse, v.bookName, v.text, "BSB"),
-                            )
-                        }
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (savedVod) Color(0x14EF4444) else Color.Transparent)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ScBookmarkIcon(
-                        Modifier.size(14.dp),
-                        if (savedVod) Color(0xFFEF4444) else scColors().mutedFg,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (savedVod) "Saved" else "Save Verse", fontFamily = ScBody, fontSize = 12.sp, color = if (savedVod) Color(0xFFEF4444) else scColors().mutedFg)
-                }
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-        Text(
-            "Select a book from the sidebar to begin reading",
-            fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg,
+    // verse image editor (recording feature) — themes, size, alignment, text
+    // color, multi-verse selection, share + save as a real PNG image
+    if (imageVerse != null) {
+        VerseImageEditor(
+            book = bk,
+            chapter = chapter,
+            translation = translation(transId),
+            verses = verses,
+            initialVerse = imageVerse ?: 1,
+            dark = dark,
+            onClose = { imageVerse = null },
         )
     }
 }
@@ -676,7 +610,13 @@ private fun fmtTime(sec: Float): String {
     return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
 }
 
-/* ── verse row with actions (web u7 verse loop) ────────────────────────── */
+/* ── verse row (web u7 verse loop) ────────────────────────────────────────
+ * Tapping a verse instantly opens its options box (Bookmark · Copy · Share ·
+ * Cross Refs · Note · Highlight · Verse Image) — the panel and every sub
+ * panel (highlight colors, note editor, cross references) render locally, so
+ * they appear the same frame the verse is tapped. The actions row wraps
+ * (FlowRow) so no option is ever pushed horizontally off-screen — including
+ * the narrow side-by-side column. Verse rows stay compact (no long gaps). */
 
 @Composable
 private fun VerseRow(
@@ -690,6 +630,9 @@ private fun VerseRow(
     store: ScripturaStore,
     readerFontSize: Int,
     onNavigate: (String, Int) -> Unit,
+    onOpenImage: (Int) -> Unit,
+    selected: Boolean,
+    onSelect: () -> Unit,
 ) {
     val key = "${book.id}.$chapter.${verse.verse}"
     var bookmarked by remember(key) { mutableStateOf(store.isBookmarked(book.id, chapter, verse.verse)) }
@@ -699,6 +642,7 @@ private fun VerseRow(
     var showRefs by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     val note = store.bookmarkNote(book.id, chapter, verse.verse)
+    val noteTitle = store.bookmarkNoteTitle(book.id, chapter, verse.verse)
     val hlColor = HIGHLIGHTS.firstOrNull { it.first == highlight }?.second
 
     // full real dataset first (OpenBible, sorted by vote weight); the web's
@@ -720,16 +664,22 @@ private fun VerseRow(
             .background(
                 when {
                     hlColor != null -> hlColor
+                    selected -> scColors().primary.copy(alpha = 0.07f)
                     bookmarked -> scColors().accent.copy(alpha = 0.1f)
                     else -> Color.Transparent
                 },
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
         if (parallel != null) {
             // web: grid grid-cols-2 gap-2 — equal columns, BOTH at the reader's
             // font size (the second column must never look compact)
-            Row(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                ) { onSelect() },
+            ) {
                 Row(Modifier.weight(1f)) {
                     Text("${verse.verse} ", fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = scColors().accent)
                     Text(
@@ -751,7 +701,12 @@ private fun VerseRow(
                 )
             }
         } else {
-            Row {
+            Row(
+                Modifier.clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                ) { onSelect() },
+            ) {
                 Text("${verse.verse} ", fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = scColors().accent)
                 val nep = translation(translation).nepali
                 Text(
@@ -764,177 +719,234 @@ private fun VerseRow(
                 )
             }
         }
-        // action row — web: flex items-center gap-1 mt-2 flex-wrap
-        Row(
-            Modifier.fillMaxWidth().padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ScVerseAction(
-                icon = { m, c -> ScBookmarkIcon(m, c) },
-                label = if (bookmarked) "Saved" else "Bookmark",
-                tint = if (bookmarked) Color(0xFFEF4444) else scColors().mutedFg,
-                bg = if (bookmarked) Color(0x14EF4444) else Color.Transparent,
+        // options box — appears the moment the verse is tapped
+        if (selected) {
+            ScDivider()
+            // action chips — FlowRow so they wrap to the next line on narrow
+            // widths (side-by-side halves) instead of running off-screen
+            FlowRow(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                val savedNow = store.toggleBookmark(
-                    Bookmark(book.id, chapter, verse.verse, book.name, verse.text, translation),
-                )
-                bookmarked = savedNow
-            }
-            ScVerseAction(
-                icon = { m, c -> if (copied) ScCheckIcon(m, c) else ScCopyIcon(m, c) },
-                label = "Copy",
-                tint = if (copied) Color(0xFF22C55E) else scColors().mutedFg,
-            ) {
-                copyToClipboard("${book.name} $chapter:${verse.verse} (${translation(translation).name})\n\u201C${verse.text}\u201D")
-                copied = true
-            }
-            ScVerseAction(
-                icon = { m, c -> ScShareIcon(m, c) },
-                label = "Share",
-                tint = scColors().mutedFg,
-            ) {
-                shareText("${book.name} $chapter:${verse.verse} (${translation(translation).name})\n\u201C${verse.text}\u201D")
-            }
-            // web: the Cross Refs button shows on every verse (panel appears empty
-            // when a verse has no refs — with the full dataset nearly all have them)
-            ScVerseAction(
-                icon = { m, c -> ScCrossRefIcon(m, c) },
-                label = "Cross Refs",
-                tint = if (showRefs) scColors().primary else scColors().mutedFg,
-                bg = if (showRefs) scColors().primary.copy(alpha = 0.1f) else Color.Transparent,
-            ) { showRefs = !showRefs }
-            ScVerseAction(
-                icon = { m, c -> ScNoteIcon(m, c) },
-                label = if (note.isNotBlank()) "Note ✓" else "Note",
-                tint = if (note.isNotBlank()) Color(0xFFEAB308) else scColors().mutedFg,
-                bg = if (note.isNotBlank()) Color(0x14EAB308) else Color.Transparent,
-            ) { showNote = !showNote }
-            Box {
+                ScVerseAction(
+                    icon = { m, c -> ScBookmarkIcon(m, c) },
+                    label = if (bookmarked) "Saved" else "Bookmark",
+                    tint = if (bookmarked) Color(0xFFEF4444) else scColors().mutedFg,
+                    bg = if (bookmarked) Color(0x14EF4444) else Color.Transparent,
+                ) {
+                    val savedNow = store.toggleBookmark(
+                        Bookmark(book.id, chapter, verse.verse, book.name, verse.text, translation),
+                    )
+                    bookmarked = savedNow
+                }
+                ScVerseAction(
+                    icon = { m, c -> if (copied) ScCheckIcon(m, c) else ScCopyIcon(m, c) },
+                    label = "Copy",
+                    tint = if (copied) Color(0xFF22C55E) else scColors().mutedFg,
+                ) {
+                    copyToClipboard("${book.name} $chapter:${verse.verse} (${translation(translation).name})\n\u201C${verse.text}\u201D")
+                    copied = true
+                }
+                ScVerseAction(
+                    icon = { m, c -> ScShareIcon(m, c) },
+                    label = "Share",
+                    tint = scColors().mutedFg,
+                ) {
+                    shareText("${book.name} $chapter:${verse.verse} (${translation(translation).name})\n\u201C${verse.text}\u201D")
+                }
+                // web: the Cross Refs button shows on every verse (panel appears
+                // empty when a verse has no refs — with the full dataset nearly
+                // all have them)
+                ScVerseAction(
+                    icon = { m, c -> ScCrossRefIcon(m, c) },
+                    label = "Cross Refs",
+                    tint = if (showRefs) scColors().primary else scColors().mutedFg,
+                    bg = if (showRefs) scColors().primary.copy(alpha = 0.1f) else Color.Transparent,
+                ) { showRefs = !showRefs }
+                ScVerseAction(
+                    icon = { m, c -> ScNoteIcon(m, c) },
+                    label = if (note.isNotBlank()) "Note ✓" else "Note",
+                    tint = if (note.isNotBlank()) Color(0xFFEAB308) else scColors().mutedFg,
+                    bg = if (note.isNotBlank()) Color(0x14EAB308) else Color.Transparent,
+                ) { showNote = !showNote }
                 ScVerseAction(
                     icon = { m, c -> ScHighlightIcon(m, c) },
-                    label = "Highlight",
+                    label = if (highlight != null) "Highlighted" else "Highlight",
                     tint = if (highlight != null) scColors().primary else scColors().mutedFg,
                     bg = if (highlight != null) scColors().primary.copy(alpha = 0.1f) else Color.Transparent,
                 ) { showHl = !showHl }
-                if (highlight != null) {
-                    val dot = HIGHLIGHTS.firstOrNull { it.first == highlight }?.second ?: scColors().primary
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(dot).padding(start = 2.dp))
-                }
+                ScVerseAction(
+                    icon = { m, c -> ScImageIcon(m, c) },
+                    label = "Verse Image",
+                    tint = scColors().mutedFg,
+                ) { onOpenImage(verse.verse) }
             }
-        }
-        if (showHl) {
-            Row(
-                Modifier.padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(scColors().card).border(1.dp, scColors().border, RoundedCornerShape(12.dp)).padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                HIGHLIGHTS.forEach { (id, color) ->
-                    Box(
-                        Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(color)
-                            .border(
-                                if (highlight == id) 2.dp else 1.dp,
-                                if (highlight == id) scColors().primary else scColors().border,
-                                CircleShape,
-                            )
-                            .clickable {
-                                highlight = if (highlight == id) null else id
-                                store.setHighlight(key, highlight)
-                                showHl = false
-                            },
+            if (highlight != null) {
+                val dot = HIGHLIGHTS.firstOrNull { it.first == highlight }?.second ?: scColors().primary
+                Row(
+                    Modifier.padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(Modifier.size(9.dp).clip(CircleShape).background(dot))
+                    Text(
+                        "Highlighted",
+                        fontFamily = ScBody, fontSize = 10.5.sp, color = scColors().mutedFg,
                     )
                 }
-                ScIconButton({ m2, c2 -> ScCloseIcon(m2, c2) }, {
-                    highlight = null
-                    store.setHighlight(key, null)
-                    showHl = false
-                }, size = 24.dp)
             }
-        }
-        if (showNote) {
-            Column(Modifier.padding(top = 8.dp)) {
-                ScDivider()
+            // highlight colors — a proper panel card like the other option
+            // panels (never a bare horizontal strip running off the edge)
+            if (showHl) {
+                Column(
+                    Modifier
+                        .padding(top = 8.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(scColors().card)
+                        .border(1.dp, scColors().border.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ScHighlightIcon(Modifier.size(13.dp), scColors().accent)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Highlight Color",
+                            fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        ScIconButton({ m2, c2 -> ScCloseIcon(m2, c2) }, { showHl = false }, size = 22.dp)
+                    }
+                    FlowRow(
+                        Modifier.padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        HIGHLIGHTS.forEach { (id, color) ->
+                            Box(
+                                Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(color)
+                                    .border(
+                                        if (highlight == id) 2.dp else 1.dp,
+                                        if (highlight == id) scColors().primary else scColors().border,
+                                        CircleShape,
+                                    )
+                                    .clickable {
+                                        highlight = if (highlight == id) null else id
+                                        store.setHighlight(key, highlight)
+                                        showHl = false
+                                    },
+                            )
+                        }
+                        // remove highlight
+                        Box(
+                            Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .border(1.dp, scColors().border, CircleShape)
+                                .clickable {
+                                    highlight = null
+                                    store.setHighlight(key, null)
+                                    showHl = false
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ScCloseIcon(Modifier.size(12.dp), scColors().mutedFg)
+                        }
+                    }
+                }
+            }
+            if (showNote) {
+                Column(Modifier.padding(top = 8.dp)) {
+                    ScDivider()
+                    Text(
+                        "Personal Reflection / Note",
+                        fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
+                    )
+                    NoteField(
+                        initialTitle = noteTitle,
+                        initial = note,
+                        verseRef = "${book.name} $chapter:${verse.verse} (${translation(translation).name})",
+                        verseText = verse.text,
+                        onDone = { showNote = false },
+                    ) { t, n -> store.setBookmarkNote(book.id, chapter, verse.verse, t, n) }
+                }
+            }
+            if (showRefs && refs.isEmpty()) {
                 Text(
-                    "Personal Reflection / Note",
-                    fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
+                    "No cross references for this verse.",
+                    fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg,
+                    modifier = Modifier.padding(top = 8.dp, start = 4.dp),
                 )
-                NoteField(note, onDone = { showNote = false }) { store.setBookmarkNote(book.id, chapter, verse.verse, it) }
             }
-        }
-        if (showRefs && refs.isEmpty()) {
-            Text(
-                "No cross references for this verse.",
-                fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg,
-                modifier = Modifier.padding(top = 8.dp, start = 4.dp),
-            )
-        }
-        if (showRefs && refs.isNotEmpty()) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(scColors().card)
-                    .border(1.dp, scColors().border.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
-            ) {
-                Row(
+            if (showRefs && refs.isNotEmpty()) {
+                Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(scColors().muted.copy(alpha = 0.4f))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(scColors().card)
+                        .border(1.dp, scColors().border.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
                 ) {
-                    ScCrossRefIcon(Modifier.size(13.dp), scColors().accent)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Cross References (${refs.size})", fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
-                    Spacer(Modifier.weight(1f))
-                    ScIconButton({ m2, c2 -> ScCloseIcon(m2, c2) }, { showRefs = false }, size = 22.dp)
-                }
-                var openRef by remember { mutableStateOf<String?>(null) }
-                refs.forEach { r ->
-                    val rk = "${r.bookId}.${r.chapter}.${r.verseStart}"
-                    var refText by remember(rk) { mutableStateOf<String?>(null) }
-                    Column(Modifier.fillMaxWidth().clickable {
-                        openRef = if (openRef == rk) null else rk
-                    }.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(r.label, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scColors().primary)
-                            ScChevronRight(Modifier.size(11.dp), scColors().mutedFg)
-                        }
-                        if (openRef == rk) {
-                            LaunchedEffect(rk) {
-                                refText = BibleRepo.chapter(r.bookId, r.chapter, translation)
-                                    .firstOrNull { it.verse == r.verseStart }?.text
-                            }
-                            if (refText != null) {
-                                Text(
-                                    "\u201C${refText}\u201D",
-                                    fontFamily = ScDisplay, fontSize = 14.sp, fontStyle = FontStyle.Italic, lineHeight = 22.sp,
-                                    color = scColors().foreground.copy(alpha = 0.8f),
-                                    modifier = Modifier.padding(top = 6.dp, start = 10.dp),
-                                )
-                            }
-                        }
-                    }
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.End,
+                        Modifier
+                            .fillMaxWidth()
+                            .background(scColors().muted.copy(alpha = 0.4f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // web: "Read →" jumps to the referenced chapter
-                        Text(
-                            "Read →",
-                            fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onNavigate(r.bookId, r.chapter) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
+                        ScCrossRefIcon(Modifier.size(13.dp), scColors().accent)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Cross References (${refs.size})", fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
+                        Spacer(Modifier.weight(1f))
+                        ScIconButton({ m2, c2 -> ScCloseIcon(m2, c2) }, { showRefs = false }, size = 22.dp)
                     }
-                    ScDivider(alpha = 0.2f)
+                    var openRef by remember { mutableStateOf<String?>(null) }
+                    refs.forEach { r ->
+                        val rk = "${r.bookId}.${r.chapter}.${r.verseStart}"
+                        var refText by remember(rk) { mutableStateOf<String?>(null) }
+                        Column(Modifier.fillMaxWidth().clickable {
+                            openRef = if (openRef == rk) null else rk
+                        }.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(r.label, fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scColors().primary)
+                                ScChevronRight(Modifier.size(11.dp), scColors().mutedFg)
+                            }
+                            if (openRef == rk) {
+                                LaunchedEffect(rk) {
+                                    refText = BibleRepo.chapter(r.bookId, r.chapter, translation)
+                                        .firstOrNull { it.verse == r.verseStart }?.text
+                                }
+                                if (refText != null) {
+                                    Text(
+                                        "\u201C${refText}\u201D",
+                                        fontFamily = ScDisplay, fontSize = 14.sp, fontStyle = FontStyle.Italic, lineHeight = 22.sp,
+                                        color = scColors().foreground.copy(alpha = 0.8f),
+                                        modifier = Modifier.padding(top = 6.dp, start = 10.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            // web: "Read →" jumps to the referenced chapter
+                            Text(
+                                "Read →",
+                                fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onNavigate(r.bookId, r.chapter) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                        ScDivider(alpha = 0.2f)
+                    }
                 }
             }
         }
@@ -964,10 +976,75 @@ private fun ScVerseAction(
 }
 
 @Composable
-private fun NoteField(initial: String, onDone: () -> Unit, onSave: (String) -> Unit) {
+private fun NoteField(
+    initialTitle: String,
+    initial: String,
+    verseRef: String,
+    verseText: String,
+    onDone: () -> Unit,
+    onSave: (title: String, note: String) -> Unit,
+) {
+    var title by remember { mutableStateOf(initialTitle) }
     var text by remember { mutableStateOf(initial) }
     val focusManager = LocalFocusManager.current
     Column(Modifier.fillMaxWidth()) {
+        // Title (recording "Add Notes" sheet: Title + Note + the quoted verse)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(scColors().muted.copy(alpha = 0.4f))
+                .padding(10.dp),
+        ) {
+            androidx.compose.foundation.text.BasicTextField(
+                value = title,
+                onValueChange = { title = it; onSave(title, text) },
+                singleLine = true,
+                textStyle = TextStyle(
+                    fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    color = scColors().foreground,
+                ),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
+                // Done on the keyboard closes the IME instead of a newline
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                decorationBox = { inner ->
+                    Box {
+                        if (title.isEmpty()) Text(
+                            "Insert Your Note Title",
+                            fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg,
+                        )
+                        inner()
+                    }
+                },
+            )
+        }
+        // the verse this note belongs to (like the recording's quoted verse)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(scColors().muted.copy(alpha = 0.25f))
+                .border(0.5.dp, scColors().border.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                .padding(10.dp),
+        ) {
+            Text(
+                verseRef,
+                fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = scColors().accent,
+            )
+            Text(
+                "\u201C$verseText\u201D",
+                fontFamily = ScDisplay, fontSize = 12.sp, fontStyle = FontStyle.Italic, lineHeight = 18.sp,
+                color = scColors().foreground.copy(alpha = 0.8f),
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        Text(
+            "Note",
+            fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg,
+            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
+        )
         Box(
             Modifier
                 .fillMaxWidth()
@@ -977,7 +1054,7 @@ private fun NoteField(initial: String, onDone: () -> Unit, onSave: (String) -> U
         ) {
             androidx.compose.foundation.text.BasicTextField(
                 value = text,
-                onValueChange = { text = it; onSave(it) },
+                onValueChange = { text = it; onSave(title, text) },
                 textStyle = TextStyle(fontFamily = ScBody, fontSize = 14.sp, color = scColors().foreground),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
                 // Done on the keyboard hides the IME instead of a newline
@@ -994,7 +1071,7 @@ private fun NoteField(initial: String, onDone: () -> Unit, onSave: (String) -> U
                 },
             )
         }
-        // web VerseDisplay: a ghost Done button closes the note panel
+        // a ghost Done button closes the note panel (and the keyboard)
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
             Text(
                 "Done",
@@ -1025,14 +1102,64 @@ private fun DropdownPopup(endAligned: Boolean = false, onDismiss: () -> Unit, co
     ) { content() }
 }
 
+/* Bordered header pill — the book/chapter/verse dropdown buttons.
+ * Bigger touch targets than before (user request). */
+@Composable
+private fun HeaderPill(
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, if (highlighted) scColors().primary else scColors().border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+            .background(if (highlighted) scColors().primary.copy(alpha = 0.1f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        content = content,
+    )
+}
+
+/* Translation picker pill (web M2: search icon + name + chevron). In
+ * side-by-side row 2 both pills fill their half at exactly the same size. */
+@Composable
+private fun TranslationPill(
+    label: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    fill: Boolean = false,
+) {
+    Row(
+        (if (fill) Modifier.fillMaxWidth() else Modifier)
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, if (highlighted) scColors().primary else scColors().border, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        ScSearchIcon(Modifier.size(14.dp), scColors().mutedFg)
+        Text(
+            label,
+            fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            color = scColors().foreground, maxLines = 1,
+        )
+        if (fill) Spacer(Modifier.weight(1f))
+        ScChevronDown(Modifier.size(13.dp), scColors().mutedFg)
+    }
+}
+
 /* Book picker (web WH): single scrollable list with OLD/NEW TESTAMENT
  * sections; rows show "Name (chapters)" and highlight the selection. */
 @Composable
 private fun BooksDropdown(selectedId: String?, nepaliNames: Boolean, onSelect: (BibleBook) -> Unit) {
     Column(
         Modifier
-            .width(296.dp)
-            .heightIn(max = 380.dp)
+            .width(324.dp)
+            .heightIn(max = 420.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(scColors().card)
             .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
@@ -1043,12 +1170,12 @@ private fun BooksDropdown(selectedId: String?, nepaliNames: Boolean, onSelect: (
             Text(
                 // web BookSelector.jsx: section labels follow the bible language
                 if (nepaliNames) label else label.uppercase(),
-                fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.2.sp, color = scColors().mutedFg,
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(scColors().muted.copy(alpha = 0.4f))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
             )
             books.forEach { b ->
                 val active = b.id == selectedId
@@ -1056,7 +1183,7 @@ private fun BooksDropdown(selectedId: String?, nepaliNames: Boolean, onSelect: (
                     // web BookSelector.jsx: names follow the bible language
                     if (nepaliNames) "${b.nepali} (${b.chapters})" else "${b.name} (${b.chapters})",
                     fontFamily = ScBody,
-                    fontSize = 13.5.sp,
+                    fontSize = 15.5.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (active) scColors().primary else scColors().foreground,
                     modifier = Modifier
@@ -1064,7 +1191,7 @@ private fun BooksDropdown(selectedId: String?, nepaliNames: Boolean, onSelect: (
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (active) scColors().primary.copy(alpha = 0.1f) else Color.Transparent)
                         .clickable { onSelect(b) }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
                 )
             }
         }
@@ -1078,8 +1205,8 @@ private fun BooksDropdown(selectedId: String?, nepaliNames: Boolean, onSelect: (
 private fun GridDropdown(title: String, values: List<Int>, selected: Int, onSelect: (Int) -> Unit) {
     Column(
         Modifier
-            .width(248.dp)
-            .heightIn(max = 340.dp)
+            .width(300.dp)
+            .heightIn(max = 380.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(scColors().card)
             .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
@@ -1087,33 +1214,33 @@ private fun GridDropdown(title: String, values: List<Int>, selected: Int, onSele
     ) {
         Text(
             title.uppercase(),
-            fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+            fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
             letterSpacing = 1.2.sp, color = scColors().mutedFg,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
         )
         Column(Modifier.verticalScroll(rememberScrollState())) {
             values.chunked(5).forEach { rowVals ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     rowVals.forEach { v ->
                         val active = v == selected
                         Box(
                             Modifier
                                 .weight(1f)
-                                .height(44.dp)
-                                .clip(RoundedCornerShape(9.dp))
+                                .height(52.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(if (active) scColors().primary else scColors().muted.copy(alpha = 0.6f))
                                 .clickable { onSelect(v) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 "$v",
-                                fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                fontFamily = ScBody, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                                 color = if (active) scColors().primaryFg else scColors().foreground,
                             )
                         }
                     }
                 }
-                Spacer(Modifier.height(5.dp))
+                Spacer(Modifier.height(6.dp))
             }
         }
     }
@@ -1125,8 +1252,8 @@ private fun GridDropdown(title: String, values: List<Int>, selected: Int, onSele
 private fun TranslationsDropdown(current: String, onSelect: (String) -> Unit) {
     Column(
         Modifier
-            .width(256.dp)
-            .heightIn(max = 360.dp)
+            .width(300.dp)
+            .heightIn(max = 400.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(scColors().card)
             .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
@@ -1164,12 +1291,12 @@ private fun TranslationRow(id: String, name: String, fullName: String, audio: Bo
             .fillMaxWidth()
             .clickable { onClick() }
             .background(if (active) scColors().accent.copy(alpha = 0.15f) else Color.Transparent)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(name, fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
+                Text(name, fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
                 if (audio) {
                     Spacer(Modifier.width(6.dp))
                     Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0x1422C55E)).padding(horizontal = 6.dp, vertical = 1.dp)) {
@@ -1177,8 +1304,8 @@ private fun TranslationRow(id: String, name: String, fullName: String, audio: Bo
                     }
                 }
             }
-            Text(fullName, fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg)
+            Text(fullName, fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
         }
-        if (active) Text("✓", fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = scColors().primary)
+        if (active) Text("✓", fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = scColors().primary)
     }
 }

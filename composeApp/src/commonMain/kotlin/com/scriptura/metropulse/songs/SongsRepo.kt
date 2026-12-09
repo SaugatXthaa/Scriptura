@@ -79,8 +79,52 @@ object SongsRepo {
 
     private var index: List<SongEntry>? = null
     private val lyricsMemo = mutableMapOf<String, SongLyrics?>()
+
+    /** Immutable SNAPSHOT of parsed books, swapped atomically after each book
+     *  parse (never mutated in place). The composition-time instant lookup
+     *  ([cachedLyrics]) reads this without a lock — a single-reference read of
+     *  an immutable map is always consistent, on both JVM and native. */
+    @kotlin.concurrent.Volatile
+    private var bookSnapshot: Map<String, Map<String, SongLyrics?>> = emptyMap()
+
+    /** Books parsed into memory (guard all writes with [mutex]). */
+    private val bookLyrics = mutableMapOf<String, Map<String, SongLyrics?>>()
     private var remoteAvailable = false
     private val mutex = Mutex()
+
+    /** Non-suspending best-effort lookup used by the song detail screen so an
+     *  already-parsed song renders instantly (first frame, no loading text).
+     *  Reads ONLY immutable/atomic state — no shared mutable maps. */
+    fun cachedLyrics(song: SongEntry): SongLyrics? {
+        SEED_SONGS.firstOrNull { it.id == song.id }?.let { return seedLyrics(it) }
+        return bookSnapshot[song.book]?.get(song.id)
+    }
+
+    /** Background warm-up: fetch/parse every book once (disk cache first, then
+     *  the network) and expand all entries into the snapshot. Called when the
+     *  Songs tab loads so lyrics are already in memory by the time a title is
+     *  tapped. The lock is taken per BOOK, never across the whole loop, so a
+     *  user opening a song mid-preload only ever waits for one book, not all
+     *  six. Never throws; failures just leave the book to load on demand. */
+    suspend fun preloadBooks() {
+        for (book in BOOKS) {
+            if (bookSnapshot.containsKey(book)) continue // plain read: worst case redundant work
+            val map = mutableMapOf<String, SongLyrics?>()
+            val json = cacheReadFile("songs_lyr_$book.json")
+                ?: httpGetString("$SONGS_BASE/lyrics-$book.json", BOOK_READ_TIMEOUT_MS)
+                ?: continue
+            cacheWriteFile("songs_lyr_$book.json", json)
+            val node = parseJson(json) ?: continue
+            (node.asObjMap() ?: emptyMap()).forEach { (id, entry) ->
+                map[id] = parseLyrics(entry)
+            }
+            mutex.withLock {
+                if (bookLyrics.containsKey(book)) return@withLock
+                bookLyrics[book] = map
+                bookSnapshot = bookLyrics.toMap()
+            }
+        }
+    }
 
     /** True when songs came from the repo (cache or network); false means
      *  only the embedded offline seeds are present right now. */
@@ -147,6 +191,8 @@ object SongsRepo {
     suspend fun hardRefresh(): Boolean = mutex.withLock {
         index = null
         lyricsMemo.clear()
+        bookLyrics.clear()
+        bookSnapshot = emptyMap()
         remoteAvailable = false
         cacheDeleteFile(INDEX_CACHE)
         LEGACY_INDEX_CACHES.forEach { cacheDeleteFile(it) }
@@ -212,22 +258,33 @@ object SongsRepo {
             return l
         }
 
+        // books warmed by preloadBooks(): a plain map lookup, no parse at all
+        bookLyrics[song.book]?.let { bookMap ->
+            if (bookMap.containsKey(song.id)) {
+                val l = bookMap[song.id]
+                lyricsMemo[song.id] = l
+                return l
+            }
+        }
+
         val name = "songs_lyr_${song.book}.json"
 
-        // 1) disk cache — self-healing
+        // 1) disk cache — self-healing; parse the whole book once and expand
+        //    every entry so later lookups (and preloadBooks) never re-parse it
         cacheReadFile(name)?.let { json ->
             val node = parseJson(json)
             if (node == null) {
                 cacheDeleteFile(name)
             } else {
-                val entry = node[song.id]
-                if (entry != null) {
-                    val l = parseLyrics(entry)
-                    lyricsMemo[song.id] = l
-                    return l
+                val expanded = mutableMapOf<String, SongLyrics?>()
+                (node.asObjMap() ?: emptyMap()).forEach { (id, entry) ->
+                    expanded[id] = parseLyrics(entry)
                 }
-                lyricsMemo[song.id] = null // valid book without this id: stable miss
-                return null
+                bookLyrics[song.book] = expanded
+                bookSnapshot = bookLyrics.toMap()
+                val l = expanded[song.id]
+                lyricsMemo[song.id] = l // may be null: valid book without this id — stable miss
+                return l
             }
         }
 
@@ -237,12 +294,13 @@ object SongsRepo {
         val node = parseJson(json)
         if (node == null) return null
         cacheWriteFile(name, json)
-        val entry = node[song.id]
-        if (entry == null) {
-            lyricsMemo[song.id] = null
-            return null
+        val expanded = mutableMapOf<String, SongLyrics?>()
+        (node.asObjMap() ?: emptyMap()).forEach { (id, entry) ->
+            expanded[id] = parseLyrics(entry)
         }
-        val l = parseLyrics(entry)
+        bookLyrics[song.book] = expanded
+        bookSnapshot = bookLyrics.toMap()
+        val l = expanded[song.id]
         lyricsMemo[song.id] = l
         return l
     }

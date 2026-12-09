@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -136,6 +135,17 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
     }
 
     LaunchedEffect(reloadKey) { load() }
+
+    // Warm the lyric books in the background the moment the library is up:
+    // by the time a title is tapped the lyrics are already parsed in memory,
+    // so the detail screen renders them on its first frame (no loading text).
+    LaunchedEffect(reloadKey) {
+        kotlinx.coroutines.delay(400) // let the index render first
+        // book parsing is CPU work over multi-MB JSON — keep it off the UI thread
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { SongsRepo.preloadBooks() }
+        }
+    }
 
     val q = query.trim().lowercase()
     val filtered = remember(songs, mode, category, artist, q) {
@@ -431,8 +441,12 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
     var tappedChord by remember { mutableStateOf<String?>(null) }
     var media by remember { mutableStateOf<String?>(null) } // null | "audio" | "video"
-    var lyrics by remember { mutableStateOf<com.scriptura.metropulse.songs.SongLyrics?>(null) }
-    var loading by remember { mutableStateOf(true) }
+    // instant first frame: when the book is already parsed (preloadBooks) the
+    // lyrics are available synchronously — the loading state never shows
+    var lyrics by remember(song.id) {
+        mutableStateOf<com.scriptura.metropulse.songs.SongLyrics?>(SongsRepo.cachedLyrics(song))
+    }
+    var loading by remember(song.id) { mutableStateOf(SongsRepo.cachedLyrics(song) == null) }
     val scrollState = rememberScrollState()
 
     /* ── in-app audio (web SongInlineMedia audio mode) ─────────────────── */
@@ -471,7 +485,12 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
     }
 
     LaunchedEffect(song.id) {
-        lyrics = SongsRepo.lyrics(song)
+        // JSON parse + expansion runs off the UI thread; a warmed book is a
+        // map lookup and returns before the first frame is even composed
+        val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            SongsRepo.lyrics(song)
+        }
+        lyrics = got
         loading = false
     }
 
@@ -759,28 +778,21 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
         }
 
         // in-app video panel (web SongInlineMedia video mode) — floating
-        // PIP box: drag the header/frame to move it anywhere, pinch to zoom
-        // in/out. The video plays automatically the moment the box appears.
+        // PIP box. Default place: docked bottom-center, fully visible (exactly
+        // where the old fixed panel sat — never half off-screen). Drag the
+        // header/frame to slide it anywhere, pinch to zoom in/out; while
+        // sliding it is clamped to stay completely on screen.
         if (media == "video") {
             val videoId = song.youtube?.let { ytVideoId(it) }
             val density = LocalDensity.current
             var videoOffset by remember(song.id) { mutableStateOf(Offset.Zero) }
             var videoScale by remember(song.id) { mutableStateOf(1f) }
-            var videoPlaced by remember(song.id) { mutableStateOf(false) }
+            // false → docked at the default place (bottom-center); the first
+            // drag/pinch hands control to the free-floating offset position
+            var dragging by remember(song.id) { mutableStateOf(false) }
             var videoBoxPx by remember(song.id) { mutableStateOf(IntSize.Zero) }
             var containerPx by remember(song.id) { mutableStateOf(IntSize.Zero) }
 
-            // first layout: place the box where the old fixed panel sat
-            // (bottom center, above the navigation bar)
-            LaunchedEffect(videoPlaced, videoBoxPx, containerPx) {
-                if (!videoPlaced && videoBoxPx != IntSize.Zero && containerPx != IntSize.Zero) {
-                    videoOffset = Offset(
-                        (containerPx.width - videoBoxPx.width) / 2f,
-                        (containerPx.height - videoBoxPx.height - with(density) { 12.dp.toPx() }).coerceAtLeast(0f),
-                    )
-                    videoPlaced = true
-                }
-            }
             // shared playback session so the video's audio routes to
             // earphones/Bluetooth (iOS session management)
             LaunchedEffect(media, song.id) { if (media == "video") audioPreparePlayback() }
@@ -792,27 +804,51 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
                     .onSizeChanged { containerPx = it },
             ) {
                 val baseWidthPx = (containerPx.width - with(density) { 24.dp.toPx() }).coerceAtLeast(200f)
-                val boxWidth = with(density) { (baseWidthPx * videoScale).toDp() }
-                Column(
+                val maxWidthPx = (containerPx.width - with(density) { 8.dp.toPx() }).coerceAtLeast(160f)
+                // pinch zoom scales the box; it can never grow past the screen
+                val boxWidth = with(density) {
+                    (baseWidthPx * videoScale).coerceIn(120f, maxWidthPx).toDp()
+                }
+                val placement = if (dragging) {
                     Modifier
                         .align(Alignment.TopStart)
                         .offset { IntOffset(videoOffset.x.roundToInt(), videoOffset.y.roundToInt()) }
+                } else {
+                    // default place like earlier: docked bottom-center, fully visible
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 14.dp)
+                }
+                Column(
+                    placement
                         .width(boxWidth)
                         .onSizeChanged { videoBoxPx = it }
-                        // hidden until first layout positions it at the bottom
-                        .alpha(if (videoPlaced) 1f else 0f)
                         .pointerInput(song.id) {
                             // drag + pinch on the box frame (the YouTube
                             // surface itself keeps its own touch controls)
                             detectTransformGestures { _, pan, zoom, _ ->
                                 videoScale = (videoScale * zoom).coerceIn(0.4f, 2.6f)
+                                if (!dragging) {
+                                    // leave the docked spot from exactly where it sits
+                                    val bw = videoBoxPx.width.toFloat()
+                                    val bh = videoBoxPx.height.toFloat()
+                                    if (containerPx.width > 0 && bw > 0f) {
+                                        videoOffset = Offset(
+                                            (containerPx.width - bw) / 2f,
+                                            (containerPx.height - bh - with(density) { 14.dp.toPx() }).coerceAtLeast(0f),
+                                        )
+                                    }
+                                    dragging = true
+                                }
                                 videoOffset += pan
-                                // clamp: keep a strip of the box on screen
+                                // clamp: keep the WHOLE box on screen
                                 val bw = videoBoxPx.width.toFloat()
-                                if (containerPx.width > 0 && bw > 0f) {
+                                val bh = videoBoxPx.height.toFloat()
+                                if (containerPx.width > 0 && bw > 0f && bh > 0f) {
+                                    val m = with(density) { 8.dp.toPx() }
                                     videoOffset = Offset(
-                                        videoOffset.x.coerceIn(72f - bw, containerPx.width - 72f),
-                                        videoOffset.y.coerceIn(24f, containerPx.height - 72f),
+                                        videoOffset.x.coerceIn(m, (containerPx.width - bw - m).coerceAtLeast(m)),
+                                        videoOffset.y.coerceIn(m, (containerPx.height - bh - m).coerceAtLeast(m)),
                                     )
                                 }
                             }
