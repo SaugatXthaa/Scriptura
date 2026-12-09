@@ -1,6 +1,7 @@
 package com.scriptura.metropulse.core
 
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCSignatureOverride
 import platform.AVFAudio.AVSpeechSynthesisVoice
 import platform.AVFAudio.AVSpeechSynthesizer
 import platform.AVFAudio.AVSpeechUtterance
@@ -91,10 +92,15 @@ private object IosTts {
 private class IosTtsDelegate(private val gen: Int, private val onDone: (Int) -> Unit) :
     NSObject(), platform.AVFAudio.AVSpeechSynthesizerDelegateProtocol {
 
+    /* the delegate's utterance callbacks share one Kotlin signature shape
+     * (same types, labels don't distinguish overloads) — @ObjCSignatureOverride
+     * is the compiler's own remedy for selector collisions like this pair */
+    @ObjCSignatureOverride
     override fun speechSynthesizer(synthesizer: platform.AVFAudio.AVSpeechSynthesizer, didFinishSpeechUtterance: platform.AVFAudio.AVSpeechUtterance) {
         runCatching { onDone(gen) }
     }
 
+    @ObjCSignatureOverride
     override fun speechSynthesizer(synthesizer: platform.AVFAudio.AVSpeechSynthesizer, didCancelSpeechUtterance: platform.AVFAudio.AVSpeechUtterance) {
         runCatching { onDone(gen) }
     }
