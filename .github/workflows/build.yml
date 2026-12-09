@@ -239,7 +239,7 @@ jobs:
         run: |
           BUILD_ID="dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
           NOTES=$(cat <<NOTE
-          Full app build: Bible reader (6 translations incl. Nepali NNRV), the 3,997-song worship songbook (1,987 Nepali + 2,010 English with full lyrics and chords), chord library, MetroPulse metronome + guitar tuner with fixed headstock artwork.
+          Full app build: Bible reader (16 translations: 13 English incl. KJV/BSB/NET/LEB/YLT + 3 Nepali NNRV/NCB/NPB, all verified 66 books / 31,102 verses) with real verse-by-verse cross references (343k verified OpenBible refs), the 3,997-song worship songbook (1,987 Nepali + 2,010 English with full lyrics and chords), chord library, MetroPulse metronome + guitar tuner with fixed headstock artwork.
 
           Install it once, then the app offers newer builds in-app (Settings menu -> App Updates).
 
@@ -256,6 +256,8 @@ jobs:
           If a re-signed IPA runs fine in Airplane Mode but dies when the device is online (no exception, no signal, memory healthy), that is CONFIRMED to be Apple's online certificate validation rejecting the signing certificate — no app update can change it. Install with YOUR OWN free Apple ID instead: ./iosApp/install-with-xtool.sh MetroPulse-${VERSION}-kt.ipa from a PC (or AltStore/Sideloadly). Shared/bought certificates are banned server-side and always die online.
 
           v${VERSION} Songs gets a floating video box — drag it anywhere on screen, pinch to zoom in/out, and videos start playing automatically the moment the box appears. The tuner now works with EarPods/earphones/Bluetooth headphones: audio routes follow plugging and unplugging live, Bluetooth no longer disconnects when switching between the tuner and songs, and the metronome/songs audio always lands on the active headset. Maps has been removed from the app entirely (smaller, faster installs). The UI runs at the display's native refresh rate up to 144 Hz on Android and 120 Hz ProMotion on iOS.
+
+          v${VERSION} Bible: every verse now has the Cross Refs button backed by the full real cross-reference dataset (343,627 references covering 29,340 verses, ordered by study-bible vote weight — not random). Ten missing translations added (BBE, DRA, GNV, LEB, LSV, NET, RV, YLT + Nepali NCB, NPB), all checked for complete books, chapters and verse numbers. Side-by-side mode no longer renders the second translation compact — both columns now use the reader font size, matching the web. The note fields close the keyboard on Done (keyboard action and a Done button, like the web).
           NOTE
           )
           gh release view dev-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \

@@ -37,16 +37,28 @@ data class TranslationDef(
 )
 
 val BIBLE_TRANSLATIONS = listOf(
-    TranslationDef("KJV", "KJV", "King James Version", false, "bibleapi"),
+    // ── English (sorted A→Z by id, same set + order as the web TRANSLATIONS) ──
     TranslationDef("ASV", "ASV", "American Standard Version (1901)", false, "bibleapi"),
-    TranslationDef("DBY", "DBY", "Darby Translation (1890)", false, "bibleapi"),
+    TranslationDef("BBE", "BBE", "Bible in Basic English", false, "helloao"),
     TranslationDef("BSB", "BSB", "Berean Standard Bible", false, "helloao"),
+    TranslationDef("DBY", "DBY", "Darby Translation (1890)", false, "bibleapi"),
+    TranslationDef("DRA", "DRA", "Douay-Rheims Bible (1899 American Ed.)", false, "helloao"),
+    TranslationDef("GNV", "GNV", "Geneva Bible (1599)", false, "helloao"),
+    TranslationDef("KJV", "KJV", "King James Version", false, "bibleapi"),
+    TranslationDef("LEB", "LEB", "Lexham English Bible", false, "helloao"),
+    TranslationDef("LSV", "LSV", "Literal Standard Version", false, "helloao"),
+    TranslationDef("NET", "NET", "NET Bible", false, "helloao"),
+    TranslationDef("RV", "RV", "Revised Version (1881–1885)", false, "helloao"),
     TranslationDef("WEB", "WEB", "World English Bible", false, "helloao"),
+    TranslationDef("YLT", "YLT", "Young's Literal Translation (1898)", false, "helloao"),
+    // ── Nepali ──
     TranslationDef("NNRV", "NNRV", "नेपाली नयाँ संशोधित संस्करण", true, "nnrv"),
+    TranslationDef("NPNCB", "NCB", "Biblica® नेपाली समकालीन सर्वसुलभ संस्करण (Nepali Contemporary Bible)", true, "helloao"),
+    TranslationDef("NPIULB", "NPB", "पवित्र बाइबल (Nepali Bible / ULB)", true, "helloao"),
 )
 
 fun translation(id: String): TranslationDef =
-    BIBLE_TRANSLATIONS.firstOrNull { it.id == id } ?: BIBLE_TRANSLATIONS[0]
+    BIBLE_TRANSLATIONS.firstOrNull { it.id == id } ?: BIBLE_TRANSLATIONS.first { it.id == "KJV" }
 
 object BibleRepo {
     private const val HELLOAO_BASE = "https://bible.helloao.org/api"
@@ -54,7 +66,20 @@ object BibleRepo {
     private const val NNRV_BASE =
         "https://raw.githubusercontent.com/SaugatXthaa/Scriptura/main/work/scriptura/public/nnrv"
 
-    private val HELLOAO_API_IDS = mapOf("BSB" to "BSB", "WEB" to "ENGWEBP")
+    private val HELLOAO_API_IDS = mapOf(
+        "BSB" to "BSB",
+        "WEB" to "ENGWEBP",
+        "BBE" to "eng_bbe",
+        "NET" to "eng_net",
+        "DRA" to "eng_dra",
+        "GNV" to "eng_gnv",
+        "LEB" to "eng_leb",
+        "LSV" to "eng_lsv",
+        "RV" to "eng_rv5",
+        "YLT" to "eng_ylt",
+        "NPNCB" to "npi_ncb",
+        "NPIULB" to "npi_ulb",
+    )
     private val BIBLE_API_SLUGS = mapOf("KJV" to "kjv", "ASV" to "asv", "DBY" to "darby")
 
     private val memo = mutableMapOf<String, List<BibleVerse>>()

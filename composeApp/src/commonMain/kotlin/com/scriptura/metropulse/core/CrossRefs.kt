@@ -1,9 +1,32 @@
 package com.scriptura.metropulse.core
 
-/* Cross-reference dataset — extracted verbatim from the web app bundle
- * (o7 in index.js: 39 anchor verses, 116 references). */
+/* Cross-reference support.
+ *
+ * 1. CROSS_REFS below — the web app bundle's hand-picked anchors
+ *    (o7 in index.js: 39 anchor verses, 116 references); kept verbatim as the
+ *    offline fallback.
+ * 2. CrossRefRepo — the full real dataset: OpenBible.info cross references
+ *    (343,627 references covering 29,340 verses, CC-BY) split per book into
+ *    work/scriptura/public/crossrefs/<bookId>.json and served via
+ *    raw.githubusercontent. Each verse's refs are sorted by vote weight, so
+ *    the strongest connections come first. Fetched one book at a time and
+ *    cached on disk (same pattern as BibleRepo chapters) so previously-read
+ *    books stay available offline. */
 
-data class CrossRef(val bookId: String, val chapter: Int, val verseStart: Int, val label: String)
+import com.scriptura.metropulse.core.cacheReadFile
+import com.scriptura.metropulse.core.cacheWriteFile
+import com.scriptura.metropulse.core.parseJson
+import com.scriptura.metropulse.update.httpGetString
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+data class CrossRef(
+    val bookId: String,
+    val chapter: Int,
+    val verseStart: Int,
+    val label: String,
+    val verseEnd: Int = 0, // 0 = single verse; >0 = range label like "Heb 1:1-3"
+)
 
 val CROSS_REFS: Map<String, List<CrossRef>> = mapOf(
     "1co.13.13" to listOf(CrossRef("gal", 5, 22, "Gal 5:22"), CrossRef("1th", 1, 3, "1 Thes 1:3"), CrossRef("heb", 11, 1, "Heb 11:1")),
@@ -49,3 +72,90 @@ val CROSS_REFS: Map<String, List<CrossRef>> = mapOf(
 
 fun crossRefsFor(bookId: String, chapter: Int, verse: Int): List<CrossRef> =
     CROSS_REFS["$bookId.$chapter.$verse"] ?: emptyList()
+
+/* ── full real dataset (OpenBible.info, CC-BY) ──────────────────────────── */
+
+/* bookId → compact label used in the refs panel (matches the web's label style) */
+val CROSS_REF_LABELS: Map<String, String> = mapOf(
+    "gen" to "Gen", "exo" to "Exo", "lev" to "Lev", "num" to "Num", "deu" to "Deu",
+    "jos" to "Jos", "jdg" to "Jdg", "rut" to "Rut", "1sa" to "1 Sam", "2sa" to "2 Sam",
+    "1ki" to "1 Kgs", "2ki" to "2 Kgs", "1ch" to "1 Chr", "2ch" to "2 Chr",
+    "ezr" to "Ezr", "neh" to "Neh", "est" to "Est", "job" to "Job", "psa" to "Ps",
+    "pro" to "Pro", "ecc" to "Ecc", "sng" to "Song", "isa" to "Isa", "jer" to "Jer",
+    "lam" to "Lam", "ezk" to "Ezk", "dan" to "Dan", "hos" to "Hos", "jol" to "Joel",
+    "amo" to "Amos", "oba" to "Obad", "jon" to "Jon", "mic" to "Mic", "nam" to "Nah",
+    "hab" to "Hab", "zep" to "Zep", "hag" to "Hag", "zec" to "Zec", "mal" to "Mal",
+    "mat" to "Matt", "mrk" to "Mark", "luk" to "Luke", "jhn" to "John", "act" to "Acts",
+    "rom" to "Rom", "1co" to "1 Cor", "2co" to "2 Cor", "gal" to "Gal", "eph" to "Eph",
+    "php" to "Phil", "col" to "Col", "1th" to "1 Thes", "2th" to "2 Thes",
+    "1ti" to "1 Tim", "2ti" to "2 Tim", "tit" to "Tit", "phm" to "Phlm", "heb" to "Heb",
+    "jas" to "Jas", "1pe" to "1 Pet", "2pe" to "2 Pet", "1jn" to "1 John", "2jn" to "2 John",
+    "3jn" to "3 John", "jud" to "Jude", "rev" to "Rev",
+)
+
+fun crossRefLabel(bookId: String, chapter: Int, verseStart: Int, verseEnd: Int): String {
+    val abbr = CROSS_REF_LABELS[bookId] ?: bookId.uppercase()
+    return if (verseEnd > verseStart) "$abbr $chapter:$verseStart-$verseEnd" else "$abbr $chapter:$verseStart"
+}
+
+/* Compact per-book JSON produced by scripts/build_crossrefs.py:
+ * {"<chapter>":{"<verse>":[[toBookId, ch, verseStart, verseEnd],...]}} */
+object CrossRefRepo {
+    private const val BASE =
+        "https://raw.githubusercontent.com/SaugatXthaa/Scriptura/main/work/scriptura/public/crossrefs"
+
+    /* bookId -> parsed [chapter][verse] lists, kept hot while reading */
+    private val memo = mutableMapOf<String, Map<Int, Map<Int, List<CrossRef>>>>()
+    private val mutex = Mutex()
+
+    /** refs for one chapter; empty map when the book has no dataset (or offline, uncached). */
+    suspend fun forChapter(bookId: String, chapter: Int): Map<Int, List<CrossRef>> {
+        val book = memo[bookId]
+        if (book != null) return book[chapter] ?: emptyMap()
+        mutex.withLock {
+            val again = memo[bookId]
+            if (again != null) return again[chapter] ?: emptyMap()
+            val parsed = loadBook(bookId)
+            // keep at most a dozen books hot — parsed Psalms-sized books are a few MB
+            if (memo.size >= 12) memo.clear()
+            memo[bookId] = parsed
+            return parsed[chapter] ?: emptyMap()
+        }
+    }
+
+    private fun loadBook(bookId: String): Map<Int, Map<Int, List<CrossRef>>> {
+        val name = "xref_$bookId.json"
+        var json = cacheReadFile(name)
+        if (json == null) {
+            // network only when uncached — never eager, matches BibleRepo's lazy pattern
+            json = runCatching { httpGetString("$BASE/$bookId.json", 20_000) }.getOrNull()
+            if (json != null) cacheWriteFile(name, json)
+        }
+        if (json == null) return emptyMap()
+        val node = parseJson(json) ?: return emptyMap()
+        val out = mutableMapOf<Int, MutableMap<Int, List<CrossRef>>>()
+        val chapters = node.asObjMap() ?: return emptyMap()
+        for ((chKey, versesNode) in chapters) {
+            val ch = chKey.toIntOrNull() ?: continue
+            val verseMap = versesNode.asObjMap() ?: continue
+            val verseRefs = mutableMapOf<Int, List<CrossRef>>()
+            for ((vKey, refsNode) in verseMap) {
+                val v = vKey.toIntOrNull() ?: continue
+                val refs = refsNode.asArrItems()?.mapNotNull { item ->
+                    val arr = item.asArrItems() ?: return@mapNotNull null
+                    val toBook = arr.getOrNull(0)?.asStr() ?: return@mapNotNull null
+                    // chapters/verses are JSON numbers (see scripts/build_crossrefs.py)
+                    fun part(i: Int): Int? =
+                        arr.getOrNull(i)?.let { it.asInt() ?: it.asStr()?.toIntOrNull() }
+                    val toCh = part(1) ?: return@mapNotNull null
+                    val toVs = part(2) ?: return@mapNotNull null
+                    val toVe = part(3) ?: 0
+                    CrossRef(toBook, toCh, toVs, crossRefLabel(toBook, toCh, toVs, toVe), toVe)
+                } ?: emptyList()
+                if (refs.isNotEmpty()) verseRefs[v] = refs
+            }
+            if (verseRefs.isNotEmpty()) out[ch] = verseRefs
+        }
+        return out
+    }
+}

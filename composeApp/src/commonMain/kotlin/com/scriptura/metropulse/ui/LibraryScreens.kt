@@ -166,6 +166,7 @@ fun FavoritesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, on
 
 @Composable
 private fun BookmarkCard(b: Bookmark, store: ScripturaStore, onReadChapter: () -> Unit, onChanged: () -> Unit) {
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     Column(
         Modifier
             .fillMaxWidth()
@@ -211,6 +212,13 @@ private fun BookmarkCard(b: Bookmark, store: ScripturaStore, onReadChapter: () -
                         color = scColors().foreground,
                     ),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
+                    // Done on the keyboard closes the IME instead of a newline
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                    ),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                        onDone = { focusManager.clearFocus() },
+                    ),
                 )
             }
         }

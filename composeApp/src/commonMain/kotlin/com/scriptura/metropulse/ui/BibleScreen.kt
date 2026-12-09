@@ -3,6 +3,8 @@ package com.scriptura.metropulse.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,9 +38,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,6 +59,8 @@ import com.scriptura.metropulse.core.BIBLE_NEW_TESTAMENT
 import com.scriptura.metropulse.core.BIBLE_OLD_TESTAMENT
 import com.scriptura.metropulse.core.BibleBook
 import com.scriptura.metropulse.core.Bookmark
+import com.scriptura.metropulse.core.CrossRef
+import com.scriptura.metropulse.core.CrossRefRepo
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
@@ -115,6 +121,8 @@ fun BibleScreen(
     var verses2 by remember { mutableStateOf<List<BibleVerse>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableIntStateOf(0) }
+    // real cross references for the current chapter (OpenBible dataset, per-book JSON)
+    var refsByVerse by remember { mutableStateOf<Map<Int, List<CrossRef>>>(emptyMap()) }
     // Settings → Font Size (web V6): the reader honours the user's choice
     val readerFontSize = store.getString("font_size")?.toIntOrNull() ?: 16
     // audio state lives at screen level so playback keeps going while the
@@ -153,6 +161,12 @@ fun BibleScreen(
     val tr = translation(transId)
     val tr2 = translation(trans2Id)
     val isNe = tr.nepali
+
+    // cross references load independently of the chapter text — never block the reader
+    LaunchedEffect(book?.id, chapter) {
+        val b = book
+        refsByVerse = if (b != null) CrossRefRepo.forChapter(b.id, chapter) else emptyMap()
+    }
 
     Column(Modifier.fillMaxSize().background(scColors().background)) {
         // ── top bar (web: WH book/chapter/verse dropdowns + SBS + M2) ──────
@@ -429,6 +443,8 @@ fun BibleScreen(
                                 chapter = chapter,
                                 translation = transId,
                                 parallel = if (sideBySide) verses2.firstOrNull { it.verse == v.verse } else null,
+                                parallelTransId = trans2Id,
+                                remoteRefs = refsByVerse[v.verse] ?: emptyList(),
                                 store = store,
                                 readerFontSize = readerFontSize,
                                 onNavigate = { bid, ch ->
@@ -669,6 +685,8 @@ private fun VerseRow(
     chapter: Int,
     translation: String,
     parallel: BibleVerse?,
+    parallelTransId: String,
+    remoteRefs: List<CrossRef>,
     store: ScripturaStore,
     readerFontSize: Int,
     onNavigate: (String, Int) -> Unit,
@@ -683,7 +701,9 @@ private fun VerseRow(
     val note = store.bookmarkNote(book.id, chapter, verse.verse)
     val hlColor = HIGHLIGHTS.firstOrNull { it.first == highlight }?.second
 
-    val refs = remember(key) { crossRefsFor(book.id, chapter, verse.verse) }
+    // full real dataset first (OpenBible, sorted by vote weight); the web's
+    // hand-picked anchors stay as the offline fallback for verses the dataset misses
+    val refs = if (remoteRefs.isNotEmpty()) remoteRefs else crossRefsFor(book.id, chapter, verse.verse)
 
     // reset the Copy confirmation after a beat
     LaunchedEffect(copied) {
@@ -707,6 +727,8 @@ private fun VerseRow(
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         if (parallel != null) {
+            // web: grid grid-cols-2 gap-2 — equal columns, BOTH at the reader's
+            // font size (the second column must never look compact)
             Row(Modifier.fillMaxWidth()) {
                 Row(Modifier.weight(1f)) {
                     Text("${verse.verse} ", fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = scColors().accent)
@@ -716,11 +738,15 @@ private fun VerseRow(
                         color = scColors().foreground,
                     )
                 }
-                Box(Modifier.width(1.dp).height(24.dp).background(scColors().border))
+                Box(Modifier.width(1.dp).height(30.dp).background(scColors().border.copy(alpha = 0.4f)))
+                val nep2 = translation(parallelTransId).nepali
                 Text(
                     parallel.text,
-                    fontFamily = ScBody, fontSize = (readerFontSize - 1).sp, lineHeight = (readerFontSize * 26 / 16).sp,
-                    color = scColors().foreground.copy(alpha = 0.85f),
+                    fontFamily = if (nep2) ScBody else ScDisplay,
+                    fontSize = readerFontSize.sp,
+                    fontStyle = if (nep2) FontStyle.Normal else FontStyle.Italic,
+                    lineHeight = (readerFontSize * 27 / 16).sp,
+                    color = scColors().foreground.copy(alpha = 0.92f),
                     modifier = Modifier.weight(1f).padding(start = 10.dp),
                 )
             }
@@ -770,14 +796,14 @@ private fun VerseRow(
             ) {
                 shareText("${book.name} $chapter:${verse.verse} (${translation(translation).name})\n\u201C${verse.text}\u201D")
             }
-            if (refs.isNotEmpty()) {
-                ScVerseAction(
-                    icon = { m, c -> ScCrossRefIcon(m, c) },
-                    label = "Cross Refs",
-                    tint = if (showRefs) scColors().primary else scColors().mutedFg,
-                    bg = if (showRefs) scColors().primary.copy(alpha = 0.1f) else Color.Transparent,
-                ) { showRefs = !showRefs }
-            }
+            // web: the Cross Refs button shows on every verse (panel appears empty
+            // when a verse has no refs — with the full dataset nearly all have them)
+            ScVerseAction(
+                icon = { m, c -> ScCrossRefIcon(m, c) },
+                label = "Cross Refs",
+                tint = if (showRefs) scColors().primary else scColors().mutedFg,
+                bg = if (showRefs) scColors().primary.copy(alpha = 0.1f) else Color.Transparent,
+            ) { showRefs = !showRefs }
             ScVerseAction(
                 icon = { m, c -> ScNoteIcon(m, c) },
                 label = if (note.isNotBlank()) "Note ✓" else "Note",
@@ -836,8 +862,15 @@ private fun VerseRow(
                     fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg,
                     modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
                 )
-                NoteField(note) { store.setBookmarkNote(book.id, chapter, verse.verse, it) }
+                NoteField(note, onDone = { showNote = false }) { store.setBookmarkNote(book.id, chapter, verse.verse, it) }
             }
+        }
+        if (showRefs && refs.isEmpty()) {
+            Text(
+                "No cross references for this verse.",
+                fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg,
+                modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+            )
         }
         if (showRefs && refs.isNotEmpty()) {
             Column(
@@ -887,6 +920,20 @@ private fun VerseRow(
                             }
                         }
                     }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        // web: "Read →" jumps to the referenced chapter
+                        Text(
+                            "Read →",
+                            fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onNavigate(r.bookId, r.chapter) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
                     ScDivider(alpha = 0.2f)
                 }
             }
@@ -917,27 +964,50 @@ private fun ScVerseAction(
 }
 
 @Composable
-private fun NoteField(initial: String, onSave: (String) -> Unit) {
+private fun NoteField(initial: String, onDone: () -> Unit, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(initial) }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(scColors().muted.copy(alpha = 0.4f))
-            .padding(10.dp),
-    ) {
-        androidx.compose.foundation.text.BasicTextField(
-            value = text,
-            onValueChange = { text = it; onSave(it) },
-            textStyle = TextStyle(fontFamily = ScBody, fontSize = 14.sp, color = scColors().foreground),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
-            decorationBox = { inner ->
-                Box {
-                    if (text.isEmpty()) Text("Write your reflection or note here...", fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg)
-                    inner()
-                }
-            },
-        )
+    val focusManager = LocalFocusManager.current
+    Column(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(scColors().muted.copy(alpha = 0.4f))
+                .padding(10.dp),
+        ) {
+            androidx.compose.foundation.text.BasicTextField(
+                value = text,
+                onValueChange = { text = it; onSave(it) },
+                textStyle = TextStyle(fontFamily = ScBody, fontSize = 14.sp, color = scColors().foreground),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
+                // Done on the keyboard hides the IME instead of a newline
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    focusManager.clearFocus()
+                    onDone()
+                }),
+                decorationBox = { inner ->
+                    Box {
+                        if (text.isEmpty()) Text("Write your reflection or note here...", fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg)
+                        inner()
+                    }
+                },
+            )
+        }
+        // web VerseDisplay: a ghost Done button closes the note panel
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+            Text(
+                "Done",
+                fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable {
+                        focusManager.clearFocus()
+                        onDone()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
     }
 }
 
