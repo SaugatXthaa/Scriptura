@@ -200,13 +200,16 @@ fun BibleScreen(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            // Row 1 — navigation: book · chapter · verse. The book pill
+            // flexes (weight, fill=false) so a long book name shrinks
+            // gracefully instead of crushing the rest of the row off-screen.
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Book dropdown button (web WH: icon + name + chevron, bordered)
                 // enlarged per user request for comfortable touch targets
-                Box {
+                Box(Modifier.weight(1f, fill = false)) {
                     HeaderPill(highlighted = showBooks, onClick = {
                         showBooks = !showBooks
                         showChapters = false; showVerses = false; showTrans = false; showTrans2 = false
@@ -285,46 +288,17 @@ fun BibleScreen(
                         }
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                // single / side-by-side toggle (web: ghost icon button)
-                ScIconButton(
-                    { m2, c2 -> if (sideBySide) ScLyricsIcon(m2, c2) else ScBibleIcon(m2, c2) },
-                    {
-                        sideBySide = !sideBySide
-                        showBooks = false; showChapters = false; showVerses = false
-                        showTrans = false; showTrans2 = false
-                        reloadKey++
-                    },
-                    tint = if (sideBySide) scColors().primary else scColors().mutedFg,
-                )
-                // primary translation dropdown (single mode: lives on row 1)
-                if (!sideBySide) {
-                    Box {
-                        TranslationPill(tr.name, highlighted = showTrans, onClick = {
-                            showTrans = !showTrans
-                            showBooks = false; showChapters = false; showVerses = false; showTrans2 = false
-                        })
-                        if (showTrans) {
-                            DropdownPopup(onDismiss = { showTrans = false }, endAligned = true) {
-                                TranslationsDropdown(transId) {
-                                    transId = it
-                                    // keep App's session state in sync so the sidebar +
-                                    // Home book lists switch language with the reader
-                                    onTransIdChanged(it)
-                                    showTrans = false
-                                    reloadKey++
-                                }
-                            }
-                        }
-                    }
-                }
             }
-            // side-by-side: both translation pickers share row 2 at equal width
-            if (sideBySide) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+            // Row 2 — the translation pickers get a full-width row of their
+            // own (single mode: one wide pill; side-by-side: both pills at
+            // equal width) with the reading-mode toggle at the end. On phones
+            // the old single-row header squeezed the translation pill into a
+            // clipped circle — comfortable touch targets are restored here.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (sideBySide) {
                     Box(Modifier.weight(1f)) {
                         TranslationPill(tr.name, highlighted = showTrans, fill = true, onClick = {
                             showTrans = !showTrans
@@ -356,7 +330,37 @@ fun BibleScreen(
                             }
                         }
                     }
+                } else {
+                    Box(Modifier.weight(1f)) {
+                        TranslationPill(tr.name, highlighted = showTrans, fill = true, onClick = {
+                            showTrans = !showTrans
+                            showBooks = false; showChapters = false; showVerses = false; showTrans2 = false
+                        })
+                        if (showTrans) {
+                            DropdownPopup(onDismiss = { showTrans = false }, endAligned = true) {
+                                TranslationsDropdown(transId) {
+                                    transId = it
+                                    // keep App's session state in sync so the sidebar +
+                                    // Home book lists switch language with the reader
+                                    onTransIdChanged(it)
+                                    showTrans = false
+                                    reloadKey++
+                                }
+                            }
+                        }
+                    }
                 }
+                // single / side-by-side toggle (web: ghost icon button)
+                ScIconButton(
+                    { m2, c2 -> if (sideBySide) ScLyricsIcon(m2, c2) else ScBibleIcon(m2, c2) },
+                    {
+                        sideBySide = !sideBySide
+                        showBooks = false; showChapters = false; showVerses = false
+                        showTrans = false; showTrans2 = false
+                        reloadKey++
+                    },
+                    tint = if (sideBySide) scColors().primary else scColors().mutedFg,
+                )
             }
         }
         // breadcrumb (web: BookName bold · Chapter N · translation in accent)
@@ -1252,13 +1256,13 @@ private fun GridDropdown(title: String, values: List<Int>, selected: Int, onSele
 private fun TranslationsDropdown(current: String, onSelect: (String) -> Unit) {
     Column(
         Modifier
-            .width(300.dp)
-            .heightIn(max = 400.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .width(320.dp)
+            .heightIn(max = 460.dp)
+            .clip(RoundedCornerShape(14.dp))
             .background(scColors().card)
-            .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 4.dp),
+            .padding(vertical = 6.dp),
     ) {
         val en = BIBLE_TRANSLATIONS.filter { !it.nepali }
         val ne = BIBLE_TRANSLATIONS.filter { it.nepali }
@@ -1291,7 +1295,7 @@ private fun TranslationRow(id: String, name: String, fullName: String, audio: Bo
             .fillMaxWidth()
             .clickable { onClick() }
             .background(if (active) scColors().accent.copy(alpha = 0.15f) else Color.Transparent)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

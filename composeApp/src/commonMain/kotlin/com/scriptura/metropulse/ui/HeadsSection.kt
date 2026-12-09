@@ -262,11 +262,13 @@ fun HeadsSection(
         var s = pegSzFor(stageH)
         var h = stageH
         repeat(2) {
-            // NO fixed 540dp cap any more: the headstock must fill the whole
-            // stage height so the neck ends exactly at the bottom edge (the
-            // old cap left a visible gap above the tab footer).
+            // 540dp cap = the tuner-head size the user calibrated earlier.
+            // v1.13.0 dropped the cap and the artwork zoomed to fill the whole
+            // stage (too big). The cap is restored so the headstock keeps the
+            // previous size; BottomCenter alignment below still pins the neck
+            // to the stage bottom edge, flush with the glass footer.
             val maxH = ((stageW - 2 * (s + 9) - 8) / aspect).coerceAtLeast(120.0)
-            h = minOf(stageH, maxH)
+            h = minOf(stageH, 540.0, maxH)
             s = pegSzFor(h)
         }
         val effArtH = h

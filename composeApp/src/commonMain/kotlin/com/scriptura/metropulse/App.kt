@@ -28,6 +28,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +55,8 @@ import com.scriptura.metropulse.ui.BibleScreen
 import com.scriptura.metropulse.ui.GlassSurface
 import com.scriptura.metropulse.ui.GlassTab
 import com.scriptura.metropulse.ui.GlassTabBar
+import com.scriptura.metropulse.ui.LocalGlassBackdrop
+import com.scriptura.metropulse.ui.rememberGlassBackdrop
 import com.scriptura.metropulse.ui.SearchOverlay
 import com.scriptura.metropulse.ui.SettingsScreen
 import com.scriptura.metropulse.ui.CallScreen
@@ -189,7 +193,15 @@ fun App() {
         dark = v
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(LocalScriptura provides theme) {
+    // Real Liquid Glass frost (iOS 26): mirror the app content into an
+    // offscreen GraphicsLayer every frame; floating glass chrome (the tab
+    // bar) draws a blurred copy of that layer behind its translucent fill —
+    // genuine backdrop blur on Android and iOS.
+    val (glassBackdrop, frostRecorder) = rememberGlassBackdrop()
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalScriptura provides theme,
+        LocalGlassBackdrop provides glassBackdrop,
+    ) {
         // statusBarsPadding keeps ALL tab content (top bars, option pills,
         // settings icons) below the phone's status bar — edge-to-edge is
         // enforced on Android 15, so without this the header draws behind
@@ -199,7 +211,14 @@ fun App() {
         // capsule, and the tuner's guitar headstock extends flush into it —
         // the neck touches the footer with no gap.
         Box(Modifier.fillMaxSize().background(theme.background).statusBarsPadding()) {
-            Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .then(frostRecorder)
+                    // track the recording node's origin so glass surfaces can
+                    // align the frosted backdrop with what sits behind them
+                    .onGloballyPositioned { glassBackdrop.contentOrigin = it.positionInRoot() },
+            ) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Column(Modifier.fillMaxSize()) {
                     // web: the header (logo + search + gear) shows on the Home

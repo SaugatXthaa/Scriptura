@@ -18,13 +18,30 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,18 +49,72 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toIntSize
 import com.scriptura.metropulse.core.ScBody
 
-/* ── Liquid Glass design system ──────────────────────────────────────────
- * Port of the iOS 26/27 "Liquid Glass" language calibrated by
- * sdegenaar/liquid_glass_widgets (GlassTabBar.bottom: 62dp bar / 32dp radius /
- * 24dp icons; LiquidGlassSettings.ios27: dark glass = white @ 12% with a
- * bright specular rim lit from the bottom, light glass = #F8F8F8 @ ~55% with
- * a white rim and a soft 10/7 shadow). Compose has no backdrop-refraction
- * shader in stable CMP, so this is the same "standard quality" fallback that
- * the library itself uses off-Impeller: translucent tinted fill + specular
- * rim gradient + top sheen sweep + lifted-lens indicator. Applied app-wide:
- * tab bar, cards, sheets, header, dialogs, segmented controls, pills. */
+/* ── Liquid Glass design system (Apple iOS 26 "Liquid Glass") ────────────
+ * Calibrated against sdegenaar/liquid_glass_widgets (GlassTabBar.bottom and
+ * LiquidGlassSettings.ios27) and the App Store reference screenshots. The
+ * signature iOS material is now REAL: the app content is recorded into a
+ * GraphicsLayer every frame (Compose 1.7 GraphicsLayer API, works on
+ * Android + iOS), and every `backdrop = true` glass surface draws a blurred
+ * copy of that layer behind a translucent fill — genuine backdrop frost,
+ * plus the specular rim gradient, top sheen sweep and lifted-lens indicator
+ * for the chrome details. Glass surfaces that live INSIDE the recorded
+ * content (cards, sheets, pills) stay on the translucent fallback material
+ * so they can never sample themselves. */
+
+/* ── backdrop frost machinery ──────────────────────────────────────────── */
+
+/* Holds the two offscreen layers: `contentLayer` mirrors the app content
+ * (recorded in App's root) and `frostLayer` is its blurred twin, drawn by
+ * glass surfaces that opt in. */
+class GlassBackdrop internal constructor(
+    val contentLayer: GraphicsLayer,
+    val frostLayer: GraphicsLayer,
+) {
+    /* Top-left of the recording node in root coordinates — glass surfaces
+     * translate the frost by (contentOrigin - ownOrigin) so the blur lines
+     * up with what sits behind them. */
+    var contentOrigin by mutableStateOf(Offset.Zero)
+    internal var blurPx by mutableStateOf(0f)
+}
+
+val LocalGlassBackdrop = compositionLocalOf<GlassBackdrop?> { null }
+
+/* Create the backdrop pair. Call once at the app root, provide it through
+ * LocalGlassBackdrop, and put the returned recorder modifier on the content
+ * node (see App.kt). */
+@Composable
+fun rememberGlassBackdrop(blur: Dp = 25.dp): Pair<GlassBackdrop, Modifier> {
+    val contentLayer = rememberGraphicsLayer()
+    val frostLayer = rememberGraphicsLayer()
+    val holder = remember(contentLayer, frostLayer) {
+        GlassBackdrop(contentLayer, frostLayer)
+    }
+    val blurPx = with(androidx.compose.ui.platform.LocalDensity.current) { blur.toPx() }
+    LaunchedEffect(blurPx) {
+        holder.blurPx = blurPx
+        frostLayer.renderEffect = BlurEffect(blurPx, blurPx, TileMode.Decal)
+    }
+    val recorder = Modifier.drawWithContent {
+        // mirror the content, then snapshot that mirror into the frost layer
+        holder.contentLayer.record(
+            density = this,
+            layoutDirection = layoutDirection,
+            size = size.toIntSize(),
+        ) { this@drawWithContent.drawContent() }
+        holder.frostLayer.record(
+            density = this,
+            layoutDirection = layoutDirection,
+            size = size.toIntSize(),
+        ) { drawLayer(holder.contentLayer) }
+        drawLayer(holder.contentLayer)
+    }
+    return holder to recorder
+}
+
+/* ── material tokens ───────────────────────────────────────────────────── */
 
 private class GlassTokens(
     val fill: Color,
@@ -55,8 +126,8 @@ private class GlassTokens(
     val elevation: Dp,
 )
 
-/* iOS 27 dark: white @ 12% platter, crisp specular rim (rimLight 1.15),
- * lit from the bottom; floating chrome carries a deep soft shadow. */
+/* iOS 27 dark: white @ 12% platter over the frost, crisp specular rim
+ * (rimLight 1.15) lit from the bottom, tight floating shadow. */
 private val GLASS_DARK = GlassTokens(
     fill = Color(0x1FFFFFFF),
     sheen = Brush.verticalGradient(
@@ -68,20 +139,20 @@ private val GLASS_DARK = GlassTokens(
     ),
     rim = Brush.verticalGradient(
         colorStops = arrayOf(
-            0.0f to Color(0x99FFFFFF),
+            0.0f to Color(0x8CFFFFFF),
             0.22f to Color(0x1FFFFFFF),
             0.55f to Color(0x0DFFFFFF),
-            1.0f to Color(0x2EFFFFFF),
+            1.0f to Color(0x33FFFFFF),
         )
     ),
-    lensFill = Color(0x29FFFFFF),
+    lensFill = Color(0x2EFFFFFF),
     lensRim = Brush.verticalGradient(listOf(Color(0x80FFFFFF), Color(0x1FFFFFFF))),
-    shadow = Color(0x73000000),
-    elevation = 22.dp,
+    shadow = Color(0x52000000),
+    elevation = 16.dp,
 )
 
-/* iOS 27 light: #F8F8F8 @ ~55%, bright white rim (rimLight 1.0), soft
- * 10/7 shadow (black @ 4%). */
+/* iOS 27 light: #F8F8F8 @ ~55% over the frost, bright white rim
+ * (rimLight 1.0), soft shadow (black @ 4%). */
 private val GLASS_LIGHT = GlassTokens(
     fill = Color(0x8DF8F8F8),
     sheen = Brush.verticalGradient(
@@ -101,8 +172,8 @@ private val GLASS_LIGHT = GlassTokens(
     ),
     lensFill = Color(0xB8FFFFFF),
     lensRim = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0x66FFFFFF))),
-    shadow = Color(0x1A000000),
-    elevation = 10.dp,
+    shadow = Color(0x1F000000),
+    elevation = 8.dp,
 )
 
 @Composable
@@ -122,7 +193,11 @@ fun glassFillBrush(dark: Boolean): Brush = Brush.verticalGradient(
     else listOf(Color(0x9CF8F8F8), Color(0x8CF8F8F8))
 )
 
-/* ── GlassSurface — the base liquid-glass container ────────────────────── */
+/* ── GlassSurface — the base liquid-glass container ──────────────────────
+ * `backdrop = true` draws the blurred content layer behind the fill (real
+ * iOS-style frost). Only opt in for chrome that lives OUTSIDE the recorded
+ * content node (tab bar, root dialogs); inner surfaces would frost
+ * themselves. */
 
 @Composable
 fun GlassSurface(
@@ -132,13 +207,24 @@ fun GlassSurface(
     elevation: Dp = 0.dp,
     fillAlpha: Float = 1f,
     sheen: Boolean = true,
+    backdrop: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val t = glassTokens(dark)
+    val holder = if (backdrop) LocalGlassBackdrop.current else null
+    var origin by remember { mutableStateOf(Offset.Zero) }
     Box(
         modifier
+            .onGloballyPositioned { origin = it.positionInRoot() }
             .shadow(t.elevation * elevation.value / 22f, shape, clip = false)
             .clip(shape)
+            .then(
+                if (holder != null) Modifier.drawBehind {
+                    // blurred copy of what sits behind this surface, in sync
+                    val d = holder.contentOrigin - origin
+                    translate(d.x, d.y) { drawLayer(holder.frostLayer) }
+                } else Modifier
+            )
             .background(t.fill.copy(alpha = t.fill.alpha * fillAlpha))
             .border(1.dp, t.rim, shape)
     ) {
@@ -150,7 +236,8 @@ fun GlassSurface(
 /* ── GlassTabBar — floating App-Store-style bottom navigation ────────────
  * 32dp-radius glass capsule, 64dp tall, floating 10dp from the side edges
  * and 8dp above the system nav bar; the selected tab sits on a lifted
- * "lens" pill (iOS 26 indicator). Content scrolls underneath the glass. */
+ * "lens" pill (iOS 26 indicator). The capsule frosts the live content that
+ * scrolls underneath it. */
 
 data class GlassTab(val label: String, val icon: @Composable (Modifier, Color) -> Unit)
 
@@ -175,6 +262,7 @@ fun GlassTabBar(
             modifier = Modifier.fillMaxWidth().height(64.dp),
             shape = RoundedCornerShape(32.dp),
             elevation = if (dark) 22.dp else 10.dp,
+            backdrop = true,
         ) {
             Row(
                 Modifier
@@ -199,12 +287,12 @@ fun GlassTabBar(
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(24.dp))
                                 .clickable { onSelect(i) }
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = 3.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
                             tab.icon(
-                                Modifier.size(21.dp),
+                                Modifier.size(22.dp),
                                 if (sel) theme.primary else theme.mutedFg,
                             )
                             Text(
@@ -213,11 +301,11 @@ fun GlassTabBar(
                                 overflow = TextOverflow.Visible,
                                 style = TextStyle(
                                     fontFamily = ScBody,
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (sel) theme.primary else theme.mutedFg,
                                 ),
-                                modifier = Modifier.padding(top = 3.dp),
+                                modifier = Modifier.padding(top = 2.dp),
                             )
                         }
                     }
