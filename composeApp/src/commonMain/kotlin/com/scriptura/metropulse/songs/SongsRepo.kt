@@ -13,6 +13,8 @@ import com.scriptura.metropulse.core.int
 import com.scriptura.metropulse.core.parseJson
 import com.scriptura.metropulse.core.str
 import com.scriptura.metropulse.update.httpGetString
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -101,20 +103,30 @@ object SongsRepo {
     }
 
     /** Background warm-up: fetch/parse every book once (disk cache first, then
-     *  the network) and expand all entries into the snapshot. Called when the
-     *  Songs tab loads so lyrics are already in memory by the time a title is
-     *  tapped. The lock is taken per BOOK, never across the whole loop, so a
-     *  user opening a song mid-preload only ever waits for one book, not all
-     *  six. Never throws; failures just leave the book to load on demand. */
-    suspend fun preloadBooks() {
-        for (book in BOOKS) {
-            if (bookSnapshot.containsKey(book)) continue // plain read: worst case redundant work
+     *  the network) and expand all entries into the snapshot. [first] (when
+     *  given) is warmed BEFORE everything else — the Songs tab passes the
+     *  category the user is actually looking at, so the first book they open
+     *  is parsed first (the "songs are loading too slow in the first try"
+     *  report). The remaining books then load IN PARALLEL instead of one
+     *  multi-MB fetch after another, so a cold first visit warms the whole
+     *  library in the time the slowest single book needs. The lock is taken
+     *  per BOOK, never across the whole loop, so a user opening a song
+     *  mid-preload only ever waits for one book. Never throws; failures just
+     *  leave the book to load on demand. */
+    suspend fun preloadBooks(first: String? = null) {
+        val ordered = buildList {
+            if (first != null && BOOKS.contains(first)) add(first)
+            BOOKS.forEach { if (it != first) add(it) }
+        }
+        // suspend: the disk/network reads below are suspending calls
+        suspend fun loadBook(book: String) {
+            if (bookSnapshot.containsKey(book)) return // plain read: worst case redundant work
             val map = mutableMapOf<String, SongLyrics?>()
             val json = cacheReadFile("songs_lyr_$book.json")
                 ?: httpGetString("$SONGS_BASE/lyrics-$book.json", BOOK_READ_TIMEOUT_MS)
-                ?: continue
+                ?: return
             cacheWriteFile("songs_lyr_$book.json", json)
-            val node = parseJson(json) ?: continue
+            val node = parseJson(json) ?: return
             (node.asObjMap() ?: emptyMap()).forEach { (id, entry) ->
                 map[id] = parseLyrics(entry)
             }
@@ -122,6 +134,17 @@ object SongsRepo {
                 if (bookLyrics.containsKey(book)) return@withLock
                 bookLyrics[book] = map
                 bookSnapshot = bookLyrics.toMap()
+            }
+        }
+        // the book on screen first (sequential, so it lands ASAP), then the
+        // rest concurrently off the UI thread
+        if (ordered.isNotEmpty()) loadBook(ordered.first())
+        val rest = ordered.drop(1)
+        if (rest.isNotEmpty()) {
+            kotlinx.coroutines.coroutineScope {
+                rest.map { book ->
+                    launch(Dispatchers.Default) { loadBook(book) }
+                }.forEach { it.join() }
             }
         }
     }

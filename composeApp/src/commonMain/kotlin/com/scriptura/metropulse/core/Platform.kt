@@ -36,6 +36,12 @@ expect fun ttsSpeak(text: String, langTag: String, rate: Float = 1f, onDone: (()
 /** Stops any in-flight text-to-speech playback. */
 expect fun ttsStop()
 
+/** The device's current timezone offset from UTC, in minutes, at [ts] —
+ *  so pure-Kotlin date formatting can show the note's LOCAL date/day/time
+ *  (the reference app stamps notes with the user's own day and clock time,
+ *  not UTC). Android: java.util.TimeZone; iOS: NSTimeZone. */
+expect fun tzOffsetMinutes(ts: Long): Int
+
 /** Day of year (1..366) computed from the UTC epoch — pure Kotlin civil-date
  *  algorithm (Howard Hinnant's civil_from_days), no platform calendar APIs.
  *  All arithmetic in Int: z >= 719468 for any date since 1970, so plain

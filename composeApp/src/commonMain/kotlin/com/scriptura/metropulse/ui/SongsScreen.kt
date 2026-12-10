@@ -139,11 +139,15 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
     // Warm the lyric books in the background the moment the library is up:
     // by the time a title is tapped the lyrics are already parsed in memory,
     // so the detail screen renders them on its first frame (no loading text).
+    // The book the user is actually browsing is warmed FIRST, then the rest
+    // in parallel (SongsRepo) — the old sequential warm-up could take one
+    // multi-MB fetch per book on a cold first visit (user: "songs are loading
+    // too slow in first try and also for lyrics").
     LaunchedEffect(reloadKey) {
-        kotlinx.coroutines.delay(400) // let the index render first
+        kotlinx.coroutines.delay(150) // let the index render first
         // book parsing is CPU work over multi-MB JSON — keep it off the UI thread
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            runCatching { SongsRepo.preloadBooks() }
+            runCatching { SongsRepo.preloadBooks(first = category) }
         }
     }
 

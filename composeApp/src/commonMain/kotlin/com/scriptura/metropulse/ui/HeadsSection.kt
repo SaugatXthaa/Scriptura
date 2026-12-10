@@ -91,7 +91,23 @@ private const val REFERENCE_PEG_DP = 435.0 * 0.115
  * bar while the canvas stays pinned to the screen bottom (down-end alignment
  * unchanged). Inline tuner mode only — the full-page heads keep 435dp. */
 private const val REFERENCE_VIS_H = 435.0
-private val VIS_H_CAP: Map<String, Double> = mapOf("guitar12" to 500.0)
+private val VIS_H_CAP: Map<String, Double> = mapOf("guitar12" to 560.0)
+
+/* CROP-TO-VISIBLE artworks. The 12-string artwork carries large TRANSPARENT
+ * bands (top ~33% of the canvas, wide side margins). Rendering the full
+ * canvas made it OVERSIZED for the tuner stage (a 747dp canvas in a ~612dp
+ * stage) and the overflow pushed the whole headstock — and with it every
+ * string label — down behind the floating Manual/Auto pill and the glass
+ * tab bar (user: "the strings notes are showing behind of the floating
+ * pils … make it same like other guitar tuner head"). This artwork now
+ * renders CROPPED to its visible sub-rect: the render box IS the visible
+ * headstock, exactly like the Gibson 6-string/bass artworks that already
+ * fill their canvas — labels stay glued to their pegs (the peg fractions are
+ * re-anchored mathematically), the box fits the stage, and the bottom is
+ * pinned to the screen end. ONLY the 12-string is listed here — no other
+ * instrument's head changes by a single pixel (user: "Don't break or touch
+ * any other guitar tuner head and anything"). */
+private val CROP_TO_VISIBLE: Set<String> = setOf("head_black12")
 
 /* Transparent side margins of each headstock artwork, (left, right) as
  * fractions of the image WIDTH (measured from the decoded artwork's alpha
@@ -386,11 +402,19 @@ fun HeadsSection(
         val (insetLFrac, insetRFrac) = ART_SIDE_INSET[artBaseKey] ?: (0.0 to 0.0)
         val visWFrac = 1.0 - insetLFrac - insetRFrac
         val visAspect = aspect * visWFrac / visHf   // visible width / visible height
+        // 12-string: the render box IS the visible headstock (cropped) — the
+        // peg tops re-anchor from canvas fractions to visible-box fractions so
+        // every label stays EXACTLY on its artwork peg
+        val crop = artBaseKey in CROP_TO_VISIBLE
+        fun reanchor(topPct: Double): Double =
+            if (crop) ((topPct / 100.0) - (1.0 - visHf)) / visHf else topPct / 100.0
+        val topsLeftF = layout.topsLeft.map { reanchor(it) }
+        val topsRightF = layout.topsRight.map { reanchor(it) }
         fun pegSzFor(hh: Double): Double {
             var ss = (hh * 0.115).coerceIn(30.0, 58.0)
-            val all = layout.topsLeft + layout.topsRight
+            val all = topsLeftF + topsRightF
             for (j in 1 until all.size) {
-                val gap = abs(all[j] - all[j - 1]) / 100.0 * hh
+                val gap = abs(all[j] - all[j - 1]) * hh
                 if (gap > 10) ss = minOf(ss, (gap * 0.9).coerceAtLeast(22.0))
             }
             return ss
@@ -401,61 +425,84 @@ fun HeadsSection(
         // overlap each other
         fun pegRenderSz(hh: Double): Double {
             var ss = REFERENCE_PEG_DP.coerceIn(30.0, 58.0)
-            val all = layout.topsLeft + layout.topsRight
+            val all = topsLeftF + topsRightF
             for (j in 1 until all.size) {
-                val gap = abs(all[j] - all[j - 1]) / 100.0 * hh
+                val gap = abs(all[j] - all[j - 1]) * hh
                 if (gap > 10) ss = minOf(ss, (gap * 0.9).coerceAtLeast(22.0))
             }
             return ss
         }
-        var s = pegSzFor(stageH)
-        var h = stageH
+        var s = pegSzFor(if (crop) stageH else stageH / visHf)
+        var visH = stageH
         repeat(2) {
-            // the visible headstock gets the calibrated reference size — the
-            // 12-string uses its own taller cap (inline only); width-fit guard
-            // divides by the VISIBLE aspect; the canvas height is vis / visHf,
-            // keeping every label glued to its peg
+            // the visible headstock gets the calibrated size — the 12-string
+            // uses its own taller cap (inline only); the width-fit guard
+            // divides by the VISIBLE aspect
             val maxVisH = ((stageW - 2 * (s + 9) - 8) / visAspect).coerceAtLeast(120.0)
             val visCap = if (fullPage) REFERENCE_VIS_H else (VIS_H_CAP[instKey] ?: REFERENCE_VIS_H)
-            h = minOf(stageH, visCap, maxVisH) / visHf
-            s = pegSzFor(h)
+            visH = minOf(stageH, visCap, maxVisH)
+            s = pegSzFor(if (crop) visH else visH / visHf)
         }
-        var effArtH = h
+        // RENDER box height: cropped artworks place the VISIBLE rect directly
+        // (the transparent bands never render, so the box can never overflow
+        // the stage); every other instrument keeps its full-canvas box
+        // (canvas = visible / fraction), unchanged behaviour
+        var renderH = if (crop) visH else visH / visHf
         // final width-safety pass with the TRUE render label size: the estimate
-        // above derives from canvas height, but labels render at the fixed
+        // above derives from box height, but labels render at the fixed
         // reference size — on wide artworks (ukulele) that difference would
         // clip the outer label, so shrink once if the real need exceeds the stage
         run {
-            val visW = effArtH * visAspect * visHf
-            val needW = visW + 2 * (pegRenderSz(effArtH) + 9)
+            val boxW = if (crop) renderH * visAspect else renderH * aspect
+            val needW = boxW + 2 * (pegRenderSz(renderH) + 9)
             if (needW > stageW) {
-                effArtH *= (stageW - 2 * (pegRenderSz(effArtH) + 9)) / visW
+                renderH *= (stageW - 2 * (pegRenderSz(renderH) + 9)) / boxW
             }
         }
 
-        val artW = effArtH * aspect
+        // ARTWORK SIZE: for cropped artworks the render box IS the visible
+        // sub-rect (≤ the stage — no overflow, the bottom lands exactly on the
+        // screen end); every other instrument keeps its full-canvas box
+        // (canvas = visible / fraction) with unchanged geometry
+        val effArtH = renderH
+        val artW = if (crop) effArtH * visAspect else effArtH * aspect
         // every instrument renders its labels at the 6-string guitar's size
         val effPegRender = pegRenderSz(effArtH)
-        val insetLDp = artW * insetLFrac
-        val insetRDp = artW * insetRFrac
+        // cropped artworks start at their visible edge — no dead margin to pull in
+        val insetLDp = if (crop) 0.0 else artW * insetLFrac
+        val insetRDp = if (crop) 0.0 else artW * insetRFrac
 
-        // REQUIRED size: the artwork canvas (visible height ÷ the artwork's
-        // transparent-top fraction) is TALLER than the stage for the 12-string
-        // (649dp canvas in a ~575dp stage). Plain Modifier.height() silently
-        // COERCES the box back to the stage height — the artwork then rendered
-        // ~50-75dp smaller than calibrated AND the labels, still offset by the
-        // UN-coerced canvas fractions, slid ~75dp below their pegs into the
-        // bottom tab bar (the user's "string name and guitar head below of the
-        // bottom tab pils", 12-string only). requiredHeight/requiredWidth
-        // enforce the true canvas size regardless of the incoming constraints:
-        // the transparent top simply overflows above the stage, the artwork
-        // keeps its calibrated size, and every label sits exactly on its peg.
+        // requiredHeight/requiredWidth enforce the true box size regardless of
+        // the incoming constraints. For the cropped 12-string the box is the
+        // VISIBLE sub-rect (≤ the stage, so the artwork can never overflow
+        // behind the floating pills again); every other instrument keeps its
+        // exact previous canvas geometry, untouched.
         Box(
             Modifier.requiredHeight(effArtH.dp).requiredWidth(artW.dp),
             contentAlignment = Alignment.Center,
         ) {
             val bmp = artBaseKey?.let { HeadImages.bitmap(it) }
-            if (bmp != null) {
+            if (bmp != null && crop) {
+                // 12-string: draw the artwork's VISIBLE sub-rect only — the
+                // full canvas is placed inside a clipped box of the visible
+                // size and shifted by the transparent bands, so the wood of
+                // the headstock fills the box edge-to-edge (Gibson-style)
+                val canvasW = artW / visWFrac
+                val canvasH = effArtH / visHf
+                Box(
+                    Modifier
+                        .requiredHeight(effArtH.dp).requiredWidth(artW.dp)
+                        .clip(androidx.compose.ui.graphics.RectangleShape),
+                ) {
+                    Image(
+                        bmp, null,
+                        Modifier
+                            .requiredHeight(canvasH.dp).requiredWidth(canvasW.dp)
+                            .offset(x = -(insetLFrac * canvasW).dp, y = -((1.0 - visHf) * canvasH).dp),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+            } else if (bmp != null) {
                 Box(Modifier.requiredHeight(effArtH.dp).requiredWidth(artW.dp)) {
                     Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     if (instKey == "guitar6" || instKey == "bass4") {
@@ -482,7 +529,11 @@ fun HeadsSection(
                 val col = if (isLeft) layout.left else layout.right
                 val j = col.indexOf(idx)
                 if (j < 0) return
-                val topPct = if (isLeft) layout.topsLeft.getOrNull(j) ?: 30.0 else layout.topsRight.getOrNull(j) ?: 30.0
+                // label centre as a fraction of the render box — the ORIGINAL
+                // canvas fractions for every non-cropped instrument (bit-for-
+                // bit the previous positions), the re-anchored visible-box
+                // fractions for the cropped 12-string
+                val topFrac = (if (isLeft) topsLeftF else topsRightF).getOrNull(j) ?: 0.30
                 val on = showIdx == idx
                 Box(
                     Modifier
@@ -494,7 +545,7 @@ fun HeadsSection(
                             // transparent-margin inset so the visible distance
                             // matches the 6-string exactly
                             x = (if (isLeft) insetLDp - effPegRender - 9.0 else artW + 9.0 - insetRDp).dp,
-                            y = (effArtH * topPct / 100.0 - effPegRender / 2).dp,
+                            y = (effArtH * topFrac - effPegRender / 2).dp,
                         )
                         .size(effPegRender.dp)
                         .clip(RoundedCornerShape(14.dp))

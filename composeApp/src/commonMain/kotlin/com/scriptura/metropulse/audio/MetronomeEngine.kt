@@ -30,8 +30,10 @@ expect class MetronomeEngine() {
     fun update(config: MetronomeConfig)
     /** one-shot preview of a click sound (does not start the loop) */
     fun preview(type: ClickType, config: MetronomeConfig)
-    /** tuning-fork style reference tone for the tuner (sine + soft octave) */
-    fun playReferenceTone(freqHz: Double)
+    /** tuning reference tone — a REAL plucked string (Karplus–Strong) in the
+     *  instrument's own timbre ("guitar" | "guitar7" | "guitar12" | "bass" |
+     *  "uke"), at the note's exact frequency, with natural decay */
+    fun playReferenceTone(freqHz: Double, timbre: String = "guitar")
 }
 
 /* Microphone capture for the tuner. Frames are mono float PCM, delivered on

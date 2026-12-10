@@ -24,6 +24,13 @@ import platform.darwin.dispatch_get_main_queue
 
 actual fun epochMillis(): Long = (NSDate().timeIntervalSince1970 * 1000.0).toLong()
 
+/** The device's current timezone offset from UTC in minutes (DST-aware). */
+actual fun tzOffsetMinutes(ts: Long): Int = runCatching {
+    (platform.Foundation.NSTimeZone.defaultTimeZone.secondsFromGMTForDate(
+        platform.Foundation.NSDate.dateWithTimeIntervalSince1970(ts / 1000.0),
+    ) / 60).toInt()
+}.getOrDefault(0)
+
 /** Settings → Always On Display: disable the iOS idle timer while reading. */
 actual fun setKeepScreenAwake(awake: Boolean) {
     runCatching {

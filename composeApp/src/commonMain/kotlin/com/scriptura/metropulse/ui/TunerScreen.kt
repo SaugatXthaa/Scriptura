@@ -202,7 +202,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                         else {
                             manualIdx = idx
                             controller.resetForNewTargets()
-                            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it) }
+                            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it, refTimbre(instKey)) }
                         }
                     },
                     fullPage = false,
@@ -225,7 +225,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                             val idx = (targets.size + 1) / 2 - 1
                             manualIdx = idx
                             controller.resetForNewTargets()
-                            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it) }
+                            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it, refTimbre(instKey)) }
                         }
                     }, onAuto = { manualIdx = null }, dark = dark)
                 }
@@ -269,7 +269,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                         else {
                             manualIdx = idx
                             controller.resetForNewTargets()
-                            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it) }
+                            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it, refTimbre(instKey)) }
                         }
                     },
                     fullPage = true,
@@ -288,7 +288,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
                             val idx = (targets.size + 1) / 2 - 1
                             manualIdx = idx
                             controller.resetForNewTargets()
-                            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it) }
+                            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it, refTimbre(instKey)) }
                         }
                     }, onAuto = { manualIdx = null }, dark = dark)
                 }
@@ -442,4 +442,16 @@ internal fun fmtHz(v: Double): String {
     var s = "$rounded"
     if (s.endsWith(".0")) s = s.dropLast(2)
     return "$s Hz"
+}
+
+/* Reference-tone timbre per instrument — every family sounds like its own
+ * kind of string (steel guitar / bass / nylon ukulele / lighter-gauge
+ * 12-string), not one shared beep (user: "make the tuner sound real proper
+ * for each notes … different for guitar, bass, ukulele instruments"). */
+fun refTimbre(instKey: String): String = when (instKey) {
+    "bass4", "bass5" -> "bass"
+    "uke" -> "uke"
+    "guitar7" -> "guitar7"
+    "guitar12" -> "guitar12"
+    else -> "guitar"
 }

@@ -35,18 +35,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.core.Bookmark
 import com.scriptura.metropulse.core.MyNote
+import com.scriptura.metropulse.core.RichStyle
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
 import com.scriptura.metropulse.core.epochMillis
+import com.scriptura.metropulse.core.noteDateDay
+import com.scriptura.metropulse.core.noteDateTimeFull
+import com.scriptura.metropulse.core.parseRichNote
+import com.scriptura.metropulse.core.richNotePlain
 import com.scriptura.metropulse.core.scripturaTheme
+import com.scriptura.metropulse.core.toggleRichTag
 
 /* Home overlay routes — Prayer Requests, Saved Verses (bookmarks + notes),
  * matching the web app's prayer / favorites / notes pages (Fz / BB / uH):
@@ -244,28 +262,119 @@ private fun BookmarkCard(b: Bookmark, store: ScripturaStore, onReadChapter: () -
  * date AND day ("Dec 9, 2026 · Tuesday"). The Bible reader's verse notes
  * stay listed underneath, read-only, exactly like the web NotesPage. */
 
-private val NOTE_MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-private val NOTE_DAYS = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+/* ── rich-note rendering (the reference app's B I U S̶ x² x₂ toolbar) ────── */
 
-/* "Dec 9, 2026 · Tuesday" from an epoch-millis stamp — pure-Kotlin civil
- * calendar (Howard Hinnant's civil_from_days, same math as Platform.kt), no
- * platform date APIs so it compiles for Android and iOS alike. */
-internal fun noteDateDay(ts: Long): String {
-    if (ts <= 0L) return ""
-    val days = ts / 86_400_000L
-    val z = (days + 719_468L).toInt()
-    val era = z / 146_097
-    val doe = z - era * 146_097
-    val yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
-    val y = yoe + era * 400
-    val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
-    val mp = (5 * doy + 2) / 153
-    val d = doy - (153 * mp + 2) / 5 + 1
-    val m = if (mp < 10) mp + 3 else mp - 9
-    val yy = if (m <= 2) y + 1 else y
-    val wdRaw = ((days + 4) % 7).toInt()
-    val wd = if (wdRaw < 0) wdRaw + 7 else wdRaw
-    return "${NOTE_MONTHS[m - 1]} $d, $yy · ${NOTE_DAYS[wd]}"
+/** The SpanStyle each rich-note tag renders with. Superscript/subscript also
+ *  shrink (em units resolve against the surrounding text size). */
+private fun RichStyle.noteSpanStyle(): SpanStyle = when (this) {
+    RichStyle.BOLD -> SpanStyle(fontWeight = FontWeight.Bold)
+    RichStyle.ITALIC -> SpanStyle(fontStyle = FontStyle.Italic)
+    RichStyle.UNDERLINE -> SpanStyle(textDecoration = TextDecoration.Underline)
+    RichStyle.STRIKE -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+    RichStyle.SUP -> SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.72.em)
+    RichStyle.SUB -> SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.72.em)
+}
+
+/** Builds the styled AnnotatedString of a stored rich-note body. */
+private fun richNoteAnnotated(raw: String): AnnotatedString {
+    val p = parseRichNote(raw)
+    val b = AnnotatedString.Builder()
+    b.append(p.plain)
+    p.spans.forEach { s -> b.addStyle(s.style.noteSpanStyle(), s.start, s.end) }
+    return b.toAnnotatedString()
+}
+
+/** WYSIWYG note editor transformation: the tags never render — the enclosed
+ *  text is styled instead — and the caret/selection offsets map through the
+ *  tag-skipped positions so editing behaves exactly like plain typing. */
+private val richNoteTransformation = VisualTransformation { text ->
+    val p = parseRichNote(text.text)
+    val annotated = richNoteAnnotated(text.text)
+    TransformedText(annotated, RichOffsetMap(p.offsetMap))
+}
+
+/** [androidx.compose.ui.text.input.OffsetMapping] over the parser's
+ *  monotonic original→visual offset table (one entry per kept character,
+ *  plus the end sentinel). Both directions walk the table — note bodies are
+ *  small, and the table is strictly monotonic, so the nearest-left entry is
+ *  exact for every position the editor can hand us. */
+private class RichOffsetMap(val table: List<Pair<Int, Int>>) : OffsetMapping {
+    override fun originalToTransformed(offset: Int): Int {
+        var acc = table.firstOrNull()?.second ?: 0
+        for ((o, v) in table) {
+            if (o <= offset) acc = v else break
+        }
+        return acc
+    }
+
+    override fun transformedToOriginal(offset: Int): Int {
+        var acc = table.firstOrNull()?.first ?: 0
+        for ((o, v) in table) {
+            if (v <= offset) acc = o else break
+        }
+        return acc
+    }
+}
+
+/* The reference notes editor's formatting bar — B · I · U · S̶ · x² · x₂, one
+ * row of chips above the note body. Each chip wraps the editor's current
+ * selection in its rich tag (toggleRichTag); the field renders the result
+ * WYSIWYG so the styles appear as soon as the chip is tapped. */
+@Composable
+private fun RichFormatBar(onToggle: (RichStyle) -> Unit) {
+    val chipInk = scColors().mutedFg
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(scColors().muted.copy(alpha = 0.4f))
+            .border(1.dp, scColors().border.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 4.dp, vertical = 3.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RichStyle.entries.forEach { st ->
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable { onToggle(st) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                when (st) {
+                    RichStyle.BOLD -> Text(
+                        "B", fontFamily = ScBody, fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold, color = chipInk,
+                    )
+                    RichStyle.ITALIC -> Text(
+                        "I", fontFamily = ScBody, fontSize = 14.sp,
+                        fontStyle = FontStyle.Italic, color = chipInk,
+                    )
+                    RichStyle.UNDERLINE -> Text(
+                        "U", fontFamily = ScBody, fontSize = 14.sp,
+                        textDecoration = TextDecoration.Underline, color = chipInk,
+                    )
+                    RichStyle.STRIKE -> Text(
+                        "S", fontFamily = ScBody, fontSize = 14.sp,
+                        textDecoration = TextDecoration.LineThrough, color = chipInk,
+                    )
+                    RichStyle.SUP -> androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Bottom) {
+                        Text("x", fontFamily = ScBody, fontSize = 12.sp, color = chipInk)
+                        Text(
+                            "2", fontFamily = ScBody, fontSize = 9.sp, color = chipInk,
+                            style = androidx.compose.ui.text.TextStyle(baselineShift = BaselineShift.Superscript),
+                        )
+                    }
+                    RichStyle.SUB -> androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Top) {
+                        Text("x", fontFamily = ScBody, fontSize = 12.sp, color = chipInk)
+                        Text(
+                            "2", fontFamily = ScBody, fontSize = 9.sp, color = chipInk,
+                            style = androidx.compose.ui.text.TextStyle(baselineShift = BaselineShift.Subscript),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 /* Editor target: noteId == null → a NEW note (inside parentId when nesting);
@@ -554,9 +663,11 @@ private fun NoteMenuRow(
     }
 }
 
-/* Does the note — or ANY note inside it — match the search? */
+/* Does the note — or ANY note inside it — match the search? Rich-note tags
+ * (<b> …) never count toward a match and never leak into it — search sees the
+ * PLAIN text only. */
 private fun subtreeMatches(note: MyNote, all: List<MyNote>, q: String): Boolean {
-    fun hit(n: MyNote) = n.title.lowercase().contains(q) || n.body.lowercase().contains(q)
+    fun hit(n: MyNote) = n.title.lowercase().contains(q) || richNotePlain(n.body).lowercase().contains(q)
     if (hit(note)) return true
     val kids = all.filter { it.parentId == note.id }
     return kids.any { subtreeMatches(it, all, q) }
@@ -621,7 +732,7 @@ private fun NoteCardRow(
             }
             if (note.body.isNotBlank()) {
                 Text(
-                    note.body,
+                    richNotePlain(note.body),
                     fontFamily = ScBody, fontSize = 13.5.sp, color = scColors().mutedFg,
                     lineHeight = 20.sp,
                     modifier = Modifier.padding(top = 4.dp),
@@ -679,7 +790,11 @@ private fun NoteEditorView(
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val existing = remember(target) { target.noteId?.let { store.myNote(it) } }
     var title by remember(target) { mutableStateOf(existing?.title ?: "") }
-    var body by remember(target) { mutableStateOf(existing?.body ?: "") }
+    // TextFieldValue so the B I U S̶ x² x₂ bar can read/replace the SELECTION —
+    // the text is the raw rich body (tags included); the field renders it
+    // WYSIWYG through richNoteTransformation
+    var bodyField by remember(target) { mutableStateOf(TextFieldValue(existing?.body ?: "")) }
+    val bodyFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var savedId by remember(target) { mutableStateOf(target.noteId) }
     var createdTs by remember(target) { mutableStateOf(existing?.createdAt ?: 0L) }
     var flash by remember(target) { mutableStateOf(false) }
@@ -694,7 +809,7 @@ private fun NoteEditorView(
             MyNote(
                 id = id,
                 title = title.trim().ifBlank { "Untitled note" },
-                body = body,
+                body = bodyField.text,
                 createdAt = created,
                 updatedAt = now,
                 parentId = parentId,
@@ -826,29 +941,54 @@ private fun NoteEditorView(
                     }
                 },
             )
-            /* the note's date AND day */
+            /* the note's date AND day — a saved note (read view) also shows the
+             * exact clock time, like the reference note detail */
             Text(
-                noteDateDay(if (createdTs == 0L) epochMillis() else createdTs),
+                if (target.readOnly)
+                    noteDateTimeFull(if (createdTs == 0L) epochMillis() else createdTs)
+                else
+                    noteDateDay(if (createdTs == 0L) epochMillis() else createdTs),
                 fontFamily = ScBody, fontSize = 11.5.sp,
                 color = scColors().mutedFg.copy(alpha = 0.7f),
                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
             )
 
             Spacer(Modifier.height(10.dp))
-            /* body */
+            /* B I U S̶ x² x₂ formatting bar — the reference editor's toolbar
+             * (edit mode only). Toggling wraps the current selection; with no
+             * selection an empty tag pair is inserted at the caret. */
+            if (!target.readOnly) {
+                RichFormatBar { st ->
+                    val r = toggleRichTag(
+                        bodyField.text,
+                        bodyField.selection.min,
+                        bodyField.selection.max,
+                        st,
+                    )
+                    bodyField = TextFieldValue(r.first, TextRange(r.second, r.third))
+                    bodyFocus.requestFocus()
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            /* body — rendered WYSIWYG: the stored tags never show, the enclosed
+             * text carries its style (richNoteTransformation + RichOffsetMap) */
             androidx.compose.foundation.text.BasicTextField(
-                value = body,
-                onValueChange = { body = it },
+                value = bodyField,
+                onValueChange = { bodyField = it },
                 readOnly = target.readOnly,
+                visualTransformation = richNoteTransformation,
                 textStyle = androidx.compose.ui.text.TextStyle(
                     fontFamily = ScBody, fontSize = 15.5.sp,
                     lineHeight = 24.sp, color = scColors().foreground,
                 ),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 220.dp)
+                    .focusRequester(bodyFocus),
                 decorationBox = { inner ->
                     Box {
-                        if (body.isEmpty()) {
+                        if (bodyField.text.isEmpty()) {
                             Text(
                                 "Insert your note here",
                                 fontFamily = ScBody, fontSize = 15.5.sp,

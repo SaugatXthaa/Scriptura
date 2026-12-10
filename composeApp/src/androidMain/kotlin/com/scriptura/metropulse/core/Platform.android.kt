@@ -9,6 +9,13 @@ import com.scriptura.metropulse.AppContext
 
 actual fun epochMillis(): Long = System.currentTimeMillis()
 
+/** The device's current timezone offset from UTC in minutes (DST-aware). */
+actual fun tzOffsetMinutes(ts: Long): Int = try {
+    java.util.TimeZone.getDefault().getOffset(ts) / 60_000
+} catch (_: Exception) {
+    0
+}
+
 /** Settings → Always On Display: FLAG_KEEP_SCREEN_ON on the current activity
  *  window (the flag only keeps the screen on while the window is visible, so
  *  it is safe to leave set). */
@@ -84,51 +91,139 @@ actual fun bundledTextAsset(path: String): String? = try {
     null
 }
 
-/* ── device text-to-speech (Nepali audio bible) ────────────────────────── */
+/* ── device text-to-speech (offline audio bible, all translations) ───────
+ * Reliability rules (each fixes a real "audio bible does not play / glitches"
+ * report):
+ *  1. Engine-init FAILURE must never strand the reader: the old code left
+ *     `then()`/onDone uncalled when TextToSpeech init returned an error, so
+ *     the reader coroutine waited forever — play button on, no sound. Init
+ *     now falls back to the system default engine once, then unblocks the
+ *     pending callbacks regardless.
+ *  2. Sequential segments are queued with QUEUE_ADD (never QUEUE_FLUSH):
+ *     a flush into a still-playing utterance is exactly the chopped-phoneme
+ *     "glitching sound" several engines emit. The reader awaits each
+ *     segment's completion before enqueueing the next, and only an explicit
+ *     stop()/skip uses flush semantics.
+ *  3. Language + rate are set ONLY when they change — re-issuing
+ *     setLanguage/setSpeechRate per utterance makes some engines
+ *     reconfigure their output track mid-chapter (audible clicks).
+ *  4. Speech renders with USAGE_MEDIA + CONTENT_TYPE_SPEECH attributes so
+ *     it routes (and scales volume) like media playback on every device.
+ *  5. All state is touched under one lock: the completion callbacks arrive
+ *     on a binder thread while speakNow runs on main. */
 private object AndroidTts {
     var engine: android.speech.tts.TextToSpeech? = null
     var ready = false
-    var pending: Pending? = null
+    var failed = false
+    val pending = ArrayDeque<Pending>()
     var rate: Float = 1f
     var seq = 0
-    val doneCallbacks = HashMap<String, () -> Unit>()
+    var lastLangTag: String? = null
+    var lastRate: Float = -1f
 
     class Pending(val text: String, val langTag: String, val onDone: (() -> Unit)?)
 
     fun ensure(ctx: android.content.Context, then: () -> Unit) {
-        if (engine != null) { then(); return }
-        engine = android.speech.tts.TextToSpeech(ctx) { status ->
-            ready = status == android.speech.tts.TextToSpeech.SUCCESS
-            val p = pending
-            pending = null
-            if (ready) {
-                engine?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
-                    override fun onDone(utteranceId: String?) {
-                        val cb = utteranceId?.let { doneCallbacks.remove(it) }
-                        cb?.invoke()
+        synchronized(this) {
+            if (engine != null) { then(); return }
+            var retried = false
+            fun onCreate(status: Int) {
+                synchronized(this@AndroidTts) {
+                    if (status == android.speech.tts.TextToSpeech.SUCCESS) {
+                        ready = true
+                        failed = false
+                        try {
+                            engine?.setAudioAttributes(
+                                android.media.AudioAttributes.Builder()
+                                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .build(),
+                            )
+                        } catch (_: Exception) {}
+                        try {
+                            engine?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                                override fun onStart(utteranceId: String?) {}
+                                override fun onDone(utteranceId: String?) {
+                                    val cb = synchronized(this@AndroidTts) {
+                                        utteranceId?.let { doneCallbacks.remove(it) }
+                                    }
+                                    cb?.invoke()
+                                }
+                                @Deprecated("Deprecated in Java")
+                                override fun onError(utteranceId: String?) {
+                                    val cb = synchronized(this@AndroidTts) {
+                                        utteranceId?.let { doneCallbacks.remove(it) }
+                                    }
+                                    cb?.invoke()
+                                }
+                                override fun onError(utteranceId: String?, errorCode: Int) {
+                                    val cb = synchronized(this@AndroidTts) {
+                                        utteranceId?.let { doneCallbacks.remove(it) }
+                                    }
+                                    cb?.invoke()
+                                }
+                            })
+                        } catch (_: Exception) {}
+                    } else {
+                        // init failed — one retry with the device default engine,
+                        // then give up and unblock whoever is waiting
+                        if (!retried) {
+                            retried = true
+                            try { engine?.shutdown() } catch (_: Exception) {}
+                            engine = null
+                            ready = false
+                            val ctx2 = AppContext.get()
+                            if (ctx2 != null) {
+                                engine = android.speech.tts.TextToSpeech(ctx2) { s2 -> onCreate(s2) }
+                                return
+                            }
+                        }
+                        ready = false
+                        failed = true
                     }
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) {
-                        val cb = utteranceId?.let { doneCallbacks.remove(it) }
-                        cb?.invoke()
+                    // init settled: speak everything queued while it was pending,
+                    // then run the starter continuation
+                    val queued = List(pending.size) { pending.removeFirst() }
+                    pending.clear()
+                    if (ready) {
+                        queued.forEach { speakNowLocked(it.text, it.langTag, it.onDone) }
+                    } else {
+                        // no engine — fail every queued callback so the reader
+                        // advances instead of hanging on a silent chapter
+                        queued.forEach { it.onDone?.invoke() }
                     }
-                    override fun onError(utteranceId: String?, errorCode: Int) {
-                        val cb = utteranceId?.let { doneCallbacks.remove(it) }
-                        cb?.invoke()
-                    }
-                })
-                if (p != null) speakNow(p.text, p.langTag, p.onDone) else then()
+                    then()
+                }
+            }
+            engine = android.speech.tts.TextToSpeech(ctx) { s -> onCreate(s) }
+        }
+    }
+
+    /* completion callbacks by utterance id (touched under the object lock) */
+    val doneCallbacks = HashMap<String, () -> Unit>()
+
+    fun speakNow(text: String, langTag: String, onDone: (() -> Unit)?) {
+        synchronized(this) {
+            val tts = engine
+            when {
+                tts == null || failed -> {
+                    // engine missing or unusable — still unblock the reader loop
+                    pending.clear()
+                    onDone?.invoke()
+                }
+                !ready -> {
+                    // engine constructed but the init callback has not landed yet —
+                    // queue the utterance (init speaks them in order)
+                    pending.addLast(Pending(text, langTag, onDone))
+                }
+                else -> speakNowLocked(text, langTag, onDone)
             }
         }
     }
 
-    fun speakNow(text: String, langTag: String, onDone: (() -> Unit)?) {
+    /** caller holds the lock; engine ready */
+    private fun speakNowLocked(text: String, langTag: String, onDone: (() -> Unit)?) {
         val tts = engine ?: run { onDone?.invoke(); return }
-        // engine constructed but the init callback has not landed yet —
-        // queue the utterance instead of speaking into an unready engine
-        // (which would strand the reader's completion callback)
-        if (!ready) { pending = Pending(text, langTag, onDone); return }
         try {
             val locale = java.util.Locale.forLanguageTag(langTag.ifBlank { "en" })
             // Devanagari coverage: engines without a Nepali voice drop every
@@ -160,13 +255,22 @@ private object AndroidTts {
                         java.util.Locale.getDefault()
                     }
             } else locale
-            tts.language = chosen
-            tts.setSpeechRate(rate)
+            // re-configure the engine ONLY when something actually changed —
+            // per-utterance setLanguage/setSpeechRate clicks on some engines
+            if (lastLangTag != langTag || lastRate != rate) {
+                tts.language = chosen
+                tts.setSpeechRate(rate)
+                lastLangTag = langTag
+                lastRate = rate
+            }
             seq++
             val id = "scriptura-tts-$seq"
             if (onDone != null) doneCallbacks[id] = onDone
             val params = android.os.Bundle()
-            tts.speak(speakText, android.speech.tts.TextToSpeech.QUEUE_FLUSH, params, id)
+            // QUEUE_ADD: the reader awaits each segment, so the queue never
+            // holds more than one — and a queued utterance can never chop the
+            // tail off the one before it (the QUEUE_FLUSH glitch)
+            tts.speak(speakText, android.speech.tts.TextToSpeech.QUEUE_ADD, params, id)
         } catch (_: Exception) {
             onDone?.invoke()
         }
@@ -179,5 +283,12 @@ actual fun ttsSpeak(text: String, langTag: String, rate: Float, onDone: (() -> U
 }
 
 actual fun ttsStop() {
-    try { AndroidTts.engine?.stop() } catch (_: Exception) {}
+    synchronized(AndroidTts) {
+        try { AndroidTts.engine?.stop() } catch (_: Exception) {}
+        // callbacks for the stopped utterances never fire — unblock them so
+        // a pause/stop can never leave the reader waiting
+        val cbs = AndroidTts.doneCallbacks.toList()
+        AndroidTts.doneCallbacks.clear()
+        cbs.forEach { it.second() }
+    }
 }

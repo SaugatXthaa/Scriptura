@@ -234,18 +234,10 @@ actual class MetronomeEngine actual constructor() {
         } catch (_: Exception) {}
     }
 
-    actual fun playReferenceTone(freqHz: Double) {
-        val durS = 1.8
-        val n = (SAMPLE_RATE * durS).toInt()
-        val pcm = ShortArray(n)
-        for (i in 0 until n) {
-            val t = i / SAMPLE_RATE.toDouble()
-            val attack = if (t < 0.02) t / 0.02 else 1.0
-            val decay = if (t > durS - 0.1) (durS - t) / 0.1 else 1.0
-            val v = sin(2.0 * PI * freqHz * t) * 0.35 +
-                sin(2.0 * PI * freqHz * 2 * t) * 0.18
-            pcm[i] = (v * attack * decay * 32767 * 0.8).toInt().toShort()
-        }
+    actual fun playReferenceTone(freqHz: Double, timbre: String) {
+        // a real plucked string (Karplus–Strong) in the instrument's own
+        // timbre — exact pitch, natural decay (no more flat 1.8 s sine beep)
+        val pcm = renderPluckPcm16(freqHz, timbre)
         if (!ensureRunning()) return
         val buf = pcmToBuffer(pcm) ?: return
         try {

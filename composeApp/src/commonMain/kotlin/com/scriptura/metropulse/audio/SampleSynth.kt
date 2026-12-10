@@ -157,3 +157,123 @@ fun renderBeatPcm16(
     }
     return pcm
 }
+
+/* ── reference tones: real plucked-string synthesis (Karplus–Strong) ──────
+ * The tuner's reference tone used to be a flat 1.8 s sine — the SAME beep
+ * for every instrument, and it rang at constant loudness the whole time
+ * (the "too much of suspension" complaint). Now every note is a physically
+ * modelled plucked string at the note's EXACT frequency:
+ *   • a noise burst shaped by the pick softness excites a fractional-delay
+ *     loop tuned to the note (linear interpolation → pitch is exact);
+ *   • the loop's damping is derived from the instrument's target ring-out
+ *     time (T60) with the natural pitch scaling — low strings ring longer
+ *     than high ones, every note DECAYS like a real string (no suspension);
+ *   • a body resonance shelf + presence shelf colour the tone per family:
+ *     steel guitar (bright pick, ~2 s ring), bass (soft round attack, deep
+ *     body, longest ring), ukulele (bright nylon bite, short ring) and the
+ *     12-string (lighter gauge strings, quickest steel ring).
+ * Each note therefore sounds different from the next — richer and louder-
+ * decaying down low, brighter and shorter up high — and guitar vs bass vs
+ * ukulele are unmistakably different timbres. */
+
+internal class PluckTimbre(
+    val t60Base: Double,     // ring-out target (s) at the 220 Hz pivot note
+    val pickSoftness: Int,   // excitation smoothing width (1 = bright pick)
+    val bodyFreq: Double,    // body-resonance low-shelf centre
+    val bodyGainDb: Double,  // body low-shelf gain
+    val presenceDb: Double,  // high-shelf brightness (3.2 kHz)
+    val level: Double,       // output level
+    val durationCap: Double, // hard buffer cap (s)
+)
+
+private val PLUCK_TIMBRES: Map<String, PluckTimbre> = mapOf(
+    // steel-string acoustic guitar — bright pick, warm wooden body
+    "guitar" to PluckTimbre(t60Base = 1.9, pickSoftness = 2, bodyFreq = 110.0, bodyGainDb = 3.0, presenceDb = 1.5, level = 0.85, durationCap = 3.2),
+    // 7-string — the same steel family, slightly darker for the low B string
+    "guitar7" to PluckTimbre(t60Base = 2.0, pickSoftness = 2, bodyFreq = 95.0, bodyGainDb = 3.5, presenceDb = 1.0, level = 0.85, durationCap = 3.4),
+    // 12-string — lighter-gauge strings: a touch brighter, quicker ring
+    "guitar12" to PluckTimbre(t60Base = 1.5, pickSoftness = 2, bodyFreq = 120.0, bodyGainDb = 2.5, presenceDb = 1.5, level = 0.78, durationCap = 2.6),
+    // bass — soft thumb attack, deep round body, longest sustain
+    "bass" to PluckTimbre(t60Base = 2.6, pickSoftness = 4, bodyFreq = 80.0, bodyGainDb = 5.0, presenceDb = -1.0, level = 0.9, durationCap = 3.8),
+    // ukulele — nylon strings: bright bite, fast decay, small bright body
+    "uke" to PluckTimbre(t60Base = 1.1, pickSoftness = 1, bodyFreq = 190.0, bodyGainDb = 2.5, presenceDb = 2.0, level = 0.8, durationCap = 2.0),
+)
+
+/** [timbre] one of PLUCK_TIMBRES' keys (unknown → "guitar"). */
+fun renderPluckPcm16(freqHz: Double, timbre: String): ShortArray {
+    val t = PLUCK_TIMBRES[timbre] ?: PLUCK_TIMBRES["guitar"]!!
+    val f = freqHz.coerceIn(20.0, 4200.0)
+
+    // natural pitch scaling: low strings ring noticeably longer (real string
+    // behaviour), clamped so a 5-string bass's B0 doesn't ring forever
+    val t60 = (t.t60Base * (220.0 / f).pow(0.35)).coerceIn(0.7, 3.4)
+    val durS = minOf(t60 + 0.7, t.durationCap)
+    val total = (durS * SAMPLE_RATE).toInt()
+
+    // fractional-period loop → the pitch is EXACT at any sample rate
+    val period = SAMPLE_RATE / f
+    val len = kotlin.math.ceil(period).toInt().coerceAtLeast(2)
+    val buf = DoubleArray(len)
+
+    // excitation: a pluck burst — filtered noise (Random with a fixed seed so
+    // the same note always sounds identical — "exact sound for all notes")
+    var acc = 0.0
+    val rnd = Random(freqHz.hashCode())
+    for (i in 0 until len) {
+        var v = rnd.nextDouble() * 2 - 1
+        // pick softness: average the burst over the pick width —
+        // wider = softer, rounder attack (bass thumb vs ukulele bite)
+        if (t.pickSoftness > 1) {
+            var s = 0.0
+            for (k in 0 until t.pickSoftness) s += rnd.nextDouble() * 2 - 1
+            v = (v + s / t.pickSoftness) * 0.5
+        }
+        acc += v
+        buf[i] = v
+    }
+    // remove the burst's DC offset (no speaker-drift thump)
+    val mean = acc / len
+    for (i in 0 until len) buf[i] -= mean
+
+    // per-sample loop gain from the target T60: amplitude(t) = g^(t·f)
+    val g = exp(-6.9078 / (t60 * f))
+
+    val out = FloatArray(total)
+    var w = 0
+    for (i in 0 until total) {
+        // EXACT fractional-delay read: the tap sits `period` samples behind
+        // the write head, so the loop frequency is freqHz to the sample —
+        // no integer-period quantization (which detuned the high strings)
+        val r = w - period + len * 2.0          // keep positive before mod
+        val rFloor = kotlin.math.floor(r)
+        val r0 = rFloor.toLong().mod(len.toLong()).toInt()
+        val r1 = (r0 + 1) % len
+        val frac = r - rFloor
+        val y0 = buf[r0]
+        val y1 = buf[r1]
+        val y = y0 + frac * (y1 - y0)
+        out[i] = y.toFloat()
+        // one-string lowpass + damping update (the Karplus–Strong loop)
+        buf[w] = g * 0.5 * (y0 + y1)
+        w = (w + 1) % len
+    }
+
+    // body resonance + presence shelves colour the family tone
+    var smp = Biquad(SAMPLE_RATE.toDouble(), t.bodyFreq, t.bodyGainDb, 0.9, 0).process(out)
+    smp = Biquad(SAMPLE_RATE.toDouble(), 3200.0, t.presenceDb, 0.9, 2).process(smp)
+
+    // normalize to the timbre level, then a 70 ms tail fade so the buffer
+    // can never end on a click
+    var peak = 0.0f
+    for (v in smp) { val a = kotlin.math.abs(v); if (a > peak) peak = a }
+    val norm = if (peak > 1e-6) t.level / peak else 0.0
+    val fadeN = (0.07 * SAMPLE_RATE).toInt().coerceAtMost(total)
+    val pcm = ShortArray(total)
+    for (i in 0 until total) {
+        var v = smp[i] * norm
+        if (i >= total - fadeN) v *= (total - i).toDouble() / fadeN
+        if (v > 1.0) v = 1.0 else if (v < -1.0) v = -1.0
+        pcm[i] = (v * 32767).toInt().toShort()
+    }
+    return pcm
+}

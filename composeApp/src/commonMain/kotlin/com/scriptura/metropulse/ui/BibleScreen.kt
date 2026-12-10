@@ -512,6 +512,11 @@ class AudioState {
      * the reader switches the whole chapter to the Romanized text that ANY
      * voice reads at its natural 1x rate (the NNRV speed fix). */
     var voiceLatin by mutableStateOf(false)
+    /* per-segment retry guard: a segment that finished implausibly fast gets
+     * ONE re-speak (Romanized for Devanagari, plain retry otherwise) — the
+     * guard key stops the retry from looping forever on a segment the engine
+     * simply cannot read. */
+    var voiceRetrySeg by mutableStateOf("")
 }
 
 /* Chapter text split into TTS-sized chunks (verses kept intact, ≤700 chars)
@@ -587,23 +592,42 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses:
             audio.voiceSeg = seg
             val speakText = if (audio.voiceLatin) latinSegs[seg] else segs[seg]
             val t0 = epochMillis()
-            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
-                ttsSpeak(speakText, langTag, audio.speed) {
-                    if (cont.isActive) cont.resumeWith(kotlin.Result.success(Unit))
+            // WATCHDOG — a wedged TTS engine (failed init, missing voice pack,
+            // an utterance whose completion callback never fires) used to
+            // strand the whole reader: play button on, silence forever. The
+            // segment is given a generous budget — real speech never exceeds
+            // ~8 characters/second at any supported speed, plus 8 s of engine
+            // slack — after which playback advances (the engine still talking
+            // is stopped by the next speak request). Every retry path below
+            // is bounded, so a chapter can never hang.
+            val budgetMs = ((speakText.length * 1000.0 / 8) / audio.speed + 8000.0)
+                .coerceIn(12_000.0, 150_000.0).toLong()
+            kotlinx.coroutines.withTimeoutOrNull(budgetMs) {
+                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+                    ttsSpeak(speakText, langTag, audio.speed) {
+                        if (cont.isActive) cont.resumeWith(kotlin.Result.success(Unit))
+                    }
                 }
             }
             // RACE GUARD (the NNRV "2x faster" bug): a real voice reads at
-            // most ~25 characters/second. If a Devanagari segment finishes
-            // far faster than that, the engine could not read the script and
-            // failed/skipped the utterance — switch the whole chapter to the
-            // Romanized text and RE-SPEAK this segment instead of advancing.
-            if (!audio.voiceLatin && langTag.startsWith("ne") &&
-                segs[seg].length > 80 &&
-                epochMillis() - t0 < segs[seg].length * 1000L / 45
+            // most ~25 characters/second. If a segment finishes far faster
+            // than that, the engine could not read the text and failed or
+            // skipped the utterance — speak this segment again (Latin text
+            // for Devanagari chapters; a plain retry otherwise) instead of
+            // racing ahead. Max 2 retries per segment, then move on.
+            val elapsed = epochMillis() - t0
+            val minRealMs = segs[seg].length * 1000L / 45
+            val retryKey = "${bookId}:${chapter}:${seg}"
+            if (segs[seg].length > 80 && elapsed < minRealMs &&
+                audio.voiceRetrySeg != retryKey
             ) {
-                audio.voiceLatin = true
+                if (langTag.startsWith("ne") && !audio.voiceLatin) {
+                    audio.voiceLatin = true
+                }
+                audio.voiceRetrySeg = retryKey
                 continue
             }
+            audio.voiceRetrySeg = ""
             if (!audio.playing) break
             seg++
             audio.voiceSeg = seg
