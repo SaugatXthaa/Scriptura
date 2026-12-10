@@ -10,6 +10,7 @@ import platform.Foundation.NSDate
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSString
+import platform.Foundation.NSTimeZone
 import platform.Foundation.NSURL
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.create
@@ -24,10 +25,14 @@ import platform.darwin.dispatch_get_main_queue
 
 actual fun epochMillis(): Long = (NSDate().timeIntervalSince1970 * 1000.0).toLong()
 
-/** The device's current timezone offset from UTC in minutes (DST-aware). */
+/** The device's current timezone offset from UTC in minutes (DST-aware).
+ *  Imported class + companion property (the NSTimeZone.defaultTimeZone form
+ *  used across KMP codebases) and the NSDate(timeIntervalSince1970 =)
+ *  constructor — the fully-qualified expression form does not resolve
+ *  companion members against the iOS device klib. */
 actual fun tzOffsetMinutes(ts: Long): Int = runCatching {
-    (platform.Foundation.NSTimeZone.defaultTimeZone.secondsFromGMTForDate(
-        platform.Foundation.NSDate.dateWithTimeIntervalSince1970(ts / 1000.0),
+    (NSTimeZone.defaultTimeZone.secondsFromGMTForDate(
+        NSDate(timeIntervalSince1970 = ts / 1000.0),
     ) / 60).toInt()
 }.getOrDefault(0)
 
