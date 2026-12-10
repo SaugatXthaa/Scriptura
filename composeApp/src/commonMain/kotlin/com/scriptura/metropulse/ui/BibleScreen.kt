@@ -83,6 +83,8 @@ import com.scriptura.metropulse.core.httpDownloadToFile
 import com.scriptura.metropulse.core.ttsSpeak
 import com.scriptura.metropulse.core.ttsStop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /* Bible tab — port of the web reader (u7 + c7 audio player + WH picker):
  * top book/chapter pill, translation picker, single/side-by-side toggle,
@@ -503,6 +505,10 @@ fun BibleScreen(
 
 private const val AUDIO_SPEEDS = "0.75,1,1.25,1.5,2"
 
+/* one chapter recording downloads at a time (single writer into the cache
+ * file — a double-tap on play can never interleave two downloads) */
+private val audioDownloadMutex = Mutex()
+
 /* Audio state hoisted to the screen so playback survives the LazyColumn
  * virtualizing the bar away on long chapters (Psalms 119 etc.). voiceSeg is
  * the device-voice reader's position (segment index into the chapter). */
@@ -734,30 +740,32 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses:
                                 audio.playing = true
                                 if (recordedUrl != null && !voiceFallback) {
                                     scope.launch {
-                                        val cached = cacheFileExists(cacheName)
-                                        if (cached) {
+                                        // the download lock makes double-taps and
+                                        // re-plays safe: the chapter downloads ONCE,
+                                        // never two writers into the same cache file
+                                        val ready = audioDownloadMutex.withLock {
+                                            if (cacheFileExists(cacheName)) true else {
+                                                downloading = true
+                                                downloadProgress = 0f
+                                                val ok = httpDownloadToFile(recordedUrl, cacheName) { p ->
+                                                    downloadProgress = p
+                                                }
+                                                downloading = false
+                                                ok
+                                            }
+                                        }
+                                        // the user may have paused (or the chapter may
+                                        // have changed) while the download ran
+                                        if (!audio.playing) return@launch
+                                        if (ready && cacheFileExists(cacheName)) {
                                             audio.dur = -1f
                                             player.play(cacheBinaryPath(cacheName) ?: return@launch)
                                         } else {
-                                            downloading = true
-                                            downloadProgress = 0f
-                                            val ok = httpDownloadToFile(recordedUrl, cacheName) { p ->
-                                                downloadProgress = p
-                                            }
-                                            downloading = false
-                                            // the user may have paused (or the chapter
-                                            // may have changed) while the download ran
-                                            if (!audio.playing) return@launch
-                                            if (ok && cacheFileExists(cacheName)) {
-                                                audio.dur = -1f
-                                                player.play(cacheBinaryPath(cacheName) ?: return@launch)
-                                            } else {
-                                                // offline (or download failed) and not
-                                                // cached — the chapter still plays: the
-                                                // offline device-voice reader takes over
-                                                voiceFallback = true
-                                                audio.playing = true
-                                            }
+                                            // offline (or download failed) and not
+                                            // cached — the chapter still plays: the
+                                            // offline device-voice reader takes over
+                                            voiceFallback = true
+                                            audio.playing = true
                                         }
                                     }
                                 }
