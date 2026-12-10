@@ -157,14 +157,18 @@ class AgentClient(
             ?: return AgentAction("error", message = "The agent answered in an unexpected format.")
 
         // the prompt demands ONE bare JSON object; tolerate markdown fences
-        // and stray prose around it
-        val json = content.substringBefore("```", content)
-            .let { if (content.contains("```")) it.substringAfter("```").substringAfter("\n") else it }
-            .let { stripped ->
-                val a = stripped.indexOf('{')
-                val b = stripped.lastIndexOf('}')
-                if (a >= 0 && b > a) stripped.substring(a, b + 1) else stripped
-            }
+        // ("```json {…} ```") and stray prose around it
+        val stripped = if (content.contains("```")) {
+            content
+                .substringAfter("```")   // drop the opening fence (and its language tag)
+                .substringAfter('\n')    // drop the rest of that fence line
+                .substringBefore("```")  // drop everything from the closing fence on
+        } else content
+        val json = stripped.let { s ->
+            val a = s.indexOf('{')
+            val b = s.lastIndexOf('}')
+            if (a >= 0 && b > a) s.substring(a, b + 1) else s
+        }
         val node = parseJson(json) ?: return AgentAction(
             "error",
             message = "The agent did not return a JSON action.",
