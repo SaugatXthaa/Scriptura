@@ -86,7 +86,40 @@ actual fun bundledTextAsset(path: String): String? = runCatching {
 private object IosTts {
     val synth = AVSpeechSynthesizer()
     var gen = 0
+    /* strong reference — AVSpeechSynthesizer.delegate is WEAK on the ObjC
+     * side, so a delegate created inline would be garbage-collected and the
+     * didFinish callback (the reader loop's advance signal) could stop
+     * firing mid-chapter. Holding it here keeps callbacks alive. */
+    var activeDelegate: IosTtsDelegate? = null
     fun stop() { runCatching { synth.stopSpeakingAtBoundary(platform.AVFAudio.AVSpeechBoundary.AVSpeechBoundaryImmediate) } }
+}
+
+/* Devanagari-capable voice languages, in fallback priority order. Nepali
+ * first (exact), then any Nepali voice, then Hindi, then the wider
+ * Devanagari-script family. A voice OUTSIDE this list handed Devanagari
+ * text rushes/garbles it — the root cause of the NNRV audio bible racing
+ * at ~2x on devices without a Nepali/Hindi voice. */
+private val DEVANAGARI_VOICE_PREFIXES = listOf("mr", "sa", "mai", "kok", "doi", "bho", "brx")
+
+private fun devanagariVoiceFor(tag: String): AVSpeechSynthesisVoice? {
+    // exact Nepali match only for Nepali tags — a Latin-tag request whose
+    // TEXT is Devanagari must NOT settle for a Latin voice
+    if (tag.startsWith("ne")) {
+        AVSpeechSynthesisVoice.voiceWithLanguage(tag)?.let { return it }
+        AVSpeechSynthesisVoice.voiceWithLanguage("hi-IN")?.let { return it }
+    }
+    val all = runCatching {
+        // the device/simulator kbundles type the NSArray return differently
+        // (List<AVSpeechSynthesisVoice> vs List<*>) — filterIsInstance
+        // compiles under both typings
+        AVSpeechSynthesisVoice.speechVoices().filterIsInstance<AVSpeechSynthesisVoice>()
+    }.getOrDefault(emptyList())
+    if (tag.startsWith("ne")) all.firstOrNull { it.language.startsWith("ne") }?.let { return it }
+    all.firstOrNull { it.language.startsWith("hi") }?.let { return it }
+    for (prefix in DEVANAGARI_VOICE_PREFIXES) {
+        all.firstOrNull { it.language.startsWith(prefix) }?.let { return it }
+    }
+    return null
 }
 
 private class IosTtsDelegate(private val gen: Int, private val onDone: (Int) -> Unit) :
@@ -110,33 +143,25 @@ private class IosTtsDelegate(private val gen: Int, private val onDone: (Int) -> 
 actual fun ttsSpeak(text: String, langTag: String, rate: Float, onDone: (() -> Unit)?) {
     try {
         IosTts.stop()
-        val utterance = AVSpeechUtterance(string = text)
         val tag = langTag.ifBlank { "en-US" }
-        var voice = AVSpeechSynthesisVoice.voiceWithLanguage(tag)
-        if (voice == null && tag.startsWith("ne")) {
-            // No Nepali voice installed — iOS otherwise drops every
-            // Devanagari letter and speaks the punctuation names ("comma …
-            // question mark") instead of the verse. A Devanagari voice (Hindi)
-            // still READS the chapter, so fall back to it (the NNRV fix).
-            voice = AVSpeechSynthesisVoice.voiceWithLanguage("hi-IN")
-            if (voice == null) {
-                runCatching {
-                    // the device/simulator kbundles type the NSArray return
-                    // differently (List<AVSpeechSynthesisVoice> vs List<*>) —
-                    // filterIsInstance compiles under both typings
-                    val all = AVSpeechSynthesisVoice.speechVoices()
-                        .filterIsInstance<AVSpeechSynthesisVoice>()
-                    voice = all.firstOrNull { it.language.startsWith("ne") }
-                        ?: all.firstOrNull { it.language.startsWith("hi") }
-                }
-            }
-        }
+        // Devanagari content needs a Devanagari voice. When the device has
+        // NONE (no Nepali, no Hindi, no other Devanagari-script voice), the
+        // default voice cannot read the script — it rushes/garbles the verse
+        // so the chapter plays ~2x fast (the NNRV audio bible bug). Feeding
+        // the engine the Romanized text instead lets ANY installed voice
+        // read every word at its natural 1x rate.
+        val needsDevanagari = tag.startsWith("ne") || text.any { it in '\u0900'..'\u097F' }
+        val voice = if (needsDevanagari) devanagariVoiceFor(tag) else AVSpeechSynthesisVoice.voiceWithLanguage(tag)
+        val speakText = if (needsDevanagari && voice == null) devanagariToLatin(text) else text
+        val utterance = AVSpeechUtterance(string = speakText)
         utterance.voice = voice
         // documented AVSpeech constants: default 0.5, min 0.0, max 1.0
         utterance.rate = (0.5f * rate).coerceIn(0.0f, 1.0f)
         IosTts.gen++
         val myGen = IosTts.gen
-        IosTts.synth.delegate = IosTtsDelegate(myGen) { g -> if (g == IosTts.gen) onDone?.invoke() }
+        val delegate = IosTtsDelegate(myGen) { g -> if (g == IosTts.gen) onDone?.invoke() }
+        IosTts.activeDelegate = delegate
+        IosTts.synth.delegate = delegate
         IosTts.synth.speakUtterance(utterance)
     } catch (_: Exception) {
         onDone?.invoke()

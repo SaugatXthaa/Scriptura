@@ -10,8 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,6 +82,17 @@ private val ART_VIS_H: Map<String, Double> = mapOf(
  * guard shrinks it so labels never overlap each other (12-string). */
 private const val REFERENCE_PEG_DP = 435.0 * 0.115
 
+/* The calibrated VISIBLE-headstock height (dp) every instrument renders at —
+ * the 6-string reference size (IMG_6254). The 12-string overrides it: its six
+ * labels per side run deep into the footer zone, so it renders a LITTLE
+ * TALLER (user: "fix 12 string guitar tuner head to show little more up …
+ * increase the height of guitar tuner logo only for 12 strings not others")
+ * which lifts the whole headstock and every label clear of the floating tab
+ * bar while the canvas stays pinned to the screen bottom (down-end alignment
+ * unchanged). Inline tuner mode only — the full-page heads keep 435dp. */
+private const val REFERENCE_VIS_H = 435.0
+private val VIS_H_CAP: Map<String, Double> = mapOf("guitar12" to 500.0)
+
 /* Transparent side margins of each headstock artwork, (left, right) as
  * fractions of the image WIDTH (measured from the decoded artwork's alpha
  * channel). The Gibson guitar/bass artwork fills its canvas edge-to-edge —
@@ -147,7 +159,8 @@ fun TunerGauge(
     val textMeasurer = rememberTextMeasurer()
     // the gauge is a black instrument display in BOTH themes (reference) —
     // its internal palette never changes, so the light table is pinned here
-    val gc = remember { tunerColors(false) }
+    // (pal "cold" explicit: the gauge internals are identical in every palette)
+    val gc = tunerColors(false, pal = "cold")
     val dyn = remember { mutableStateOf(GaugeDyn(cents, inTune, off, freqText, statusText, statusFill, stringLabel)) }
     // publish after every successful composition — the draw phase reads the
     // state, so a new tick invalidates ONLY the draw, never the geometry cache
@@ -398,11 +411,13 @@ fun HeadsSection(
         var s = pegSzFor(stageH)
         var h = stageH
         repeat(2) {
-            // the visible headstock gets the calibrated 435dp reference size —
-            // width-fit guard divides by the VISIBLE aspect; the canvas height
-            // is visH / visHf, keeping every label glued to its peg
+            // the visible headstock gets the calibrated reference size — the
+            // 12-string uses its own taller cap (inline only); width-fit guard
+            // divides by the VISIBLE aspect; the canvas height is vis / visHf,
+            // keeping every label glued to its peg
             val maxVisH = ((stageW - 2 * (s + 9) - 8) / visAspect).coerceAtLeast(120.0)
-            h = minOf(stageH, 435.0, maxVisH) / visHf
+            val visCap = if (fullPage) REFERENCE_VIS_H else (VIS_H_CAP[instKey] ?: REFERENCE_VIS_H)
+            h = minOf(stageH, visCap, maxVisH) / visHf
             s = pegSzFor(h)
         }
         var effArtH = h
@@ -424,10 +439,24 @@ fun HeadsSection(
         val insetLDp = artW * insetLFrac
         val insetRDp = artW * insetRFrac
 
-        Box(Modifier.height(effArtH.dp), contentAlignment = Alignment.Center) {
+        // REQUIRED size: the artwork canvas (visible height ÷ the artwork's
+        // transparent-top fraction) is TALLER than the stage for the 12-string
+        // (649dp canvas in a ~575dp stage). Plain Modifier.height() silently
+        // COERCES the box back to the stage height — the artwork then rendered
+        // ~50-75dp smaller than calibrated AND the labels, still offset by the
+        // UN-coerced canvas fractions, slid ~75dp below their pegs into the
+        // bottom tab bar (the user's "string name and guitar head below of the
+        // bottom tab pils", 12-string only). requiredHeight/requiredWidth
+        // enforce the true canvas size regardless of the incoming constraints:
+        // the transparent top simply overflows above the stage, the artwork
+        // keeps its calibrated size, and every label sits exactly on its peg.
+        Box(
+            Modifier.requiredHeight(effArtH.dp).requiredWidth(artW.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             val bmp = artBaseKey?.let { HeadImages.bitmap(it) }
             if (bmp != null) {
-                Box(Modifier.height(effArtH.dp).width(artW.dp)) {
+                Box(Modifier.requiredHeight(effArtH.dp).requiredWidth(artW.dp)) {
                     Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     if (instKey == "guitar6" || instKey == "bass4") {
                         val prefix = if (instKey == "guitar6") "gibson_guitar_" else "gibson_bass_"
@@ -444,7 +473,7 @@ fun HeadsSection(
                     }
                 }
             } else {
-                DrawnHeadFallback(Modifier.height(effArtH.dp).width(artW.dp))
+                DrawnHeadFallback(Modifier.requiredHeight(effArtH.dp).requiredWidth(artW.dp))
             }
 
             // side string pegs — white rounded squares, orange when active

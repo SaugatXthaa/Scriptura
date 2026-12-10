@@ -72,6 +72,8 @@ import com.scriptura.metropulse.core.copyToClipboard
 import com.scriptura.metropulse.core.shareText
 import com.scriptura.metropulse.core.crossRefsFor
 import com.scriptura.metropulse.core.scripturaTheme
+import com.scriptura.metropulse.core.devanagariToLatin
+import com.scriptura.metropulse.core.epochMillis
 import com.scriptura.metropulse.core.ttsSpeak
 import com.scriptura.metropulse.core.ttsStop
 
@@ -504,6 +506,12 @@ class AudioState {
     var dur by mutableStateOf(-1f)
     var speed by mutableStateOf(1f)
     var voiceSeg by mutableStateOf(0)
+    /* self-healing reader flag: when the device's voice cannot actually read
+     * Devanagari (no Nepali/Hindi voice installed — utterances then fail or
+     * finish instantly, so the chapter races by at ~2x with verses skipped),
+     * the reader switches the whole chapter to the Romanized text that ANY
+     * voice reads at its natural 1x rate (the NNRV speed fix). */
+    var voiceLatin by mutableStateOf(false)
 }
 
 /* Chapter text split into TTS-sized chunks (verses kept intact, ≤700 chars)
@@ -554,6 +562,7 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses:
     if (!voice) return
 
     val segs = remember(transId, bookId, chapter, verses) { voiceSegments(verses) }
+    val latinSegs = remember(segs) { segs.map { devanagariToLatin(it) } }
     val langTag = if (translation(transId).nepali) "ne-NP" else "en-US"
 
     LaunchedEffect(bookId, chapter, transId) {
@@ -563,6 +572,7 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses:
         audio.pos = 0f
         audio.dur = -1f
         audio.voiceSeg = 0
+        audio.voiceLatin = false
     }
 
     // leaving the screen (or virtualizing the bar away) must silence the voice
@@ -575,10 +585,24 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses:
         var seg = audio.voiceSeg.coerceIn(0, segs.lastIndex)
         while (audio.playing && seg <= segs.lastIndex) {
             audio.voiceSeg = seg
+            val speakText = if (audio.voiceLatin) latinSegs[seg] else segs[seg]
+            val t0 = epochMillis()
             kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
-                ttsSpeak(segs[seg], langTag, audio.speed) {
+                ttsSpeak(speakText, langTag, audio.speed) {
                     if (cont.isActive) cont.resumeWith(kotlin.Result.success(Unit))
                 }
+            }
+            // RACE GUARD (the NNRV "2x faster" bug): a real voice reads at
+            // most ~25 characters/second. If a Devanagari segment finishes
+            // far faster than that, the engine could not read the script and
+            // failed/skipped the utterance — switch the whole chapter to the
+            // Romanized text and RE-SPEAK this segment instead of advancing.
+            if (!audio.voiceLatin && langTag.startsWith("ne") &&
+                segs[seg].length > 80 &&
+                epochMillis() - t0 < segs[seg].length * 1000L / 45
+            ) {
+                audio.voiceLatin = true
+                continue
             }
             if (!audio.playing) break
             seg++

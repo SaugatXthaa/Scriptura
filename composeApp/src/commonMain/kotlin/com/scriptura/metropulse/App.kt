@@ -47,6 +47,7 @@ import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.LocalScriptura
+import com.scriptura.metropulse.core.LocalMetroPal
 import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.tuner.TunerController
 import com.scriptura.metropulse.ui.AppHeader
@@ -116,6 +117,11 @@ fun App() {
     val scope = rememberCoroutineScope()
 
     var dark by remember { mutableStateOf(settings.getString("sc_theme")?.toBooleanStrictOrNull() ?: true) }
+    // the App Theme PALETTE (Settings' COLD BLUES / METAL chips) — provided
+    // app-wide through LocalMetroPal so EVERY tab, the settings screen and all
+    // option surfaces follow the palette, exactly like the LIGHT/DARK mode
+    // already does (the palette used to reach only the metronome dial)
+    var pal by remember { mutableStateOf(settings.getString("pal") ?: "cold") }
 
     /* Crash black box report from the previous run — shown once, cleared on
      * dismiss. Null on every normal launch, so the UI is untouched unless the
@@ -140,7 +146,7 @@ fun App() {
     var sidebarOpen by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf(AppScreen.MAIN) }
 
-    val theme = scripturaTheme(dark)
+    val theme = scripturaTheme(dark, pal)
 
     /* In-app OTA updates — DEFERRED so the forensic timeline can never
      * confuse the update check with startup rendering, and so the app's
@@ -193,6 +199,11 @@ fun App() {
         dark = v
     }
 
+    fun setPal(v: String) {
+        settings.putString("pal", v)
+        pal = v
+    }
+
     // Real Liquid Glass frost (iOS 26): mirror the app content into an
     // offscreen GraphicsLayer every frame; floating glass chrome (the tab
     // bar) draws a blurred copy of that layer behind its translucent fill —
@@ -200,6 +211,7 @@ fun App() {
     val (glassBackdrop, frostRecorder) = rememberGlassBackdrop()
     androidx.compose.runtime.CompositionLocalProvider(
         LocalScriptura provides theme,
+        LocalMetroPal provides pal,
         LocalGlassBackdrop provides glassBackdrop,
     ) {
         // statusBarsPadding keeps ALL tab content (top bars, option pills,
@@ -259,6 +271,7 @@ fun App() {
                                     store, dark,
                                     onClose = { screen = AppScreen.MAIN },
                                     onSetDark = ::setDark,
+                                    onSetPal = ::setPal,
                                     onOpenChapter = ::openChapter,
                                 )
                                 AppScreen.SEARCH -> SearchOverlay(

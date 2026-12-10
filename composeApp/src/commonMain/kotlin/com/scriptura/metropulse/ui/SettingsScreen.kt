@@ -64,6 +64,7 @@ fun SettingsScreen(
     dark: Boolean,
     onClose: () -> Unit,
     onSetDark: (Boolean) -> Unit,
+    onSetPal: (String) -> Unit,
     onOpenChapter: (String, Int) -> Unit,
 ) {
     scripturaTheme(dark)
@@ -197,6 +198,12 @@ SettingsDivider()
                             .clickable {
                                 metroPal = id
                                 store.putString("pal", id)
+                                // drives the WHOLE app (every tab, settings and
+                                // all options) through the App-root palette —
+                                // the old code only wrote a key the metronome
+                                // read, so COLD BLUES / METAL changed nothing
+                                // outside the metronome dial
+                                onSetPal(id)
                             }
                             .padding(vertical = 10.dp, horizontal = 6.dp),
                         horizontalArrangement = Arrangement.Center,

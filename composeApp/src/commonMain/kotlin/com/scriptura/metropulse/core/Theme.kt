@@ -1,5 +1,7 @@
 package com.scriptura.metropulse.core
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 
 /* MetroPulse palettes — ported from the web app THEMES + METAL overrides.
@@ -140,4 +142,23 @@ private val TUNER_DARK = TunerPalette(
     mint = Color(0xFF4ECDA2),
 )
 
-fun tunerColors(dark: Boolean): TunerPalette = if (dark) TUNER_DARK else TUNER_LIGHT
+@Composable
+@ReadOnlyComposable
+fun tunerColors(dark: Boolean, pal: String? = null): TunerPalette {
+    val base = if (dark) TUNER_DARK else TUNER_LIGHT
+    // the selected App Theme palette ("cold" | "metal") — the whole Guitar
+    // tab (tuner, heads, pickers) follows it like every other screen; only
+    // the page/surface tints shift for METAL, the gauge internals, arcs,
+    // indicators and the calibration geometry never change
+    val p = pal ?: LocalMetroPal.current
+    if (p != "metal") return base
+    return if (dark) base.copy(
+        pageBg = Color(0xFF10151B),
+        pillBg = Color(0xFF1A212B),
+        pegBg = Color(0xFF232C36),
+        sheetBg = Color(0xFF10151B),
+        sheetCard = Color(0xFF181F27),
+    ) else base.copy(
+        pageBg = Color(0xFFECEEF1),
+    )
+}

@@ -133,17 +133,32 @@ private object AndroidTts {
             val locale = java.util.Locale.forLanguageTag(langTag.ifBlank { "en" })
             // Devanagari coverage: engines without a Nepali voice drop every
             // letter and ANNOUNCE punctuation names ("comma … question mark")
-            // instead of reading the verse. When Nepali is missing, fall back
-            // to Hindi — a Devanagari voice that ships far more often — so
-            // Nepali chapters are actually READ (the NNRV audio bible fix).
-            val chosen = if (langTag.startsWith("ne")) {
-                val avail = tts.isLanguageAvailable(locale)
-                if (avail >= android.speech.tts.TextToSpeech.LANG_AVAILABLE) {
-                    locale
-                } else {
-                    val hi = java.util.Locale("hi", "IN")
-                    if (tts.isLanguageAvailable(hi) >= android.speech.tts.TextToSpeech.LANG_AVAILABLE) hi else locale
-                }
+            // instead of reading the verse — or fail the utterance instantly,
+            // so the chapter races by at ~2x speed with most verses skipped
+            // (the NNRV audio bible bug). Walk the Devanagari-script family
+            // from most to least specific; when the device has NONE of them,
+            // speak the Romanized text so ANY installed voice reads every
+            // word at its natural 1x rate.
+            var speakText = text
+            val chosen: java.util.Locale = if (langTag.startsWith("ne") ||
+                text.any { it in '\u0900'..'\u097F' }) {
+                val chain = listOf(
+                    locale,
+                    java.util.Locale("hi", "IN"),
+                    java.util.Locale("mr", "IN"),
+                    java.util.Locale("sa", "IN"),
+                    java.util.Locale("mai", "IN"),
+                    java.util.Locale("kok", "IN"),
+                    java.util.Locale("doi", "IN"),
+                    java.util.Locale("bho", "IN"),
+                    java.util.Locale("brx", "IN"),
+                )
+                chain.firstOrNull { tts.isLanguageAvailable(it) >= android.speech.tts.TextToSpeech.LANG_AVAILABLE }
+                    ?: run {
+                        // no Devanagari voice at all — transliterate
+                        speakText = devanagariToLatin(text)
+                        java.util.Locale.getDefault()
+                    }
             } else locale
             tts.language = chosen
             tts.setSpeechRate(rate)
@@ -151,7 +166,7 @@ private object AndroidTts {
             val id = "scriptura-tts-$seq"
             if (onDone != null) doneCallbacks[id] = onDone
             val params = android.os.Bundle()
-            tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, params, id)
+            tts.speak(speakText, android.speech.tts.TextToSpeech.QUEUE_FLUSH, params, id)
         } catch (_: Exception) {
             onDone?.invoke()
         }
