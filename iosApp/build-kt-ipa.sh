@@ -65,6 +65,12 @@ if [ -d "$HERE/Resources/bible" ]; then
   cp "$HERE/Resources/bible/"*.json "$APP/bible/"
   echo "  bundled bible packs: $(ls "$APP/bible" | wc -l | tr -d ' ') files, $(du -sh "$APP/bible" | cut -f1)"
 fi
+# real tuner reference tones (NSBundle.mainBundle/tuner/*.pcm)
+if [ -d "$HERE/Resources/tuner" ]; then
+  mkdir -p "$APP/tuner"
+  cp "$HERE/Resources/tuner/"*.pcm "$APP/tuner/"
+  echo "  bundled tuner notes: $(ls "$APP/tuner" | wc -l | tr -d ' ') files, $(du -sh "$APP/tuner" | cut -f1)"
+fi
 
 if [ "$ADHOC" = "1" ]; then
   echo "▸ ad-hoc signing (simulator/sideload fallback)"
