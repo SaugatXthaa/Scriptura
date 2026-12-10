@@ -2,7 +2,8 @@ package com.scriptura.metropulse.core
 
 /* Persistent state for the Scriptura app — mirrors the web app's localStorage
  * keys (bible_progress_v2, bookmarks, verse_notes, verse_highlights,
- * prayer_reminders, chat_profile, bible_studies …). Backed by SettingsStore. */
+ * prayer_reminders …). Backed by SettingsStore. The calling/messaging
+ * stores (chat_profile, bible_studies) were removed with the feature. */
 
 class ScripturaStore(private val kv: SettingsStore) {
 
@@ -119,33 +120,6 @@ class ScripturaStore(private val kv: SettingsStore) {
         kv.putString("prayer_reminders", list.joinToString("\u0001") { "${it.id}\u0002${it.time}\u0002${it.label}\u0002${if (it.enabled) "1" else "0"}" })
     }
 
-    /* ── Bible study sessions (Group Call tab) ─────────────────────────── */
-
-    fun studySessions(): List<StudySession> =
-        kv.getString("bible_studies")?.split("\u0001")?.filter { it.isNotBlank() }?.mapNotNull { raw ->
-            val p = raw.split("\u0002")
-            if (p.size >= 6) StudySession(p[0], p[1], p[2], p[3], p[4], p[5]) else null
-        } ?: emptyList()
-
-    fun addStudySession(s: StudySession) {
-        val list = studySessions().toMutableList()
-        list.add(0, s)
-        kv.putString("bible_studies", list.joinToString("\u0001") { "${it.id}\u0002${it.title}\u0002${it.description}\u0002${it.date}\u0002${it.time}\u0002${it.callUrl}" })
-    }
-
-    /* ── Chat profile (Friends/Chats) ──────────────────────────────────── */
-
-    fun chatProfile(): ChatProfile? {
-        val raw = kv.getString("chat_profile") ?: return null
-        val p = raw.split("\u0002")
-        if (p.size < 2) return null
-        return ChatProfile(p[0], p[1], p.getOrElse(2) { "" }, p.getOrElse(3) { "0" }.toIntOrNull() ?: 0)
-    }
-
-    fun saveChatProfile(p: ChatProfile) {
-        kv.putString("chat_profile", "${p.username}\u0002${p.displayName}\u0002${p.status}\u0002${p.colorIndex}")
-    }
-
     /* ── Prayer requests list ──────────────────────────────────────────── */
 
     fun prayerRequests(): List<String> =
@@ -245,17 +219,6 @@ data class Bookmark(
 )
 
 data class PrayerReminder(val id: Long, val time: String, val label: String, val enabled: Boolean)
-
-data class StudySession(
-    val id: String,
-    val title: String,
-    val description: String,
-    val date: String,
-    val time: String,
-    val callUrl: String,
-)
-
-data class ChatProfile(val username: String, val displayName: String, val status: String, val colorIndex: Int)
 
 /* A free-standing note on the Notes page: title + body, stamped with the
  * date/day it was created and last touched, and optionally INSIDE another

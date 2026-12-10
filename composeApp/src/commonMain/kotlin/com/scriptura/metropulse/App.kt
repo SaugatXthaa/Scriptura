@@ -60,21 +60,15 @@ import com.scriptura.metropulse.ui.LocalGlassBackdrop
 import com.scriptura.metropulse.ui.rememberGlassBackdrop
 import com.scriptura.metropulse.ui.SearchOverlay
 import com.scriptura.metropulse.ui.SettingsScreen
-import com.scriptura.metropulse.ui.CallScreen
-import com.scriptura.metropulse.ui.ChatsScreen
 import com.scriptura.metropulse.ui.FavoritesScreen
-import com.scriptura.metropulse.ui.FriendsScreen
 import com.scriptura.metropulse.ui.GuitarScreen
 import com.scriptura.metropulse.ui.HomeScreen
 import com.scriptura.metropulse.ui.NotesScreen
 import com.scriptura.metropulse.ui.PrayerScreen
 import com.scriptura.metropulse.ui.ScBibleIcon
-import com.scriptura.metropulse.ui.ScChatsIcon
-import com.scriptura.metropulse.ui.ScFriendsIcon
 import com.scriptura.metropulse.ui.ScGuitarIcon
 import com.scriptura.metropulse.ui.ScHomeIcon
 import com.scriptura.metropulse.ui.ScSongsIcon
-import com.scriptura.metropulse.ui.ScVideoIcon
 import com.scriptura.metropulse.ui.SongsScreen
 import com.scriptura.metropulse.update.BuildInfo
 import com.scriptura.metropulse.update.UpdateCenter
@@ -82,8 +76,10 @@ import com.scriptura.metropulse.update.UpdateStatus
 import kotlinx.coroutines.launch
 
 /* Scriptura — the full app, ported from the web version
- * (https://scriptura-app.onrender.com). Seven bottom tabs exactly like the
- * web: Home · Bible · Songs · Friends · Chats · Call · Guitar. The Guitar tab
+ * (https://scriptura-app.onrender.com). Four bottom tabs:
+ * Home · Bible · Songs · Guitar. The calling and messaging features
+ * (Friends / Chats / Call) were removed at the user's request, along with
+ * their options in the floating pill bar. The Guitar tab
  * hosts the tuner (with the untouched guitar heads), the chord library and
  * the MetroPulse metronome. Dark Scriptura theme (deep navy + gold) by
  * default, matching the reference screenshots. */
@@ -92,9 +88,6 @@ private enum class AppTab(val id: String, val label: String, val icon: @Composab
     DAILY("daily", "Home", { m2, c2 -> ScHomeIcon(m2, c2) }),
     READ("read", "Bible", { m2, c2 -> ScBibleIcon(m2, c2) }),
     SONGS("songs", "Songs", { m2, c2 -> ScSongsIcon(m2, c2) }),
-    FRIENDS("friends", "Friends", { m2, c2 -> ScFriendsIcon(m2, c2) }),
-    CHATS("chats", "Chats", { m2, c2 -> ScChatsIcon(m2, c2) }),
-    VIDEO("video", "Call", { m2, c2 -> ScVideoIcon(m2, c2) }),
     GUITAR("guitar", "Guitar", { m2, c2 -> ScGuitarIcon(m2, c2) }),
 }
 
@@ -313,9 +306,6 @@ fun App() {
                                         )
                                     }
                                     AppTab.SONGS -> SongsScreen(store, dark)
-                                    AppTab.FRIENDS -> FriendsScreen(store, dark, onStartChat = { tab = AppTab.CHATS })
-                                    AppTab.CHATS -> ChatsScreen(store, dark)
-                                    AppTab.VIDEO -> CallScreen(store, dark)
                                     AppTab.GUITAR -> GuitarScreen(guitarView, tunerController, engine, settings)
                                 }
                             }
@@ -342,9 +332,10 @@ fun App() {
         }
 
         // ── floating Liquid Glass tab bar (iOS 26 App-Store style) ──
-        // Same seven tabs, same click logic as before — now a translucent
-        // glass capsule with a lifted lens on the selected tab, overlaying
-        // the content instead of being a flat footer strip.
+        // Four tabs (Friends / Chats / Call removed), same click logic as
+        // before — a translucent glass capsule with a lifted lens on the
+        // selected tab, overlaying the content instead of being a flat
+        // footer strip.
         GlassTabBar(
             tabs = AppTab.entries.map { t -> GlassTab(t.label, t.icon) },
             selected = if (overlay == Overlay.NONE && screen == AppScreen.MAIN) tab.ordinal else -1,

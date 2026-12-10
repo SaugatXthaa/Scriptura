@@ -1,9 +1,12 @@
 package com.scriptura.metropulse.update
 
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.refTo
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.Foundation.NSData
 import platform.Foundation.NSError
+import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSMutableURLRequest
 import platform.Foundation.NSString
 import platform.Foundation.NSURL
@@ -61,6 +64,58 @@ actual suspend fun httpGetString(url: String, readTimeoutMs: Int): String? =
             runCatching { cont.resume(null) }
         }
     }
+
+@OptIn(ExperimentalForeignApi::class)
+actual suspend fun httpPostString(
+    url: String,
+    body: String,
+    contentType: String,
+    bearerToken: String?,
+    readTimeoutMs: Int,
+): String? = suspendCancellableCoroutine { cont ->
+    try {
+        val nsUrl = NSURL.URLWithString(url)
+        if (nsUrl == null) {
+            cont.resume(null)
+            return@suspendCancellableCoroutine
+        }
+        val payload = memScoped {
+            val bytes = body.encodeToByteArray()
+            NSData.create(bytes = bytes.refTo(0), length = bytes.size.toULong())
+        }
+        val request = NSMutableURLRequest.requestWithURL(nsUrl).apply {
+            setTimeoutInterval(readTimeoutMs / 1000.0)
+            setHTTPMethod("POST")
+            setHTTPHeaderField("Content-Type", contentType)
+            setHTTPHeaderField("Accept", "application/json")
+            setHTTPHeaderField("User-Agent", "MetroPulse-TunerAgent/1.0")
+            if (!bearerToken.isNullOrEmpty()) {
+                setHTTPHeaderField("Authorization", "Bearer $bearerToken")
+            }
+            setHTTPBody(payload)
+        }
+        val session = NSURLSession.sharedSession
+        val task = session.dataTaskWithRequest(
+            request = request,
+            completionHandler = { data, response, _ ->
+                val ok = (response as? NSHTTPURLResponse)?.statusCode?.let { it in 200..299 } ?: false
+                val text = if (ok) data?.let {
+                    NSString.create(data = it, encoding = NSUTF8StringEncoding)
+                }?.toString() else null
+                // resuming twice (completion racing cancellation) throws —
+                // swallow it; a cancelled continuation must not take the
+                // app down
+                runCatching { cont.resume(text) }
+            },
+        )
+        cont.invokeOnCancellation {
+            runCatching { task.cancel() }
+        }
+        task.resume()
+    } catch (_: Throwable) {
+        runCatching { cont.resume(null) }
+    }
+}
 
 actual suspend fun performUpdateInstall(releaseUrl: String, apkUrl: String): String? {
     openInBrowser(releaseUrl)

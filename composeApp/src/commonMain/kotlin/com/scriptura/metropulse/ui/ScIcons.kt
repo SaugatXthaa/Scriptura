@@ -15,8 +15,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 
 /* Scriptura app icons — hand-drawn 24×24 vector paths matching the web app's
- * Lucide-style inline SVGs (home, book-open, music, users, message-circle,
- * video, guitar …). Stroke-based so they tint cleanly in both themes.
+ * Lucide-style inline SVGs (home, book-open, music, users, guitar …).
+ * Stroke-based so they tint cleanly in both themes.
  * Path strokes run through [pathBlock]; direct draws (circles, rects) go
  * through [block] so each runs on the right receiver. */
 
@@ -78,23 +78,6 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
             cubicTo(19.8f, 15f, 21.2f, 16.9f, 21.2f, 20f)
         }, c, style = scStroke(),
     )
-})
-
-@Composable fun ScChatsIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(21f, 11.6f)
-    cubicTo(21f, 16.3f, 16.9f, 20f, 12f, 20f)
-    cubicTo(10.6f, 20f, 9.3f, 19.7f, 8.1f, 19.2f)
-    lineTo(3.2f, 20.6f); lineTo(4.6f, 16.2f)
-    cubicTo(3.6f, 14.9f, 3f, 13.3f, 3f, 11.6f)
-    cubicTo(3f, 6.9f, 7.1f, 3.2f, 12f, 3.2f)
-    cubicTo(16.9f, 3.2f, 21f, 6.9f, 21f, 11.6f)
-    close()
-})
-
-@Composable fun ScVideoIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(15.5f, 10.5f); lineTo(21.5f, 7f); lineTo(21.5f, 17f); lineTo(15.5f, 13.5f); close()
-}, {
-    drawRoundRect(c, topLeft = Offset(2.5f, 6f), size = Size(13f, 12f), cornerRadius = CornerRadius(2.5f), style = scStroke())
 })
 
 @Composable fun ScGuitarIcon(m: Modifier, c: Color) = scDraw(m, c, {

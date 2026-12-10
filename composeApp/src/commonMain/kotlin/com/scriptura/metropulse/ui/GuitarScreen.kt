@@ -80,7 +80,7 @@ fun GuitarScreen(
                         .then(if (full) Modifier else Modifier.padding(bottom = 78.dp)),
                 ) { ChordsScreen(full = full, onToggleFull = { full = !full }) }
                 "metronome" -> MetronomeScreen(engine, settings, full = full, onToggleFull = { full = !full })
-                else -> TunerScreen(tunerController, engine)
+                else -> TunerScreen(tunerController, engine, settings)
             }
         }
     }

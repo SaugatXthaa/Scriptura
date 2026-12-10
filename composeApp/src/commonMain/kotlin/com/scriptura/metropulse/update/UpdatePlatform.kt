@@ -7,6 +7,17 @@ package com.scriptura.metropulse.update
  *  more headroom on slow mobile networks than small API calls. */
 expect suspend fun httpGetString(url: String, readTimeoutMs: Int): String?
 
+/** POSTs [body] (UTF-8 text, usually JSON) to [url] and returns the response
+ *  body text, or null on failure. Used by the tuner's AI agent client
+ *  (OpenAI-compatible chat-completions endpoints). */
+expect suspend fun httpPostString(
+    url: String,
+    body: String,
+    contentType: String = "application/json",
+    bearerToken: String? = null,
+    readTimeoutMs: Int = 30_000,
+): String?
+
 /**
  * Installs the update.
  * Android — downloads [apkUrl] to app storage and opens the system installer.

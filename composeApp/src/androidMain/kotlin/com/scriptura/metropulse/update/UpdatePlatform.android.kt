@@ -24,6 +24,32 @@ actual suspend fun httpGetString(url: String, readTimeoutMs: Int): String? = wit
     }.getOrNull()
 }
 
+actual suspend fun httpPostString(
+    url: String,
+    body: String,
+    contentType: String,
+    bearerToken: String?,
+    readTimeoutMs: Int,
+): String? = withContext(Dispatchers.IO) {
+    runCatching {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.requestMethod = "POST"
+        c.connectTimeout = 12_000
+        c.readTimeout = readTimeoutMs
+        c.doOutput = true
+        c.instanceFollowRedirects = true
+        c.setRequestProperty("Content-Type", contentType)
+        c.setRequestProperty("Accept", "application/json")
+        c.setRequestProperty("User-Agent", "MetroPulse-TunerAgent/1.0")
+        if (!bearerToken.isNullOrEmpty()) {
+            c.setRequestProperty("Authorization", "Bearer $bearerToken")
+        }
+        c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        if (c.responseCode !in 200..299) null
+        else c.inputStream.bufferedReader().use { it.readText() }
+    }.getOrNull()
+}
+
 actual suspend fun performUpdateInstall(releaseUrl: String, apkUrl: String): String? =
     withContext(Dispatchers.IO) {
         runCatching {
