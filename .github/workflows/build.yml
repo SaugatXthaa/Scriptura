@@ -112,7 +112,7 @@ jobs:
         # Gradle/Kotlin daemon heaps and disable parallel native compilation
         # so the peak memory of the single framework link stays inside the box
         env:
-          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx1g -XX:MaxMetaspaceSize=512m -Dkotlin.daemon.jvm.options=-Xmx1500m"
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx1g -XX:MaxMetaspaceSize=512m -Dkotlin.daemon.jvm.options=-Xmx4g"
         run: gradle :composeApp:linkReleaseFrameworkIosArm64 -Pkotlin.native.parallelTasks=false --stacktrace
 
       # ── Fully signed IPA ────────────────────────────────────────────────
@@ -199,7 +199,7 @@ jobs:
       # framework, nothing left for a signing tool to corrupt.
       - name: Build Kotlin/Native executable (framework-free variant)
         env:
-          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx1g -XX:MaxMetaspaceSize=512m -Dkotlin.daemon.jvm.options=-Xmx1500m"
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx1g -XX:MaxMetaspaceSize=512m -Dkotlin.daemon.jvm.options=-Xmx4g"
         run: gradle :composeApp:linkReleaseExecutableIosArm64 -Pkotlin.native.parallelTasks=false --stacktrace
 
       - name: Pack framework-free kt IPA (single binary)
