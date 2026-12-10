@@ -107,7 +107,13 @@ jobs:
           grep -n "BUILD_ID" "$FILE"
 
       - name: Build Kotlin/Native framework (iOS device, arm64)
-        run: gradle :composeApp:linkReleaseFrameworkIosArm64 --stacktrace
+        # the 7GB macOS runner was dying (VM killed mid-compile, job reported
+        # "cancelled" with no logs) once the app grew past v1.20 — cap the
+        # Gradle/Kotlin daemon heaps and disable parallel native compilation
+        # so the peak memory of the single framework link stays inside the box
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx1g -XX:MaxMetaspaceSize=512m -Dkotlin.daemon.jvm.options=-Xmx1500m"
+        run: gradle :composeApp:linkReleaseFrameworkIosArm64 -Pkotlin.native.parallelTasks=false --stacktrace
 
       # ── Fully signed IPA ────────────────────────────────────────────────
       # Set these repository secrets to get MetroPulse-<version>-signed.ipa that
@@ -192,7 +198,9 @@ jobs:
       # pure-Kotlin UIApplicationMain entry — no Swift, no Xcode, no embedded
       # framework, nothing left for a signing tool to corrupt.
       - name: Build Kotlin/Native executable (framework-free variant)
-        run: gradle :composeApp:linkReleaseExecutableIosArm64 --stacktrace
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx1g -XX:MaxMetaspaceSize=512m -Dkotlin.daemon.jvm.options=-Xmx1500m"
+        run: gradle :composeApp:linkReleaseExecutableIosArm64 -Pkotlin.native.parallelTasks=false --stacktrace
 
       - name: Pack framework-free kt IPA (single binary)
         run: |
