@@ -14,6 +14,7 @@ import platform.AVFoundation.replaceCurrentItemWithPlayerItem
 import platform.AVFoundation.seekToTime
 import platform.CoreMedia.CMTimeMake
 import platform.Foundation.NSURL
+import platform.Foundation.fileURLWithPath
 
 /* iOS Audio Bible player — AVPlayer streaming from HTTPS.
  * Note: several AVPlayer instance methods surface in Kotlin/Native cinterop

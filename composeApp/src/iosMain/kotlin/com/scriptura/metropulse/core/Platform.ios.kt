@@ -1,6 +1,7 @@
 package com.scriptura.metropulse.core
 
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.ObjCSignatureOverride
 import platform.AVFAudio.AVSpeechSynthesisVoice
 import platform.AVFAudio.AVSpeechSynthesizer
@@ -113,8 +114,9 @@ actual fun bundledBinaryAsset(path: String): ByteArray? = runCatching {
     val n = data.length.toInt()
     if (n <= 0) return ByteArray(0)
     val src = data.bytes ?: return null
-    // element indexing on the raw CPointer — once per note, cached afterwards
-    ByteArray(n) { i -> src[i] }
+    // the Provisioning.kt pattern — CPointer.readBytes, no version-fragile
+    // streaming APIs (once per note, cached afterwards)
+    src.readBytes(n)
 }.getOrNull()
 
 /* ── device text-to-speech (Nepali audio bible) ────────────────────────── */
