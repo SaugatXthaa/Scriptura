@@ -26,6 +26,11 @@ expect fun watchAppLifecycle(onBackground: () -> Unit, onForeground: () -> Unit)
  *  callers fall back to the online fetchers. */
 expect fun bundledTextAsset(path: String): String?
 
+/** Reads a BINARY asset bundled INSIDE the app binary (tuner note samples).
+ *  `path` is relative to the asset root, e.g. "tuner/guitar_E2.pcm".
+ *  Android: assets/; iOS: the .app bundle. Null when the asset is absent. */
+expect fun bundledBinaryAsset(path: String): ByteArray?
+
 /** Device text-to-speech so the translations WITHOUT a recorded audio feed
  *  (the Nepali NNRV / NCB / ULB) still get a working Audio Bible bar: the
  *  app reads the real chapter text aloud with the platform voice.

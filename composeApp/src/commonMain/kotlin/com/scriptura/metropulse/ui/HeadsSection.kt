@@ -69,9 +69,11 @@ import kotlin.math.sin
  * the Gibson guitar/bass artworks fill their canvas → default 1.0. */
 private val ART_VIS_H: Map<String, Double> = mapOf(
     "head_electric7" to 0.8500,   // 7-string guitar (top 15% of canvas empty)
-    "head_black12" to 0.6696,     // 12-string guitar (top 33% empty)
     "head_modern5" to 0.8821,     // bass 5-string (top ~12% empty)
     "head_ukulele" to 0.9911,     // ukulele (top ~1% empty)
+    // the 12-string now uses the PRE-CROPPED head_black12_vis artwork (its
+    // visible sub-rect only) — it fills its canvas like the Gibson artworks,
+    // so it needs no visible-fraction scaling at all
 )
 
 /* The calibrated side string-label size (dp) of the 6-string guitar tuner —
@@ -83,31 +85,21 @@ private val ART_VIS_H: Map<String, Double> = mapOf(
 private const val REFERENCE_PEG_DP = 435.0 * 0.115
 
 /* The calibrated VISIBLE-headstock height (dp) every instrument renders at —
- * the 6-string reference size (IMG_6254). The 12-string overrides it: its six
- * labels per side run deep into the footer zone, so it renders a LITTLE
- * TALLER (user: "fix 12 string guitar tuner head to show little more up …
- * increase the height of guitar tuner logo only for 12 strings not others")
- * which lifts the whole headstock and every label clear of the floating tab
- * bar while the canvas stays pinned to the screen bottom (down-end alignment
- * unchanged). Inline tuner mode only — the full-page heads keep 435dp. */
+ * the 6-string reference size (IMG_6254) — the 12-string included: with its
+ * labels now measured on the artwork's own pegs (top 67% of the headstock)
+ * they stay clear of the floating pill and tab bar at the very same size as
+ * every other guitar. */
 private const val REFERENCE_VIS_H = 435.0
-private val VIS_H_CAP: Map<String, Double> = mapOf("guitar12" to 560.0)
 
-/* CROP-TO-VISIBLE artworks. The 12-string artwork carries large TRANSPARENT
- * bands (top ~33% of the canvas, wide side margins). Rendering the full
- * canvas made it OVERSIZED for the tuner stage (a 747dp canvas in a ~612dp
- * stage) and the overflow pushed the whole headstock — and with it every
- * string label — down behind the floating Manual/Auto pill and the glass
- * tab bar (user: "the strings notes are showing behind of the floating
- * pils … make it same like other guitar tuner head"). This artwork now
- * renders CROPPED to its visible sub-rect: the render box IS the visible
- * headstock, exactly like the Gibson 6-string/bass artworks that already
- * fill their canvas — labels stay glued to their pegs (the peg fractions are
- * re-anchored mathematically), the box fits the stage, and the bottom is
- * pinned to the screen end. ONLY the 12-string is listed here — no other
- * instrument's head changes by a single pixel (user: "Don't break or touch
- * any other guitar tuner head and anything"). */
-private val CROP_TO_VISIBLE: Set<String> = setOf("head_black12")
+/* CROP-TO-VISIBLE artworks — none anymore. The old approach clipped and
+ * offset the FULL 12-string canvas inside a visible-sized box at render time,
+ * which on some devices produced the broken zoomed/side-cropped headstock the
+ * user reported ("ours is fully messed up and broken"). The 12-string now
+ * ships a PRE-CROPPED artwork (head_black12_vis — the visible headstock
+ * extracted once, at build-data level) and renders through the EXACT same
+ * path as the 6-string Gibson artworks: one box, one Image, no offsets, no
+ * clipping — the geometry cannot drift anymore. */
+private val CROP_TO_VISIBLE: Set<String> = emptySet()
 
 /* Transparent side margins of each headstock artwork, (left, right) as
  * fractions of the image WIDTH (measured from the decoded artwork's alpha
@@ -123,8 +115,8 @@ private val CROP_TO_VISIBLE: Set<String> = setOf("head_black12")
 private val ART_SIDE_INSET: Map<String, Pair<Double, Double>> = mapOf(
     "gibson_guitar_base" to (0.0 to 0.0),
     "gibson_bass_base" to (0.0 to 0.0),
+    "head_black12_vis" to (0.0 to 0.0),   // pre-cropped: no dead margins left
     "head_electric7" to (0.2241 to 0.2265),
-    "head_black12" to (0.2120 to 0.2149),
     "head_modern5" to (0.1290 to 0.1290),
     "head_ukulele" to (0.0791 to 0.0767),
 )
@@ -334,6 +326,10 @@ private fun noteLetter(n: String): String =
 fun headArtKey(instKey: String): String? = when (instKey) {
     "guitar6" -> "gibson_guitar_base"
     "bass4" -> "gibson_bass_base"
+    // 12-string: the PRE-CROPPED visible headstock (see CROP_TO_VISIBLE) —
+    // renders through the same path as the Gibson artworks, labels measured
+    // on the artwork's own pegs
+    "guitar12" -> "head_black12_vis"
     else -> "head_" + instrument(instKey).head
 }
 
@@ -435,12 +431,11 @@ fun HeadsSection(
         var s = pegSzFor(if (crop) stageH else stageH / visHf)
         var visH = stageH
         repeat(2) {
-            // the visible headstock gets the calibrated size — the 12-string
-            // uses its own taller cap (inline only); the width-fit guard
-            // divides by the VISIBLE aspect
+            // the visible headstock gets the calibrated size — every
+            // instrument, the 12-string included, at the same 435dp; the
+            // width-fit guard divides by the VISIBLE aspect
             val maxVisH = ((stageW - 2 * (s + 9) - 8) / visAspect).coerceAtLeast(120.0)
-            val visCap = if (fullPage) REFERENCE_VIS_H else (VIS_H_CAP[instKey] ?: REFERENCE_VIS_H)
-            visH = minOf(stageH, visCap, maxVisH)
+            visH = minOf(stageH, REFERENCE_VIS_H, maxVisH)
             s = pegSzFor(if (crop) visH else visH / visHf)
         }
         // RENDER box height: cropped artworks place the VISIBLE rect directly

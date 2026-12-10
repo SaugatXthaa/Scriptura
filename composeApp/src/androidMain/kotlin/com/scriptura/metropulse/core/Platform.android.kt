@@ -91,6 +91,13 @@ actual fun bundledTextAsset(path: String): String? = try {
     null
 }
 
+/* ── bundled binary assets (tuner note samples) ────────────────────────── */
+actual fun bundledBinaryAsset(path: String): ByteArray? = try {
+    AppContext.get().assets.open(path).use { it.readBytes() }
+} catch (_: Exception) {
+    null
+}
+
 /* ── device text-to-speech (offline audio bible, all translations) ───────
  * Reliability rules (each fixes a real "audio bible does not play / glitches"
  * report):

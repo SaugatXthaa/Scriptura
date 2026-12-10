@@ -60,6 +60,7 @@ import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
 import com.scriptura.metropulse.core.epochMillis
 import com.scriptura.metropulse.core.noteDateDay
+import com.scriptura.metropulse.core.noteDateDayShort
 import com.scriptura.metropulse.core.noteDateTimeFull
 import com.scriptura.metropulse.core.parseRichNote
 import com.scriptura.metropulse.core.richNotePlain
@@ -321,53 +322,67 @@ private class RichOffsetMap(val table: List<Pair<Int, Int>>) : OffsetMapping {
  * selection in its rich tag (toggleRichTag); the field renders the result
  * WYSIWYG so the styles appear as soon as the chip is tapped. */
 @Composable
-private fun RichFormatBar(onToggle: (RichStyle) -> Unit) {
-    val chipInk = scColors().mutedFg
+private fun RichFormatBar(active: Set<RichStyle>, onToggle: (RichStyle) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(scColors().muted.copy(alpha = 0.4f))
-            .border(1.dp, scColors().border.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 4.dp, vertical = 3.dp),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RichStyle.entries.forEach { st ->
+        RichStyle.entries.forEachIndexed { idx, st ->
+            // the reference toolbar separates the B I U S̶ group from the
+            // x² x₂ script group with a thin divider
+            if (idx == 4) {
+                Box(
+                    Modifier
+                        .padding(horizontal = 5.dp)
+                        .size(1.dp, 18.dp)
+                        .background(scColors().border),
+                )
+            }
+            val on = st in active
             Box(
                 Modifier
                     .clip(RoundedCornerShape(9.dp))
+                    .background(if (on) scColors().primary.copy(alpha = 0.14f) else Color.Transparent)
                     .clickable { onToggle(st) }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
             ) {
                 when (st) {
                     RichStyle.BOLD -> Text(
                         "B", fontFamily = ScBody, fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold, color = chipInk,
+                        fontWeight = FontWeight.Bold,
+                        color = if (on) scColors().primary else scColors().mutedFg,
                     )
                     RichStyle.ITALIC -> Text(
                         "I", fontFamily = ScBody, fontSize = 14.sp,
-                        fontStyle = FontStyle.Italic, color = chipInk,
+                        fontStyle = FontStyle.Italic,
+                        color = if (on) scColors().primary else scColors().mutedFg,
                     )
                     RichStyle.UNDERLINE -> Text(
                         "U", fontFamily = ScBody, fontSize = 14.sp,
-                        textDecoration = TextDecoration.Underline, color = chipInk,
+                        textDecoration = TextDecoration.Underline,
+                        color = if (on) scColors().primary else scColors().mutedFg,
                     )
                     RichStyle.STRIKE -> Text(
                         "S", fontFamily = ScBody, fontSize = 14.sp,
-                        textDecoration = TextDecoration.LineThrough, color = chipInk,
+                        textDecoration = TextDecoration.LineThrough,
+                        color = if (on) scColors().primary else scColors().mutedFg,
                     )
                     RichStyle.SUP -> androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Bottom) {
-                        Text("x", fontFamily = ScBody, fontSize = 12.sp, color = chipInk)
+                        Text("x", fontFamily = ScBody, fontSize = 12.sp, color = if (on) scColors().primary else scColors().mutedFg)
                         Text(
-                            "2", fontFamily = ScBody, fontSize = 9.sp, color = chipInk,
+                            "2", fontFamily = ScBody, fontSize = 9.sp,
+                            color = if (on) scColors().primary else scColors().mutedFg,
                             style = androidx.compose.ui.text.TextStyle(baselineShift = BaselineShift.Superscript),
                         )
                     }
                     RichStyle.SUB -> androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Top) {
-                        Text("x", fontFamily = ScBody, fontSize = 12.sp, color = chipInk)
+                        Text("x", fontFamily = ScBody, fontSize = 12.sp, color = if (on) scColors().primary else scColors().mutedFg)
                         Text(
-                            "2", fontFamily = ScBody, fontSize = 9.sp, color = chipInk,
+                            "2", fontFamily = ScBody, fontSize = 9.sp,
+                            color = if (on) scColors().primary else scColors().mutedFg,
                             style = androidx.compose.ui.text.TextStyle(baselineShift = BaselineShift.Subscript),
                         )
                     }
@@ -375,6 +390,24 @@ private fun RichFormatBar(onToggle: (RichStyle) -> Unit) {
             }
         }
     }
+}
+
+/* Styles covering the editor's current selection — the toolbar highlights the
+ * chips of the style the caret is typing in (the reference shows the B chip
+ * lit while bold text is being typed). Selection is mapped raw→plain through
+ * the parser's offset table so hidden tags never confuse the highlight. */
+private fun richActiveStyles(raw: String, selStart: Int, selEnd: Int): Set<RichStyle> {
+    val p = parseRichNote(raw)
+    fun toVis(o: Int): Int {
+        var acc = p.offsetMap.firstOrNull()?.second ?: 0
+        for ((ro, vo) in p.offsetMap) {
+            if (ro <= o) acc = vo else break
+        }
+        return acc
+    }
+    val a = minOf(toVis(selStart), toVis(selEnd))
+    val b = maxOf(toVis(selStart), toVis(selEnd))
+    return p.spans.filter { it.start < b && it.end > a }.map { it.style }.toSet()
 }
 
 /* Editor target: noteId == null → a NEW note (inside parentId when nesting);
@@ -499,19 +532,64 @@ fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onRead
                     else "Try another word, or create a note inside a note.",
                 )
             } else {
-                shown.forEach { root ->
-                    NoteCardRow(
-                        note = root,
-                        depth = 0,
-                        notes = notes,
-                        expandedSet = expanded,
-                        onToggle = { id ->
-                            expanded = if (id in expanded) expanded - id else expanded + id
-                        },
-                        onOpen = { id -> editorStack.add(NotesEditorTarget(id, null, readOnly = true)) },
-                        onMenu = { menuNote = it },
-                    )
-                    Spacer(Modifier.height(10.dp))
+                /* two-column GRID of note cards — the reference Notes screen
+                 * lays the cards out side by side (search above, red + FAB
+                 * bottom-right, ⋮ menu on every card). Expanded children of a
+                 * nested note still render full-width beneath their parent
+                 * card, so no note can ever be lost from view. */
+                var i = 0
+                while (i < shown.size) {
+                    val root = shown[i]
+                    if (root.id in expanded) {
+                        // expanded parent renders full-width, with its children
+                        NoteCardRow(
+                            note = root,
+                            depth = 0,
+                            notes = notes,
+                            expandedSet = expanded,
+                            onToggle = { id ->
+                                expanded = if (id in expanded) expanded - id else expanded + id
+                            },
+                            onOpen = { id -> editorStack.add(NotesEditorTarget(id, null, readOnly = true)) },
+                            onMenu = { menuNote = it },
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        i++
+                    } else {
+                        val root2 = shown.getOrNull(i + 1)?.takeIf { it.id !in expanded }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.weight(1f)) {
+                                NoteCardRow(
+                                    note = root,
+                                    depth = 0,
+                                    notes = notes,
+                                    expandedSet = expanded,
+                                    onToggle = { id ->
+                                        expanded = if (id in expanded) expanded - id else expanded + id
+                                    },
+                                    onOpen = { id -> editorStack.add(NotesEditorTarget(id, null, readOnly = true)) },
+                                    onMenu = { menuNote = it },
+                                )
+                            }
+                            Box(Modifier.weight(1f)) {
+                                if (root2 != null) {
+                                    NoteCardRow(
+                                        note = root2,
+                                        depth = 0,
+                                        notes = notes,
+                                        expandedSet = expanded,
+                                        onToggle = { id ->
+                                            expanded = if (id in expanded) expanded - id else expanded + id
+                                        },
+                                        onOpen = { id -> editorStack.add(NotesEditorTarget(id, null, readOnly = true)) },
+                                        onMenu = { menuNote = it },
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        i += if (root2 != null) 2 else 1
+                    }
                 }
             }
 
@@ -702,6 +780,7 @@ private fun NoteCardRow(
                 )
                 .padding(14.dp),
         ) {
+            // title + ⋮ context menu (Read · Edit · Delete) — reference card
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     note.title.ifBlank { "Untitled note" },
@@ -711,7 +790,6 @@ private fun NoteCardRow(
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
-                // three-dot context menu (Read · Edit · Delete)
                 Box(
                     Modifier
                         .size(28.dp)
@@ -721,42 +799,48 @@ private fun NoteCardRow(
                 ) {
                     ScMoreIcon(Modifier.size(16.dp), scColors().mutedFg)
                 }
-                if (kids.isNotEmpty()) {
-                    ScIconButton(
-                        { m2, c2 -> if (note.id in expandedSet) ScChevronDown(m2, c2) else ScChevronRight(m2, c2) },
-                        { onToggle(note.id) },
-                        size = 26.dp,
-                        tint = scColors().accent,
-                    )
-                }
             }
             if (note.body.isNotBlank()) {
                 Text(
                     richNotePlain(note.body),
-                    fontFamily = ScBody, fontSize = 13.5.sp, color = scColors().mutedFg,
-                    lineHeight = 20.sp,
+                    fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg,
+                    lineHeight = 19.sp,
                     modifier = Modifier.padding(top = 4.dp),
                     maxLines = 2,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
-            Row(
-                Modifier.padding(top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ScClockIcon(Modifier.size(12.dp), scColors().mutedFg.copy(alpha = 0.6f))
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    noteDateDay(note.updatedAt),
-                    fontFamily = ScBody, fontSize = 11.sp,
-                    color = scColors().mutedFg.copy(alpha = 0.8f),
-                )
+            Spacer(Modifier.height(8.dp))
+            // date chip (day + date, user request) — the reference pill with
+            // the clock icon; "N inside" joins it when the note has children
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(scColors().muted.copy(alpha = 0.55f))
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ScClockIcon(Modifier.size(11.dp), scColors().primary)
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        noteDateDayShort(note.updatedAt),
+                        fontFamily = ScBody, fontSize = 10.5.sp,
+                        color = scColors().primary,
+                    )
+                }
                 if (kids.isNotEmpty()) {
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         "${kids.size} inside",
-                        fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        fontFamily = ScBody, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
                         color = scColors().accent,
+                    )
+                    ScIconButton(
+                        { m2, c2 -> if (note.id in expandedSet) ScChevronDown(m2, c2) else ScChevronRight(m2, c2) },
+                        { onToggle(note.id) },
+                        size = 22.dp,
+                        tint = scColors().accent,
                     )
                 }
             }
@@ -830,13 +914,69 @@ private fun NoteEditorView(
         }
     }
 
+    /* TAG-SAFETY GUARD — the "notes text is not working properly" fix. The
+     * body stores tiny rich tags (<b> <i> <u> <s> <sup> <sub>) hidden by the
+     * WYSIWYG transformation. An edit landing INSIDE a tag (caret tapped on
+     * a hidden region, backspace eating one tag half, typing through a tag)
+     * used to corrupt the pair — the raw tag text then leaked into the note.
+     * Every incoming edit is now validated: edits that would leave an
+     * unbalanced/partial tag are rejected (previous text kept, caret snapped
+     * to the nearest safe boundary), so the note text can never break. */
+    fun protectedRanges(raw: String): List<IntRange> {
+        val out = mutableListOf<IntRange>()
+        var i = 0
+        while (i < raw.length) {
+            val close = raw.indexOf('>', i)
+            if (raw[i] == '<' && close > i && close - i <= 6) {
+                val inner = raw.substring(i + 1, close)
+                val name = inner.removePrefix("/")
+                val known = RichStyle.entries.any { it.tag == name }
+                if (known) {
+                    out += i..close
+                    i = close + 1
+                    continue
+                }
+            }
+            i++
+        }
+        return out
+    }
+
+    fun tagsBalanced(raw: String): Boolean {
+        val ranges = protectedRanges(raw)
+        for (r in ranges) {
+            val inner = raw.substring(r.first + 1, r.last)
+            if (inner.startsWith("/")) {
+                val name = inner.substring(1)
+                val open = "<$name>"
+                val closeTag = "</$name>"
+                if (raw.substring(0, r.first).lastIndexOf(open) < 0) return false
+                if (raw.substring(r.last + 1).indexOf(closeTag) < 0) return false
+            }
+        }
+        return true
+    }
+
+    fun snapOutOfTags(raw: String, offset: Int): Int {
+        val rs = protectedRanges(raw)
+        var o = offset.coerceIn(0, raw.length)
+        for (r in rs) {
+            if (o in r) {
+                o = if (o - r.first <= r.last - o + 1) r.first else r.last + 1
+            }
+        }
+        return o
+    }
+
     Column(
         Modifier
             .fillMaxSize()
             .background(scColors().background)
             .imePadding(),
     ) {
-        /* top bar — back · title · Save */
+        /* top bar — "< Add Notes / Edit Notes / Notes" (reference header:
+         * back chevron + centered title; Save moved to the BOTTOM bar, the
+         * read view keeps its Edit pill) */
         Row(
             Modifier
                 .fillMaxWidth()
@@ -844,18 +984,13 @@ private fun NoteEditorView(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.clickable { onClose() },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ScArrowLeft(Modifier.size(18.dp), scColors().mutedFg)
-                Spacer(Modifier.width(6.dp))
-                Text("Home", fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg)
+            Box(Modifier.size(34.dp).clickable { onClose() }, contentAlignment = Alignment.Center) {
+                ScArrowLeft(Modifier.size(19.dp), scColors().mutedFg)
             }
             Text(
                 when {
                     savedId == null -> "Add Notes"
-                    target.readOnly -> "Notes"
+                    target.readOnly -> "Note"
                     else -> "Edit Notes"
                 },
                 fontFamily = ScDisplay, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
@@ -883,41 +1018,31 @@ private fun NoteEditorView(
                     }
                 }
             } else {
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (flash) Color(0xFF16A34A) else scColors().primary)
-                    .clickable { save() }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ScCheckIcon(Modifier.size(13.dp), scColors().primaryFg)
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        if (flash) "Saved" else "Save",
-                        fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                        color = scColors().primaryFg,
-                    )
-                }
-            }
+                Spacer(Modifier.width(34.dp))
             }
         }
 
         Column(
             Modifier
-                .fillMaxSize()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-                .padding(bottom = 132.dp),
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 12.dp),
         ) {
-            /* title — rename in place (web NotesPage editor) */
+            /* "Title" label + the boxed title input — the reference editor */
+            Text(
+                "Title",
+                fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                color = scColors().mutedFg,
+                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+            )
             androidx.compose.foundation.text.BasicTextField(
                 value = title,
                 onValueChange = { title = it },
                 singleLine = true,
                 readOnly = target.readOnly,
                 textStyle = androidx.compose.ui.text.TextStyle(
-                    fontFamily = ScDisplay, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                    fontFamily = ScBody, fontSize = 15.sp,
                     color = scColors().foreground,
                 ),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
@@ -927,13 +1052,18 @@ private fun NoteEditorView(
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(
                     onDone = { focusManager.clearFocus() },
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, scColors().border.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                    .background(scColors().card)
+                    .padding(horizontal = 13.dp, vertical = 12.dp),
                 decorationBox = { inner ->
                     Box {
                         if (title.isEmpty()) {
                             Text(
                                 "Insert Your Note Title",
-                                fontFamily = ScDisplay, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                                fontFamily = ScBody, fontSize = 15.sp,
                                 color = scColors().mutedFg.copy(alpha = 0.5f),
                             )
                         }
@@ -941,8 +1071,9 @@ private fun NoteEditorView(
                     }
                 },
             )
-            /* the note's date AND day — a saved note (read view) also shows the
-             * exact clock time, like the reference note detail */
+
+            /* the note's date AND day (user: "include the day as well together
+             * with date") — full clock time on the saved-note read view */
             Text(
                 if (target.readOnly)
                     noteDateTimeFull(if (createdTs == 0L) epochMillis() else createdTs)
@@ -953,52 +1084,87 @@ private fun NoteEditorView(
                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
             )
 
-            Spacer(Modifier.height(10.dp))
-            /* B I U S̶ x² x₂ formatting bar — the reference editor's toolbar
-             * (edit mode only). Toggling wraps the current selection; with no
-             * selection an empty tag pair is inserted at the caret. */
-            if (!target.readOnly) {
-                RichFormatBar { st ->
-                    val r = toggleRichTag(
-                        bodyField.text,
-                        bodyField.selection.min,
-                        bodyField.selection.max,
-                        st,
-                    )
-                    bodyField = TextFieldValue(r.first, TextRange(r.second, r.third))
-                    bodyFocus.requestFocus()
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-            /* body — rendered WYSIWYG: the stored tags never show, the enclosed
-             * text carries its style (richNoteTransformation + RichOffsetMap) */
-            androidx.compose.foundation.text.BasicTextField(
-                value = bodyField,
-                onValueChange = { bodyField = it },
-                readOnly = target.readOnly,
-                visualTransformation = richNoteTransformation,
-                textStyle = androidx.compose.ui.text.TextStyle(
-                    fontFamily = ScBody, fontSize = 15.5.sp,
-                    lineHeight = 24.sp, color = scColors().foreground,
-                ),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 220.dp)
-                    .focusRequester(bodyFocus),
-                decorationBox = { inner ->
-                    Box {
-                        if (bodyField.text.isEmpty()) {
-                            Text(
-                                "Insert your note here",
-                                fontFamily = ScBody, fontSize = 15.5.sp,
-                                color = scColors().mutedFg.copy(alpha = 0.5f),
-                            )
-                        }
-                        inner()
-                    }
-                },
+            Spacer(Modifier.height(8.dp))
+            /* "Note" label + the big boxed note area — the reference editor's
+             * B I U S̶ | x² x₂ toolbar sits INSIDE the box at the top, the
+             * body text flows below it in the same box */
+            Text(
+                "Note",
+                fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                color = scColors().mutedFg,
+                modifier = Modifier.padding(bottom = 6.dp),
             )
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, scColors().border.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                    .background(scColors().card),
+            ) {
+                if (!target.readOnly) {
+                    RichFormatBar(
+                        active = richActiveStyles(bodyField.text, bodyField.selection.min, bodyField.selection.max),
+                    ) { st ->
+                        val selStart = snapOutOfTags(bodyField.text, bodyField.selection.min)
+                        val selEnd = snapOutOfTags(bodyField.text, bodyField.selection.max)
+                        val r = toggleRichTag(
+                            bodyField.text,
+                            minOf(selStart, selEnd),
+                            maxOf(selStart, selEnd),
+                            st,
+                        )
+                        bodyField = TextFieldValue(r.first, TextRange(r.second, r.third))
+                        bodyFocus.requestFocus()
+                    }
+                }
+                androidx.compose.foundation.text.BasicTextField(
+                    value = bodyField,
+                    onValueChange = { tf ->
+                        val newText = tf.text
+                        val oldText = bodyField.text
+                        if (newText == oldText) {
+                            // caret-only change: keep the caret OUT of tags
+                            val s = snapOutOfTags(newText, tf.selection.min)
+                            val e = snapOutOfTags(newText, tf.selection.max)
+                            bodyField = if (s != tf.selection.min || e != tf.selection.max) {
+                                TextFieldValue(newText, TextRange(minOf(s, e), maxOf(s, e)))
+                            } else tf
+                        } else if (tagsBalanced(newText)) {
+                            // text edit — the caret lands at a safe boundary
+                            val s = snapOutOfTags(newText, tf.selection.min)
+                            val e = snapOutOfTags(newText, tf.selection.max)
+                            bodyField = TextFieldValue(newText, TextRange(minOf(s, e), maxOf(s, e)))
+                        } else {
+                            // the edit would corrupt a tag — reject it
+                            bodyField = TextFieldValue(oldText, bodyField.selection)
+                        }
+                    },
+                    readOnly = target.readOnly,
+                    visualTransformation = richNoteTransformation,
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        fontFamily = ScBody, fontSize = 15.5.sp,
+                        lineHeight = 24.sp, color = scColors().foreground,
+                    ),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 220.dp)
+                        .focusRequester(bodyFocus)
+                        .padding(horizontal = 13.dp, vertical = 12.dp),
+                    decorationBox = { inner ->
+                        Box {
+                            if (bodyField.text.isEmpty()) {
+                                Text(
+                                    "Insert your note here",
+                                    fontFamily = ScBody, fontSize = 15.5.sp,
+                                    color = scColors().mutedFg.copy(alpha = 0.5f),
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                )
+            }
 
             /* notes INSIDE this note — tap to open, or add a new one */
             Spacer(Modifier.height(18.dp))
@@ -1031,7 +1197,7 @@ private fun NoteEditorView(
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                         Text(
-                            noteDateDay(kid.updatedAt),
+                            noteDateDayShort(kid.updatedAt),
                             fontFamily = ScBody, fontSize = 10.5.sp,
                             color = scColors().mutedFg.copy(alpha = 0.7f),
                         )
@@ -1098,6 +1264,54 @@ private fun NoteEditorView(
                         color = scColors().mutedFg,
                         modifier = Modifier.clickable { confirmDelete = true },
                     )
+                }
+            }
+        }
+
+        /* bottom action bar — the reference editor's Cancel + Save buttons
+         * (Cancel = outlined, Save = filled primary) pinned to the bottom
+         * edge; rises above the keyboard with imePadding */
+        if (!target.readOnly) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(scColors().background.copy(alpha = 0.95f))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, scColors().border.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                        .clickable { onClose() }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "Cancel",
+                        fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        color = scColors().foreground,
+                    )
+                }
+                Box(
+                    Modifier
+                        .weight(1.6f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (flash) Color(0xFF16A34A) else scColors().primary)
+                        .clickable { save() }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ScCheckIcon(Modifier.size(14.dp), scColors().primaryFg)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (flash) "Saved" else "Save",
+                            fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            color = scColors().primaryFg,
+                        )
+                    }
                 }
             }
         }

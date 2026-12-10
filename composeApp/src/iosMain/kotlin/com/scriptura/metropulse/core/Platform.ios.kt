@@ -97,6 +97,26 @@ actual fun bundledTextAsset(path: String): String? = runCatching {
     NSString.create(data = data, encoding = NSUTF8StringEncoding)?.toString()
 }.getOrNull()
 
+/* ── bundled binary assets (tuner note samples) ────────────────────────── */
+@OptIn(ExperimentalForeignApi::class)
+actual fun bundledBinaryAsset(path: String): ByteArray? = runCatching {
+    val dir = path.substringBeforeLast('/', "")
+    val file = path.substringAfterLast('/')
+    val name = file.substringBeforeLast('.')
+    val ext = file.substringAfterLast('.', "")
+    val found = if (dir.isEmpty()) {
+        NSBundle.mainBundle.pathForResource(name, ext)
+    } else {
+        NSBundle.mainBundle.pathForResource(name, ext, dir)
+    } ?: return null
+    val data = platform.Foundation.NSData.create(contentsOfFile = found) ?: return null
+    val n = data.length.toInt()
+    if (n <= 0) return ByteArray(0)
+    val src = data.bytes ?: return null
+    // element indexing on the raw CPointer — once per note, cached afterwards
+    ByteArray(n) { i -> src[i] }
+}.getOrNull()
+
 /* ── device text-to-speech (Nepali audio bible) ────────────────────────── */
 private object IosTts {
     val synth = AVSpeechSynthesizer()
@@ -157,6 +177,12 @@ private class IosTtsDelegate(private val gen: Int, private val onDone: (Int) -> 
 @OptIn(ExperimentalForeignApi::class)
 actual fun ttsSpeak(text: String, langTag: String, rate: Float, onDone: (() -> Unit)?) {
     try {
+        // the shared audio session must be ACTIVE or AVSpeechSynthesizer can
+        // render silence on some devices (the tuner's play-and-record session
+        // or a stale route can swallow the speech output entirely — user:
+        // "non of them are working ... still not playing"). Playback category
+        // + activation is idempotent and cheap.
+        com.scriptura.metropulse.audio.audioPreparePlayback()
         IosTts.stop()
         val tag = langTag.ifBlank { "en-US" }
         // Devanagari content needs a Devanagari voice. When the device has

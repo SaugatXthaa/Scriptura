@@ -156,6 +156,25 @@ object BibleRepo {
     /** True when the translation ships fully bundled (offline-complete). */
     fun isBundled(transId: String): Boolean = packFor(transId) != null
 
+    /* ── recorded chapter audio (the REAL Audio Bible) ─────────────────────
+     * bible.helloao.org mirrors the free human chapter recordings:
+     *   BSB → the "david" reader, KJV → the wordproject reader.
+     * The app downloads the chapter MP3 once, caches it on disk and plays
+     * the local file afterwards (fully offline, no streaming glitches).
+     * Translations without free recordings (all Nepali ones + the other
+     * English ones) play the offline device-voice reader instead. */
+    private const val HELLOAO_AUDIO_BASE = "https://audio.bible.helloao.org/api"
+    private val RECORDED_AUDIO = mapOf(
+        "BSB" to ("BSB" to "david"),
+        "KJV" to ("eng_kjv" to "wordproject"),
+    )
+
+    fun recordedAudioUrl(transId: String, bookId: String, chapter: Int): String? {
+        val (apiId, reader) = RECORDED_AUDIO[transId] ?: return null
+        val apiBook = BIBLE_BOOK_ID_UPPER[bookId] ?: return null
+        return "$HELLOAO_AUDIO_BASE/$apiId/$apiBook/$chapter/audio/$reader.mp3"
+    }
+
     /** Chapter verses for a book/translation; empty list when unavailable. */
     suspend fun chapter(bookId: String, chapter: Int, transId: String): List<BibleVerse> {
         val key = "$transId/$bookId/$chapter"

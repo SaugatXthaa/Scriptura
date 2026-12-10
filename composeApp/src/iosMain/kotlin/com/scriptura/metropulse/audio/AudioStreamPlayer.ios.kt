@@ -37,7 +37,15 @@ class IosAudioStreamPlayer : AudioStreamPlayer {
             return
         }
         currentUrl = url
-        val item = NSURL.URLWithString(url)?.let { AVPlayerItem.playerItemWithURL(it) } ?: return
+        // http(s) URLs stream; anything else is a CACHED LOCAL FILE (the
+        // download-then-play offline path — MediaPlayer/AVPlayer read it
+        // straight from the app's cache directory)
+        val nsUrl = if (url.startsWith("http")) {
+            NSURL.URLWithString(url)
+        } else {
+            NSURL.fileURLWithPath(url)
+        } ?: return
+        val item = AVPlayerItem.playerItemWithURL(nsUrl)
         player.replaceCurrentItemWithPlayerItem(item)
         player.play()
         player.rate = speed

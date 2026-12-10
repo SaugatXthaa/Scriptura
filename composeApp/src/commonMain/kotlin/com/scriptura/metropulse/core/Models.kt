@@ -124,7 +124,11 @@ val LAYOUTS: Map<String, PegLayout> = mapOf(
     // column top→bottom D, G, B, E — labels stay on the artwork's own pegs
     // (3 left / 4 right), only the note→peg assignment follows the reference
     "guitar7" to PegLayout(listOf(2, 1, 0), listOf(3, 4, 5, 6), listOf(36.0, 47.5, 58.5), listOf(32.0, 43.5, 55.0, 66.0)),
-    "guitar12" to PegLayout(listOf(4, 5, 2, 3, 0, 1), listOf(6, 7, 8, 9, 10, 11), listOf(42.0, 50.0, 58.0, 66.0, 74.0, 82.0), listOf(42.0, 50.0, 58.0, 66.0, 74.0, 82.0)),
+    // 12-string: label rows sit ON the pre-cropped artwork's own tuner pegs
+    // (silver circles measured from head_black12_vis: 6 pegs per side at a
+    // uniform ~10.5% pitch, top of the visible headstock) — left column
+    // D D A A E E, right G G B B E E, exactly like the GuitarTuna reference
+    "guitar12" to PegLayout(listOf(4, 5, 2, 3, 0, 1), listOf(6, 7, 8, 9, 10, 11), listOf(15.0, 25.5, 36.0, 46.5, 57.0, 67.5), listOf(14.5, 25.0, 35.5, 46.0, 56.5, 67.0)),
     "uke" to PegLayout(listOf(1, 0), listOf(2, 3), listOf(23.0, 46.0), listOf(23.0, 46.0)),
 )
 

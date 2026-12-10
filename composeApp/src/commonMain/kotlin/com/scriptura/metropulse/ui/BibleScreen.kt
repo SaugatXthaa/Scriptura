@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -37,10 +38,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
@@ -74,8 +77,12 @@ import com.scriptura.metropulse.core.crossRefsFor
 import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.core.devanagariToLatin
 import com.scriptura.metropulse.core.epochMillis
+import com.scriptura.metropulse.core.cacheBinaryPath
+import com.scriptura.metropulse.core.cacheFileExists
+import com.scriptura.metropulse.core.httpDownloadToFile
 import com.scriptura.metropulse.core.ttsSpeak
 import com.scriptura.metropulse.core.ttsStop
+import kotlinx.coroutines.launch
 
 /* Bible tab — port of the web reader (u7 + c7 audio player + WH picker):
  * top book/chapter pill, translation picker, single/side-by-side toggle,
@@ -557,18 +564,34 @@ private fun voiceSegments(verses: List<BibleVerse>): List<String> {
 
 @Composable
 private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses: List<BibleVerse>, audio: AudioState, player: AudioStreamPlayer) {
-    // EVERY translation now plays the OFFLINE device-voice reader — the app
-    // speaks the bundled chapter text with the platform voice, so the Audio
-    // Bible works with no network for all 16 bundled translations, every book,
-    // every verse (user: "make all the bible translation audio bible also
-    // works offline for all translation and every books and verses"). The
-    // recorded BSB/KJV web feeds needed a connection and are retired here.
-    val voice = verses.isNotEmpty()
-    if (!voice) return
+    // REAL recorded chapter audio (BSB / KJV — human readers from the free
+    // helloao mirror) with DOWNLOAD-THEN-PLAY caching: the first play
+    // downloads the MP3 into the app cache ("Loading… %"), every later play
+    // streams from the LOCAL file — fully offline, and no more streaming
+    // glitches (a flaky connection can never chop the audio mid-chapter).
+    // Translations without free recordings (the Nepali ones and the remaining
+    // English ones) use the OFFLINE device-voice reader — the bundled chapter
+    // text spoken by the platform voice — so the Audio Bible still plays for
+    // every translation, every book, every verse, even with no network.
+    // (user: "all the bible translations audio books are broken it doesn't
+    // play ... fix for all audio books to properly play for offline" and
+    // "non of them are working its showing random numbers like 5, 1/7 beside
+    // playing option ... still not playing")
+    if (verses.isEmpty()) return
 
+    val recordedUrl = remember(transId, bookId, chapter) {
+        BibleRepo.recordedAudioUrl(transId, bookId, chapter)
+    }
+    val cacheName = "audio_${transId}_${bookId}_$chapter.mp3"
+    // voice fallback kicks in when this translation has no recording, or the
+    // download failed (offline) and the chapter is not cached yet
+    var voiceFallback by remember(transId, bookId, chapter) { mutableStateOf(recordedUrl == null) }
+    var downloading by remember(transId, bookId, chapter) { mutableStateOf(false) }
+    var downloadProgress by remember(transId, bookId, chapter) { mutableStateOf(0f) }
     val segs = remember(transId, bookId, chapter, verses) { voiceSegments(verses) }
     val latinSegs = remember(segs) { segs.map { devanagariToLatin(it) } }
     val langTag = if (translation(transId).nepali) "ne-NP" else "en-US"
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(bookId, chapter, transId) {
         player.stop()
@@ -583,10 +606,32 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses:
     // leaving the screen (or virtualizing the bar away) must silence the voice
     DisposableEffect(Unit) { onDispose { ttsStop() } }
 
+    // apply the speed chips to the real player as well
+    LaunchedEffect(audio.speed) { player.setSpeed(audio.speed) }
+
+    // recorded mode: tick the real position/duration while playing, stop at
+    // the natural end of the chapter recording
+    LaunchedEffect(audio.playing, recordedUrl, voiceFallback) {
+        if (recordedUrl == null || voiceFallback || !audio.playing) return@LaunchedEffect
+        while (audio.playing) {
+            val (p, d) = player.position()
+            audio.pos = p
+            if (d > 0) audio.dur = d
+            if (audio.dur > 0 && p >= audio.dur - 0.4f) {
+                audio.playing = false
+                audio.pos = 0f
+                player.stop()
+                break
+            }
+            kotlinx.coroutines.delay(400)
+        }
+    }
+
     // device-voice reader: speak segment, await its callback, advance —
     // pause flips `playing`, the effect restarts and the OS voice is stopped
-    LaunchedEffect(audio.playing, segs) {
-        if (!voice || !audio.playing || segs.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(audio.playing, segs, voiceFallback) {
+        if (voiceFallback == false) return@LaunchedEffect
+        if (!audio.playing || segs.isEmpty()) return@LaunchedEffect
         var seg = audio.voiceSeg.coerceIn(0, segs.lastIndex)
         while (audio.playing && seg <= segs.lastIndex) {
             audio.voiceSeg = seg
@@ -653,68 +698,149 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses:
                 Spacer(Modifier.width(8.dp))
                 Text("Audio Bible — ${translation(transId).name}", fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
                 Spacer(Modifier.weight(1f))
+                // mode hint — only shown when it carries real information:
+                // "Loading…%" while the recording downloads, "Offline voice"
+                // for the device-voice chapters. No idle numbers (user: "its
+                // showing random numbers like 5, 1/7 beside playing option")
+                if (recordedUrl != null && !voiceFallback) {
+                    if (downloading) {
+                        Text(
+                            "Loading… ${(downloadProgress * 100).toInt()}%",
+                            fontFamily = ScBody, fontSize = 10.5.sp, color = scColors().mutedFg,
+                        )
+                    }
+                } else {
+                    Text(
+                        "Offline voice",
+                        fontFamily = ScBody, fontSize = 10.5.sp, color = scColors().mutedFg,
+                    )
+                }
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                    // play/pause round button (offline device-voice reader)
-                    Box(
-                        Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(scColors().primary)
-                            .clickable {
-                                if (audio.playing) {
-                                    ttsStop(); audio.playing = false
-                                } else {
-                                    audio.playing = true
+                // play/pause round button
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(scColors().primary)
+                        .clickable {
+                            if (audio.playing) {
+                                // pause BOTH paths
+                                ttsStop()
+                                player.pause()
+                                audio.playing = false
+                            } else {
+                                audio.playing = true
+                                if (recordedUrl != null && !voiceFallback) {
+                                    scope.launch {
+                                        val cached = cacheFileExists(cacheName)
+                                        if (cached) {
+                                            audio.dur = -1f
+                                            player.play(cacheBinaryPath(cacheName) ?: return@launch)
+                                        } else {
+                                            downloading = true
+                                            downloadProgress = 0f
+                                            val ok = httpDownloadToFile(recordedUrl, cacheName) { p ->
+                                                downloadProgress = p
+                                            }
+                                            downloading = false
+                                            // the user may have paused (or the chapter
+                                            // may have changed) while the download ran
+                                            if (!audio.playing) return@launch
+                                            if (ok && cacheFileExists(cacheName)) {
+                                                audio.dur = -1f
+                                                player.play(cacheBinaryPath(cacheName) ?: return@launch)
+                                            } else {
+                                                // offline (or download failed) and not
+                                                // cached — the chapter still plays: the
+                                                // offline device-voice reader takes over
+                                                voiceFallback = true
+                                                audio.playing = true
+                                            }
+                                        }
+                                    }
                                 }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (audio.playing) {
-                            ScPauseIcon(Modifier.size(14.dp), scColors().primaryFg)
-                        } else {
-                            ScPlayIcon(Modifier.size(14.dp), scColors().primaryFg)
-                        }
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (audio.playing) {
+                        ScPauseIcon(Modifier.size(14.dp), scColors().primaryFg)
+                    } else {
+                        ScPlayIcon(Modifier.size(14.dp), scColors().primaryFg)
                     }
-                    Spacer(Modifier.width(8.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                if (voiceFallback) {
+                    // device-voice reader: segment counter only WHILE playing
+                    // ("1/7" like the reference player), nothing when idle
                     Text(
-                        if (audio.playing) "${audio.voiceSeg + 1}/${segs.size.coerceAtLeast(1)}" else "Voice",
+                        if (audio.playing) "${audio.voiceSeg + 1}/${segs.size.coerceAtLeast(1)}" else "",
                         fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg,
                         textAlign = TextAlign.End, modifier = Modifier.width(46.dp),
                     )
-                    // segment progress bar
+                } else {
+                    Text(
+                        fmtTime(audio.pos),
+                        fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg,
+                        textAlign = TextAlign.End, modifier = Modifier.width(46.dp),
+                    )
+                }
+                // progress bar — seekable for the real recording (tap), the
+                // segment position for the voice reader
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(scColors().border)
+                        .let { m ->
+                            if (voiceFallback || audio.dur <= 0) m
+                            else m.pointerInput(audio.dur) {
+                                detectTapGestures { offset ->
+                                    val frac = (offset.x / size.width.toDouble()).coerceIn(0.0, 1.0)
+                                    player.seekTo(frac.toFloat() * audio.dur)
+                                    audio.pos = frac.toFloat() * audio.dur
+                                }
+                            }
+                        },
+                ) {
+                    val frac = if (voiceFallback) {
+                        if (segs.isNotEmpty()) (audio.voiceSeg + 1f) / segs.size else 0f
+                    } else if (audio.dur > 0) audio.pos / audio.dur else 0f
+                    Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(50)).background(scColors().accent))
+                }
+                Spacer(Modifier.width(8.dp))
+                if (voiceFallback) {
+                    Spacer(Modifier.width(46.dp))
+                } else {
+                    Text(
+                        fmtTime(if (audio.dur > 0) audio.dur else 0f),
+                        fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg,
+                        modifier = Modifier.width(46.dp),
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                AUDIO_SPEEDS.split(",").forEach { s ->
+                    val rate = s.toFloat()
+                    val active = audio.speed == rate
                     Box(
                         Modifier
-                            .weight(1f)
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(scColors().border),
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (active) scColors().primary else scColors().muted)
+                            .clickable {
+                                audio.speed = rate
+                            }
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
                     ) {
-                        val frac = if (segs.isNotEmpty()) (audio.voiceSeg + 1f) / segs.size else 0f
-                        Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(50)).background(scColors().accent))
+                        Text(
+                            if (s == "1") "1x" else "${s}x",
+                            fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                            color = if (active) scColors().primaryFg else scColors().mutedFg,
+                        )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Spacer(Modifier.width(6.dp))
-                    AUDIO_SPEEDS.split(",").forEach { s ->
-                        val rate = s.toFloat()
-                        val active = audio.speed == rate
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (active) scColors().primary else scColors().muted)
-                                .clickable {
-                                    audio.speed = rate
-                                }
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                        ) {
-                            Text(
-                                if (s == "1") "1x" else "${s}x",
-                                fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.Medium,
-                                color = if (active) scColors().primaryFg else scColors().mutedFg,
-                            )
-                        }
-                    }
+                }
             }
         }
     }

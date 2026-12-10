@@ -201,6 +201,16 @@ private val PLUCK_TIMBRES: Map<String, PluckTimbre> = mapOf(
 
 /** [timbre] one of PLUCK_TIMBRES' keys (unknown → "guitar"). */
 fun renderPluckPcm16(freqHz: Double, timbre: String): ShortArray {
+    // 1) REAL RECORDED NOTE — every standard-tuning note of every instrument
+    //    ships as a studio-model plucked-string recording in the app bundle
+    //    (TunerSampleBank). Neighbouring tunings (Drop D, Open G, DADGAD,
+    //    half-step-down…) play the nearest recorded note resampled to the
+    //    exact target pitch, sampler-style. No network, fully offline.
+    TunerSampleBank.nearestSample(timbre, freqHz)?.let { (pcm, ratio) ->
+        return TunerSampleBank.resample(pcm, ratio)
+    }
+    // 2) FALLBACK — the physically-modelled plucked string below (same
+    //    family timbre, exact pitch) for notes outside the recorded window.
     val t = PLUCK_TIMBRES[timbre] ?: PLUCK_TIMBRES["guitar"]!!
     val f = freqHz.coerceIn(20.0, 4200.0)
 

@@ -181,6 +181,17 @@ fun noteDateDay(ts: Long): String {
     return "${months[s.month - 1]} ${s.day}, ${s.year} · ${days[s.weekday]}"
 }
 
+/** "Thu, Dec 10, 2026" — compact day+date for the note CARD date chip (the
+ *  reference card chip shows the short date; the user asked for the DAY to
+ *  be included with the date, so the 3-letter weekday leads). */
+fun noteDateDayShort(ts: Long): String {
+    if (ts <= 0L) return ""
+    val s = localStamp(ts)
+    val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    val days = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+    return "${days[s.weekday]}, ${months[s.month - 1]} ${s.day}, ${s.year}"
+}
+
 /** "Thursday, December 10, 2026 05:12 PM" — the full day·date·time stamp the
  *  reference note detail shows under the title. */
 fun noteDateTimeFull(ts: Long): String {
