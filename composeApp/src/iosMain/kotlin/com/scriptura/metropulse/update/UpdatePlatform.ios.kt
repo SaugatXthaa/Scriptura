@@ -1,8 +1,8 @@
 package com.scriptura.metropulse.update
 
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.allocArrayOf
 import kotlinx.cinterop.memScoped
-import kotlinx.cinterop.refTo
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.Foundation.NSData
 import platform.Foundation.NSError
@@ -15,6 +15,9 @@ import platform.Foundation.NSURLResponse
 import platform.Foundation.NSURLSession
 import platform.Foundation.create
 import platform.Foundation.dataTaskWithRequest
+import platform.Foundation.setAllHTTPHeaderFields
+import platform.Foundation.setHTTPBody
+import platform.Foundation.setHTTPMethod
 import platform.UIKit.UIApplication
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
@@ -81,23 +84,24 @@ actual suspend fun httpPostString(
         }
         val payload = memScoped {
             val bytes = body.encodeToByteArray()
-            NSData.create(bytes = bytes.refTo(0), length = bytes.size.toULong())
+            NSData.create(bytes = allocArrayOf(bytes), length = bytes.size.toULong())
         }
-        // the ObjC importer mirrors the Swift names: httpMethod / httpBody are
-        // var properties; header fields go through setAllHTTPHeaderFields
-        // (setValue:forHTTPHeaderField: collides with KVC and is not exposed)
-        val headers = buildMap {
+        // the mutable-request mutators (setHTTPMethod / setAllHTTPHeaderFields /
+        // setHTTPBody) are ObjC category methods that K/N exposes as top-level
+        // EXTENSIONS of platform.Foundation — they need the explicit imports
+        // above and an explicit receiver (CI-refuted: without the import every
+        // form — method, Swift-style property — is unresolved)
+        val headers: Map<Any?, Any?> = buildMap {
             put("Content-Type", contentType)
             put("Accept", "application/json")
             put("User-Agent", "MetroPulse-TunerAgent/1.0")
             if (!bearerToken.isNullOrEmpty()) put("Authorization", "Bearer $bearerToken")
         }
-        val request = NSMutableURLRequest.requestWithURL(nsUrl).apply {
-            setTimeoutInterval(readTimeoutMs / 1000.0)
-            httpMethod = "POST"
-            setAllHTTPHeaderFields(headers)
-            httpBody = payload
-        }
+        val request = NSMutableURLRequest.requestWithURL(nsUrl)
+        request.setTimeoutInterval(readTimeoutMs / 1000.0)
+        request.setHTTPMethod("POST")
+        request.setAllHTTPHeaderFields(headers)
+        request.setHTTPBody(payload)
         val session = NSURLSession.sharedSession
         val task = session.dataTaskWithRequest(
             request = request,
