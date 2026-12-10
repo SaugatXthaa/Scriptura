@@ -83,19 +83,20 @@ actual suspend fun httpPostString(
             val bytes = body.encodeToByteArray()
             NSData.create(bytes = bytes.refTo(0), length = bytes.size.toULong())
         }
+        // the ObjC importer mirrors the Swift names: httpMethod / httpBody are
+        // var properties; header fields go through setAllHTTPHeaderFields
+        // (setValue:forHTTPHeaderField: collides with KVC and is not exposed)
+        val headers = buildMap {
+            put("Content-Type", contentType)
+            put("Accept", "application/json")
+            put("User-Agent", "MetroPulse-TunerAgent/1.0")
+            if (!bearerToken.isNullOrEmpty()) put("Authorization", "Bearer $bearerToken")
+        }
         val request = NSMutableURLRequest.requestWithURL(nsUrl).apply {
             setTimeoutInterval(readTimeoutMs / 1000.0)
-            // the klib exposes the ObjC get/set pairs as var properties
-            // (HTTPMethod / HTTPBody) and header fields go through
-            // setValue:forHTTPHeaderField:
-            HTTPMethod = "POST"
-            setValue(contentType, forHTTPHeaderField = "Content-Type")
-            setValue("application/json", forHTTPHeaderField = "Accept")
-            setValue("MetroPulse-TunerAgent/1.0", forHTTPHeaderField = "User-Agent")
-            if (!bearerToken.isNullOrEmpty()) {
-                setValue("Bearer $bearerToken", forHTTPHeaderField = "Authorization")
-            }
-            HTTPBody = payload
+            httpMethod = "POST"
+            setAllHTTPHeaderFields(headers)
+            httpBody = payload
         }
         val session = NSURLSession.sharedSession
         val task = session.dataTaskWithRequest(
