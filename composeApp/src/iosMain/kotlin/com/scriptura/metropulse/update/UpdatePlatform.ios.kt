@@ -85,14 +85,17 @@ actual suspend fun httpPostString(
         }
         val request = NSMutableURLRequest.requestWithURL(nsUrl).apply {
             setTimeoutInterval(readTimeoutMs / 1000.0)
-            setHTTPMethod("POST")
-            setHTTPHeaderField("Content-Type", contentType)
-            setHTTPHeaderField("Accept", "application/json")
-            setHTTPHeaderField("User-Agent", "MetroPulse-TunerAgent/1.0")
+            // the klib exposes the ObjC get/set pairs as var properties
+            // (HTTPMethod / HTTPBody) and header fields go through
+            // setValue:forHTTPHeaderField:
+            HTTPMethod = "POST"
+            setValue(contentType, forHTTPHeaderField = "Content-Type")
+            setValue("application/json", forHTTPHeaderField = "Accept")
+            setValue("MetroPulse-TunerAgent/1.0", forHTTPHeaderField = "User-Agent")
             if (!bearerToken.isNullOrEmpty()) {
-                setHTTPHeaderField("Authorization", "Bearer $bearerToken")
+                setValue("Bearer $bearerToken", forHTTPHeaderField = "Authorization")
             }
-            setHTTPBody(payload)
+            HTTPBody = payload
         }
         val session = NSURLSession.sharedSession
         val task = session.dataTaskWithRequest(
