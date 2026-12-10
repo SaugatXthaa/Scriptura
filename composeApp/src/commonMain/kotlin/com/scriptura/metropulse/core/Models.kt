@@ -120,7 +120,10 @@ val LAYOUTS: Map<String, PegLayout> = mapOf(
     "guitar6" to PegLayout(listOf(2, 1, 0), listOf(3, 4, 5), listOf(12.2, 27.4, 42.5), listOf(12.2, 27.4, 42.5)),
     "bass4" to PegLayout(listOf(1, 0), listOf(2, 3), listOf(13.4, 39.0), listOf(13.4, 39.0)),
     "bass5" to PegLayout(listOf(2, 1, 0), listOf(3, 4), listOf(23.0, 35.0, 47.0), listOf(34.0, 51.0)),
-    "guitar7" to PegLayout(listOf(6, 5, 4), listOf(3, 2, 1, 0), listOf(36.0, 47.5, 58.5), listOf(32.0, 43.5, 55.0, 66.0)),
+    // reference IMG_6295 (7-string): LEFT column top→bottom A, E, B and RIGHT
+    // column top→bottom D, G, B, E — labels stay on the artwork's own pegs
+    // (3 left / 4 right), only the note→peg assignment follows the reference
+    "guitar7" to PegLayout(listOf(2, 1, 0), listOf(3, 4, 5, 6), listOf(36.0, 47.5, 58.5), listOf(32.0, 43.5, 55.0, 66.0)),
     "guitar12" to PegLayout(listOf(4, 5, 2, 3, 0, 1), listOf(6, 7, 8, 9, 10, 11), listOf(42.0, 50.0, 58.0, 66.0, 74.0, 82.0), listOf(42.0, 50.0, 58.0, 66.0, 74.0, 82.0)),
     "uke" to PegLayout(listOf(1, 0), listOf(2, 3), listOf(23.0, 46.0), listOf(23.0, 46.0)),
 )

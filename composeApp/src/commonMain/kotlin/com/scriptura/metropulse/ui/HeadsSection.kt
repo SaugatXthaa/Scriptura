@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -54,13 +55,23 @@ import kotlin.math.sin
  * exact same design as TunerView.jsx / IMG_5907. The heads section doubles as
  * its own full page (nothing re-mounts, nothing can flicker when switching). */
 
-/* Per-instrument headstock height caps (dp) — the calibrated "earlier" size
- * from the IMG_6254 reference: on a 393×852 phone the 6-string headstock
- * measures ~434pt tall and its string pegs ~50pt, which the 435 cap + the
- * 11.5% peg formula reproduce exactly. The 7-string, 12-string and ukulele
- * artworks get a LITTLE MORE LENGTH only (+35dp), never more width. */
-private fun headCap(instKey: String): Double =
-    if (instKey == "guitar7" || instKey == "guitar12" || instKey == "uke") 470.0 else 435.0
+/* Visible-headstock unification (user: "make our guitar head image and side
+ * strings label same to same level and same size for our all guitars, bass,
+ * ukulele without breaking anything"). The web artworks carry large
+ * TRANSPARENT margins, so scaling them by canvas size made their visible
+ * headstocks render much smaller than the 6-string Gibson one. Every
+ * instrument now renders its VISIBLE headstock at the same calibrated
+ * 435dp height (the 6-string reference size, IMG_6254) — the canvas is
+ * simply scaled by 1/visible-height-fraction so the labels keep sitting
+ * exactly on the artwork's own tuner pegs. Values = visible height as a
+ * fraction of the decoded artwork's full height (alpha-channel measured);
+ * the Gibson guitar/bass artworks fill their canvas → default 1.0. */
+private val ART_VIS_H: Map<String, Double> = mapOf(
+    "head_electric7" to 0.8500,   // 7-string guitar (top 15% of canvas empty)
+    "head_black12" to 0.6696,     // 12-string guitar (top 33% empty)
+    "head_modern5" to 0.8821,     // bass 5-string (top ~12% empty)
+    "head_ukulele" to 0.9911,     // ukulele (top ~1% empty)
+)
 
 /* The calibrated side string-label size (dp) of the 6-string guitar tuner —
  * 435dp artwork × the 11.5% peg formula. EVERY instrument renders its labels
@@ -155,7 +166,11 @@ fun TunerGauge(
     val gaugeModifier = remember(textMeasurer, gc, dyn) {
         Modifier
             .fillMaxWidth()
-            .height(174.dp)
+            // user: "create a box a little bit bigger, same size like in the
+            // reference image" — 174 → 190dp; the cached unit-space geometry
+            // (360×174 units scaled by width) is untouched, so the needle,
+            // arc and readout proportions stay exactly as calibrated
+            .height(190.dp)
             .drawWithCache {
             val u = size.width / 360f
 
@@ -229,19 +244,26 @@ fun TunerGauge(
             onDrawBehind {
                 val d = dyn.value
                 val u2 = size.width / 360f
+                // the cached unit space is 360×174 units scaled by width — on a
+                // 393dp phone 174u ≈ 190dp, so the bigger box's extra height
+                // lands BELOW the readouts (the same bottom margin the reference
+                // shows); narrower phones center the block through this offset
+                val oy = ((size.height - 174f * u2) * 0.5f).coerceAtLeast(0f)
                 val needleDeg = if (d.cents == null) 0f else (d.cents.coerceIn(-50, 50) / 50.0 * 28.5).toFloat()
 
-                drawRoundRect(panelBrush, cornerRadius = CornerRadius(11f * u2))
-                drawRoundRect(offBrush, cornerRadius = CornerRadius(11f * u2), alpha = if (d.off) 1f else 0f)
-                drawRoundRect(inTuneBrush, cornerRadius = CornerRadius(11f * u2), alpha = if (d.inTune) 1f else 0f)
+                // panel: the reference's rounder corners (16dp curve)
+                drawRoundRect(panelBrush, cornerRadius = CornerRadius(16f * u2))
+                drawRoundRect(offBrush, cornerRadius = CornerRadius(16f * u2), alpha = if (d.off) 1f else 0f)
+                drawRoundRect(inTuneBrush, cornerRadius = CornerRadius(16f * u2), alpha = if (d.inTune) 1f else 0f)
                 drawRoundRect(
                     Color(0xFF0A0A0A),
                     topLeft = Offset(1.7f * u2, 1.7f * u2),
                     size = Size(size.width - 3.4f * u2, size.height - 3.4f * u2),
-                    cornerRadius = CornerRadius(11f * u2),
+                    cornerRadius = CornerRadius(16f * u2),
                     style = Stroke(3.4f * u2),
                 )
 
+                translate(0f, oy) {
                 axisLayouts.forEach { (layout, x, y) ->
                     drawText(layout, topLeft = Offset(x - layout.size.width / 2f, y - layout.size.height / 2f))
                 }
@@ -270,6 +292,7 @@ fun TunerGauge(
 
                 drawText(fbLayout, topLeft = Offset(28f * u2 - fbLayout.size.width / 2f, 141f * u2 - fbLayout.size.height / 2f))
                 drawText(shLayout, topLeft = Offset(332f * u2 - shLayout.size.width / 2f, 142f * u2 - shLayout.size.height / 2f))
+                }
             }
             }
         }
@@ -319,19 +342,9 @@ fun HeadsSection(
         // centered in the whole stage.
         contentAlignment = if (fullPage) Alignment.Center else Alignment.BottomCenter,
     ) {
-        if (!fullPage) {
-            // expand affordance — this very section becomes the full heads page
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 2.dp, end = 4.dp)
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (dark) tc.pegBg.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.78f))
-                    .noRippleClickable { onOpenFull() },
-                contentAlignment = Alignment.Center,
-            ) { ExpandIcon(Modifier.size(17.dp), if (dark) tc.pegInk else Color(0xFF4B5563)) }
-        } else {
+        if (fullPage) {
+            // back affordance of the full heads page (the inline tuner no longer
+            // shows any zoom/expand control — user removed it for ALL heads)
             Box(
                 Modifier
                     .align(Alignment.TopStart)
@@ -344,12 +357,37 @@ fun HeadsSection(
             ) { BackArrowIcon(Modifier.size(20.dp), tc.titleInk) }
         }
 
-        // fit artwork + pegs into the stage (same two-pass fitting as the web)
+        // fit artwork + pegs into the stage — every instrument is sized by its
+        // VISIBLE headstock (alpha-measured height fraction) so all guitars,
+        // basses and the ukulele render at the same 435dp reference size
+        // (user: "same to same level and same size for all guitars, bass,
+        // ukulele"). The two-pass fitting is unchanged; for the Gibson
+        // artworks (visible fraction 1.0) the math reduces EXACTLY to the
+        // previous formula, so the 6-string and the 4-string bass cannot move.
         val stageH = maxHeight.value.toDouble()
         val stageW = maxWidth.value.toDouble()
         val layout = pegLayout(instKey, targets.size)
+        val visHf = ART_VIS_H[artBaseKey] ?: 1.0
+        // pull the labels in by the artwork's own transparent side margins so
+        // they sit the same 9dp from the VISIBLE headstock edge as the 6-string
+        val (insetLFrac, insetRFrac) = ART_SIDE_INSET[artBaseKey] ?: (0.0 to 0.0)
+        val visWFrac = 1.0 - insetLFrac - insetRFrac
+        val visAspect = aspect * visWFrac / visHf   // visible width / visible height
         fun pegSzFor(hh: Double): Double {
             var ss = (hh * 0.115).coerceIn(30.0, 58.0)
+            val all = layout.topsLeft + layout.topsRight
+            for (j in 1 until all.size) {
+                val gap = abs(all[j] - all[j - 1]) / 100.0 * hh
+                if (gap > 10) ss = minOf(ss, (gap * 0.9).coerceAtLeast(22.0))
+            }
+            return ss
+        }
+        // the RENDER size: every instrument uses the 6-string's calibrated
+        // label size; the gap guard only shrinks it when the artwork's own
+        // tuner pegs sit tighter than the label (12-string) so labels never
+        // overlap each other
+        fun pegRenderSz(hh: Double): Double {
+            var ss = REFERENCE_PEG_DP.coerceIn(30.0, 58.0)
             val all = layout.topsLeft + layout.topsRight
             for (j in 1 until all.size) {
                 val gap = abs(all[j] - all[j - 1]) / 100.0 * hh
@@ -360,38 +398,31 @@ fun HeadsSection(
         var s = pegSzFor(stageH)
         var h = stageH
         repeat(2) {
-            // per-instrument cap = the calibrated "earlier" tuner-head size
-            // (IMG_6254): 435dp for the 6-string/bass/uke look, +35dp of extra
-            // LENGTH ONLY for the 7-string, 12-string and ukulele heads.
-            // v1.17: the artwork keeps this EXACT size — it is no longer
-            // pinned under the gauge but BOTTOM-ALIGNED, so the neck runs all
-            // the way down to the footer (IMG_6278 reference) and the freed
-            // space becomes the gap between the tuner gauge and the head.
-            val maxH = ((stageW - 2 * (s + 9) - 8) / aspect).coerceAtLeast(120.0)
-            h = minOf(stageH, headCap(instKey), maxH)
+            // the visible headstock gets the calibrated 435dp reference size —
+            // width-fit guard divides by the VISIBLE aspect; the canvas height
+            // is visH / visHf, keeping every label glued to its peg
+            val maxVisH = ((stageW - 2 * (s + 9) - 8) / visAspect).coerceAtLeast(120.0)
+            h = minOf(stageH, 435.0, maxVisH) / visHf
             s = pegSzFor(h)
         }
-        val effArtH = h
+        var effArtH = h
+        // final width-safety pass with the TRUE render label size: the estimate
+        // above derives from canvas height, but labels render at the fixed
+        // reference size — on wide artworks (ukulele) that difference would
+        // clip the outer label, so shrink once if the real need exceeds the stage
+        run {
+            val visW = effArtH * visAspect * visHf
+            val needW = visW + 2 * (pegRenderSz(effArtH) + 9)
+            if (needW > stageW) {
+                effArtH *= (stageW - 2 * (pegRenderSz(effArtH) + 9)) / visW
+            }
+        }
 
         val artW = effArtH * aspect
-        // every instrument renders its labels at the 6-string guitar's size;
-        // the gap guard still wins when the artwork's tuner pegs sit tighter
-        // than that (12-string) so labels never overlap each other
-        fun renderPegSize(): Double {
-            var ss = REFERENCE_PEG_DP.coerceIn(30.0, 58.0)
-            val all = layout.topsLeft + layout.topsRight
-            for (j in 1 until all.size) {
-                val gap = abs(all[j] - all[j - 1]) / 100.0 * effArtH
-                if (gap > 10) ss = minOf(ss, (gap * 0.9).coerceAtLeast(22.0))
-            }
-            return ss
-        }
-        val effPegRender = renderPegSize()
-        // pull the labels in by the artwork's own transparent side margins so
-        // they sit the same 9dp from the VISIBLE headstock edge as the 6-string
-        val (insetL, insetR) = ART_SIDE_INSET[artBaseKey] ?: (0.0 to 0.0)
-        val insetLDp = artW * insetL
-        val insetRDp = artW * insetR
+        // every instrument renders its labels at the 6-string guitar's size
+        val effPegRender = pegRenderSz(effArtH)
+        val insetLDp = artW * insetLFrac
+        val insetRDp = artW * insetRFrac
 
         Box(Modifier.height(effArtH.dp), contentAlignment = Alignment.Center) {
             val bmp = artBaseKey?.let { HeadImages.bitmap(it) }

@@ -121,8 +121,10 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
         centsNow == null ->
             manualIdx?.let { idx -> targets.getOrNull(idx)?.let { "Play string " + prettyNote(it.note) } } ?: "Listening…"
         tunerState.inTune -> "PERFECT"
+        // reference wording: too low (flat) → tighten = PULL UP, too high
+        // (sharp) → loosen = PULL DOWN (user replaced "TUNE DOWN")
         centsNow < 0 -> "PULL UP"
-        else -> "TUNE DOWN"
+        else -> "PULL DOWN"
     }
     val dark = scColors().isDark
     val tc = tunerColors(dark)
@@ -313,11 +315,14 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine) {
 
 @Composable
 private fun ManualAutoPill(manualActive: Boolean, onManual: () -> Unit, onAuto: () -> Unit, dark: Boolean) {
+    // reference IMG_6295: a SMALL centered pill (~174×34pt), not a full-width
+    // bar — GlassSegmented's weighted row otherwise stretches to the screen
     GlassSegmented(
         options = listOf("Manual", "Auto"),
         selected = if (manualActive) 0 else 1,
         onSelect = { if (it == 0) onManual() else onAuto() },
-        height = 40.dp,
+        modifier = Modifier.width(176.dp),
+        height = 34.dp,
         fontSize = 13.sp,
         dark = dark,
     )
