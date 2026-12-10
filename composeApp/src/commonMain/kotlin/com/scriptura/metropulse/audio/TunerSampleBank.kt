@@ -40,7 +40,13 @@ object TunerSampleBank {
     private val SET_NOTES: Map<String, List<Pair<String, Int>>> = mapOf(
         "guitar" to listOf(("E" to 2), ("A" to 2), ("D" to 3), ("G" to 3), ("B" to 3), ("E" to 4)),
         "guitar7" to listOf(("B" to 1), ("E" to 2), ("A" to 2), ("D" to 3), ("G" to 3), ("B" to 3), ("E" to 4)),
-        "guitar12" to listOf(("E" to 2), ("A" to 2), ("D" to 3), ("G" to 3), ("B" to 3), ("E" to 4)),
+        // the 12-string also carries its octave-course partner notes (the
+        // thin bright second string of the E/A/D/G courses) so every one of
+        // its 12 targets plays a real recorded string
+        "guitar12" to listOf(
+            ("E" to 2), ("E" to 3), ("A" to 2), ("A" to 3), ("D" to 3), ("D" to 4),
+            ("G" to 3), ("G" to 4), ("B" to 3), ("E" to 4),
+        ),
         "bass" to listOf(("B" to 0), ("E" to 1), ("A" to 1), ("D" to 2), ("G" to 2)),
         "uke" to listOf(("D" to 3), ("G" to 3), ("B" to 3), ("C" to 4), ("E" to 4), ("G" to 4), ("A" to 4)),
     )
@@ -113,10 +119,12 @@ object TunerSampleBank {
      *  ratio > 1 → fewer samples (pitch up), ratio < 1 → more (pitch down).
      *  Duration changes by the same factor — natural for a reference tone. */
     fun resample(pcm: ShortArray, ratio: Double): ShortArray {
+        // ratio = recordedFreq / targetFreq (>1: the target pitch is LOWER —
+        // stretch the sample out, reading it slower, exactly like a sampler)
         if (kotlin.math.abs(ratio - 1.0) < 1e-4 || pcm.size < 2) return pcm
-        val outLen = (pcm.size / ratio).toInt().coerceIn(2, pcm.size * 3)
+        val outLen = (pcm.size * ratio).toInt().coerceIn(2, pcm.size * 3)
         val out = ShortArray(outLen)
-        val step = ratio
+        val step = 1.0 / ratio
         var pos = 0.0
         for (i in 0 until outLen) {
             val i0 = pos.toInt()
