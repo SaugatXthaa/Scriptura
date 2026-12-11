@@ -1200,6 +1200,7 @@ private fun NoteEditorView(
                     },
                 )
             }
+        }
 
 
         /* bottom action bar — the reference editor's Cancel + Save buttons
