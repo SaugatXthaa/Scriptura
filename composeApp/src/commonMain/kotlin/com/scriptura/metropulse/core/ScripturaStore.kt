@@ -2,7 +2,7 @@ package com.scriptura.metropulse.core
 
 /* Persistent state for the Scriptura app — mirrors the web app's localStorage
  * keys (bible_progress_v2, bookmarks, verse_notes, verse_highlights,
- * prayer_reminders …). Backed by SettingsStore. The calling/messaging
+ * …). Backed by SettingsStore. The calling/messaging
  * stores (chat_profile, bible_studies) were removed with the feature. */
 
 class ScripturaStore(private val kv: SettingsStore) {
@@ -108,33 +108,6 @@ class ScripturaStore(private val kv: SettingsStore) {
     fun getHighlight(key: String): String? =
         kv.getString("hl_$key")?.takeIf { it.isNotBlank() }
 
-    /* ── Prayer reminders ──────────────────────────────────────────────── */
-
-    fun prayerReminders(): List<PrayerReminder> =
-        kv.getString("prayer_reminders")?.split("\u0001")?.filter { it.isNotBlank() }?.mapNotNull { raw ->
-            val p = raw.split("\u0002")
-            if (p.size >= 3) PrayerReminder(p[0].toLongOrNull() ?: 0L, p[1], p[2], p.getOrElse(3) { "1" } == "1") else null
-        } ?: emptyList()
-
-    fun savePrayerReminders(list: List<PrayerReminder>) {
-        kv.putString("prayer_reminders", list.joinToString("\u0001") { "${it.id}\u0002${it.time}\u0002${it.label}\u0002${if (it.enabled) "1" else "0"}" })
-    }
-
-    /* ── Prayer requests list ──────────────────────────────────────────── */
-
-    fun prayerRequests(): List<String> =
-        kv.getString("prayer_requests")?.split("\u0001")?.filter { it.isNotBlank() } ?: emptyList()
-
-    fun addPrayerRequest(text: String) {
-        val list = prayerRequests().toMutableList()
-        list.add(0, text)
-        kv.putString("prayer_requests", list.joinToString("\u0001"))
-    }
-
-    fun removePrayerRequest(text: String) {
-        val list = prayerRequests().filter { it != text }
-        kv.putString("prayer_requests", list.joinToString("\u0001"))
-    }
 
     /* ── My Notes (free-standing, NESTED, dated) ──────────────────────────
      * The reference app's Notes page: title + body notes saved on the phone,
@@ -151,8 +124,11 @@ class ScripturaStore(private val kv: SettingsStore) {
                 id = id,
                 title = it.str("t") ?: "",
                 body = it.str("b") ?: "",
-                createdAt = it.str("c")?.toLongOrNull() ?: 0L,
-                updatedAt = it.str("u")?.toLongOrNull() ?: 0L,
+                // "c"/"u" are written as JSON NUMBERS (myNotesToJson) — reading
+                // them as strings returned null, stamping every saved note 0
+                // and BLANKING the card date/day chips. Accept both shapes.
+                createdAt = it.str("c")?.toLongOrNull() ?: it.get("c").asNum()?.toLong() ?: 0L,
+                updatedAt = it.str("u")?.toLongOrNull() ?: it.get("u").asNum()?.toLong() ?: 0L,
                 parentId = it.str("p")?.takeIf { p -> p.isNotBlank() },
             )
         } ?: emptyList()
@@ -217,8 +193,6 @@ data class Bookmark(
     val note: String = "",
     val noteTitle: String = "",
 )
-
-data class PrayerReminder(val id: Long, val time: String, val label: String, val enabled: Boolean)
 
 /* A free-standing note on the Notes page: title + body, stamped with the
  * date/day it was created and last touched, and optionally INSIDE another

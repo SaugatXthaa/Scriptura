@@ -66,7 +66,6 @@ import com.scriptura.metropulse.ui.FavoritesScreen
 import com.scriptura.metropulse.ui.GuitarScreen
 import com.scriptura.metropulse.ui.HomeScreen
 import com.scriptura.metropulse.ui.NotesScreen
-import com.scriptura.metropulse.ui.PrayerScreen
 import com.scriptura.metropulse.ui.ScBibleIcon
 import com.scriptura.metropulse.ui.ScGuitarIcon
 import com.scriptura.metropulse.ui.ScHomeIcon
@@ -93,7 +92,7 @@ private enum class AppTab(val id: String, val label: String, val icon: @Composab
     GUITAR("guitar", "Guitar", { m2, c2 -> ScGuitarIcon(m2, c2) }),
 }
 
-private enum class Overlay { NONE, PRAYER, FAVORITES, NOTES }
+private enum class Overlay { NONE, FAVORITES, NOTES }
 
 /* full-screen overlays the header opens (web: settings q6, full search) */
 private enum class AppScreen { MAIN, SETTINGS, SEARCH }
@@ -258,7 +257,6 @@ fun App() {
                             )
                     ) {
                         when (overlay) {
-                            Overlay.PRAYER -> PrayerScreen(store, dark) { overlay = Overlay.NONE }
                             Overlay.FAVORITES -> FavoritesScreen(store, dark, { overlay = Overlay.NONE }, ::openChapter)
                             Overlay.NOTES -> NotesScreen(store, dark, { overlay = Overlay.NONE }, ::openChapter)
                             Overlay.NONE -> when (screen) {
@@ -282,7 +280,6 @@ fun App() {
                                         onReadChapter = ::openChapter,
                                         onOpenTab = { route ->
                                             when (route) {
-                                                "prayer" -> overlay = Overlay.PRAYER
                                                 "favorites" -> overlay = Overlay.FAVORITES
                                                 "notes" -> overlay = Overlay.NOTES
                                             }

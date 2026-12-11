@@ -67,9 +67,10 @@ import com.scriptura.metropulse.core.richNotePlain
 import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.core.toggleRichTag
 
-/* Home overlay routes — Prayer Requests, Saved Verses (bookmarks + notes),
- * matching the web app's prayer / favorites / notes pages (Fz / BB / uH):
- * "← Home" header, then the list. */
+/* Home overlay routes — Saved Verses (bookmarks + notes),
+ * matching the web app's favorites / notes pages (BB / uH):
+ * "← Home" header, then the list. (Prayer Requests was removed at the
+ * user's request.) */
 
 @Composable
 private fun OverlayHeader(title: String, onBack: () -> Unit) {
@@ -95,69 +96,6 @@ private fun OverlayHeader(title: String, onBack: () -> Unit) {
             modifier = Modifier.weight(1f),
             textAlign = androidx.compose.ui.text.style.TextAlign.End,
         )
-    }
-}
-
-/* ── Prayer Requests ───────────────────────────────────────────────────── */
-
-@Composable
-fun PrayerScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit) {
-    scripturaTheme(dark)
-    var text by remember { mutableStateOf("") }
-    var requests by remember { mutableStateOf(store.prayerRequests()) }
-
-    Column(Modifier.fillMaxSize().background(scColors().background)) {
-        OverlayHeader("Prayer Requests", onBack)
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-                .padding(bottom = 96.dp),
-        ) {
-            Text("Prayer Requests", fontFamily = ScDisplay, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
-            Text(
-                "Keep your prayer list — add what you're lifting up today.",
-                fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg, modifier = Modifier.padding(top = 4.dp),
-            )
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    ScTextField(text, { text = it }, "New prayer request…")
-                }
-                ScIconButton({ m2, c2 -> ScPlusIcon(m2, c2) }, {
-                    if (text.isNotBlank()) {
-                        store.addPrayerRequest(text.trim())
-                        requests = store.prayerRequests()
-                        text = ""
-                    }
-                }, size = 42.dp, tint = scColors().primary)
-            }
-            Spacer(Modifier.height(16.dp))
-            if (requests.isEmpty()) {
-                ScEmptyState({ m2, c2 -> ScHeartIcon(m2, c2) }, "No prayers yet", "Write your first prayer request above.")
-            } else {
-                requests.forEach { r ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(scColors().card)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ScHeartIcon(Modifier.size(15.dp), Color(0xFFEF4444))
-                        Spacer(Modifier.width(10.dp))
-                        Text(r, fontFamily = ScBody, fontSize = 14.sp, color = scColors().foreground, modifier = Modifier.weight(1f))
-                        ScIconButton({ m2, c2 -> ScCloseIcon(m2, c2) }, {
-                            store.removePrayerRequest(r)
-                            requests = store.prayerRequests()
-                        }, size = 28.dp)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-            }
-        }
     }
 }
 
@@ -296,22 +234,30 @@ private val richNoteTransformation = VisualTransformation { text ->
 
 /** [androidx.compose.ui.text.input.OffsetMapping] over the parser's
  *  monotonic original→visual offset table (one entry per kept character,
- *  plus the end sentinel). Both directions walk the table — note bodies are
- *  small, and the table is strictly monotonic, so the nearest-left entry is
- *  exact for every position the editor can hand us. */
+ *  plus the end sentinel). A caret offset is a boundary BETWEEN characters,
+ *  so the correct visual position of raw offset P is the number of kept
+ *  characters strictly BEFORE P — i.e. the last table entry with o < P gives
+ *  v, and the boundary AFTER that character is v + 1. The previous code
+ *  returned v (the boundary BEFORE that character), which placed the caret
+ *  one character short at every position adjacent to a hidden tag: after
+ *  tapping a style chip the caret rendered mid-word, typed characters landed
+ *  OUTSIDE the style pair (unstyled), and selections highlighted one char
+ *  less — the "notes options are not working" bug. Note bodies are small,
+ *  and the table is strictly monotonic, so the walk is exact for every
+ *  position the editor can hand us. */
 private class RichOffsetMap(val table: List<Pair<Int, Int>>) : OffsetMapping {
     override fun originalToTransformed(offset: Int): Int {
-        var acc = table.firstOrNull()?.second ?: 0
+        var acc = 0
         for ((o, v) in table) {
-            if (o <= offset) acc = v else break
+            if (o < offset) acc = v + 1 else break
         }
         return acc
     }
 
     override fun transformedToOriginal(offset: Int): Int {
-        var acc = table.firstOrNull()?.first ?: 0
+        var acc = 0
         for ((o, v) in table) {
-            if (v <= offset) acc = o else break
+            if (v < offset) acc = o + 1 else break
         }
         return acc
     }
@@ -326,8 +272,8 @@ private fun RichFormatBar(active: Set<RichStyle>, onToggle: (RichStyle) -> Unit)
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RichStyle.entries.forEachIndexed { idx, st ->
@@ -336,52 +282,52 @@ private fun RichFormatBar(active: Set<RichStyle>, onToggle: (RichStyle) -> Unit)
             if (idx == 4) {
                 Box(
                     Modifier
-                        .padding(horizontal = 5.dp)
-                        .size(1.dp, 18.dp)
+                        .padding(horizontal = 7.dp)
+                        .size(1.dp, 24.dp)
                         .background(scColors().border),
                 )
             }
             val on = st in active
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(if (on) scColors().primary.copy(alpha = 0.14f) else Color.Transparent)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (on) scColors().primary.copy(alpha = 0.18f) else Color.Transparent)
                     .clickable { onToggle(st) }
-                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                    .padding(horizontal = 15.dp, vertical = 9.dp),
             ) {
                 when (st) {
                     RichStyle.BOLD -> Text(
-                        "B", fontFamily = ScBody, fontSize = 14.sp,
+                        "B", fontFamily = ScBody, fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (on) scColors().primary else scColors().mutedFg,
                     )
                     RichStyle.ITALIC -> Text(
-                        "I", fontFamily = ScBody, fontSize = 14.sp,
+                        "I", fontFamily = ScBody, fontSize = 18.sp,
                         fontStyle = FontStyle.Italic,
                         color = if (on) scColors().primary else scColors().mutedFg,
                     )
                     RichStyle.UNDERLINE -> Text(
-                        "U", fontFamily = ScBody, fontSize = 14.sp,
+                        "U", fontFamily = ScBody, fontSize = 18.sp,
                         textDecoration = TextDecoration.Underline,
                         color = if (on) scColors().primary else scColors().mutedFg,
                     )
                     RichStyle.STRIKE -> Text(
-                        "S", fontFamily = ScBody, fontSize = 14.sp,
+                        "S", fontFamily = ScBody, fontSize = 18.sp,
                         textDecoration = TextDecoration.LineThrough,
                         color = if (on) scColors().primary else scColors().mutedFg,
                     )
                     RichStyle.SUP -> androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Bottom) {
-                        Text("x", fontFamily = ScBody, fontSize = 12.sp, color = if (on) scColors().primary else scColors().mutedFg)
+                        Text("x", fontFamily = ScBody, fontSize = 15.sp, color = if (on) scColors().primary else scColors().mutedFg)
                         Text(
-                            "2", fontFamily = ScBody, fontSize = 9.sp,
+                            "2", fontFamily = ScBody, fontSize = 11.5.sp,
                             color = if (on) scColors().primary else scColors().mutedFg,
                             style = androidx.compose.ui.text.TextStyle(baselineShift = BaselineShift.Superscript),
                         )
                     }
                     RichStyle.SUB -> androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Top) {
-                        Text("x", fontFamily = ScBody, fontSize = 12.sp, color = if (on) scColors().primary else scColors().mutedFg)
+                        Text("x", fontFamily = ScBody, fontSize = 15.sp, color = if (on) scColors().primary else scColors().mutedFg)
                         Text(
-                            "2", fontFamily = ScBody, fontSize = 9.sp,
+                            "2", fontFamily = ScBody, fontSize = 11.5.sp,
                             color = if (on) scColors().primary else scColors().mutedFg,
                             style = androidx.compose.ui.text.TextStyle(baselineShift = BaselineShift.Subscript),
                         )
@@ -398,10 +344,12 @@ private fun RichFormatBar(active: Set<RichStyle>, onToggle: (RichStyle) -> Unit)
  * the parser's offset table so hidden tags never confuse the highlight. */
 private fun richActiveStyles(raw: String, selStart: Int, selEnd: Int): Set<RichStyle> {
     val p = parseRichNote(raw)
+    // same kept-characters-strictly-before rule as RichOffsetMap — the old
+    // nearest-left lookup was one character short at tag boundaries
     fun toVis(o: Int): Int {
-        var acc = p.offsetMap.firstOrNull()?.second ?: 0
+        var acc = 0
         for ((ro, vo) in p.offsetMap) {
-            if (ro <= o) acc = vo else break
+            if (ro < o) acc = vo + 1 else break
         }
         return acc
     }
@@ -430,6 +378,9 @@ fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onRead
     var justSaved by remember { mutableStateOf(false) }
     // saved-note context menu (three-dot / long-press → Read · Edit · Delete)
     var menuNote by remember { mutableStateOf<MyNote?>(null) }
+    // "Delete this note?" confirmation (user request: deleting a note asks
+    // first — the delete lives ONLY in the list's Read·Edit·Delete menu now)
+    var confirmDeleteNote by remember { mutableStateOf<MyNote?>(null) }
 
     fun refresh() { notes = store.myNotes() }
 
@@ -439,27 +390,14 @@ fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onRead
         NoteEditorView(
             store = store,
             target = target,
-            children = notes.filter { it.parentId == target.noteId }.sortedByDescending { it.updatedAt },
             onClose = {
                 editorStack.removeAt(editorStack.lastIndex)
                 refresh()
             },
-            onSaved = { id ->
-                val last = editorStack.lastIndex
-                if (editorStack[last].noteId == null) editorStack[last] = editorStack[last].copy(noteId = id)
-                justSaved = true
-                refresh()
-            },
-            onOpenNote = { id -> editorStack.add(NotesEditorTarget(id, null, readOnly = true)) },
-            onCreateChild = { parentId -> editorStack.add(NotesEditorTarget(null, parentId)) },
+            onSaved = { justSaved = true; refresh() },
             onEditRequest = {
                 val i = editorStack.lastIndex
                 editorStack[i] = editorStack[i].copy(readOnly = false)
-            },
-            onDelete = {
-                store.deleteMyNote(target.noteId ?: return@NoteEditorView)
-                editorStack.removeAt(editorStack.lastIndex)
-                refresh()
             },
         )
         return
@@ -712,8 +650,78 @@ fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onRead
                     labelColor = Color(0xFFEF4444),
                 ) {
                     menuNote = null
-                    store.deleteMyNote(target.id)
-                    refresh()
+                    // ask before destroying (user request) — a delete removes
+                    // every note inside it too, so the dialog names the count
+                    confirmDeleteNote = target
+                }
+            }
+        }
+
+        /* "Delete this note?" confirmation — scrim + centered card in the
+         * app's own style (Cancel / Delete in the warning red). A delete
+         * removes every note inside it too, so the message says so. */
+        if (confirmDeleteNote != null) {
+            val doomed = confirmDeleteNote!!
+            val insideCount = notes.count { it.parentId == doomed.id }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0x66000000))
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                    ) { confirmDeleteNote = null },
+            ) {}
+            Column(
+                Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 28.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(scColors().card)
+                    .padding(20.dp),
+            ) {
+                Text(
+                    "Delete this note?",
+                    fontFamily = ScDisplay, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    color = scColors().foreground,
+                )
+                Text(
+                    "“" + doomed.title.ifBlank { "Untitled note" } + "” will be permanently deleted" +
+                        if (insideCount > 0) ", along with the $insideCount note${if (insideCount == 1) "" else "s"} inside it." else ".",
+                    fontFamily = ScBody, fontSize = 13.5.sp, lineHeight = 19.sp,
+                    color = scColors().mutedFg,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, scColors().border.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                            .clickable { confirmDeleteNote = null }
+                            .padding(vertical = 11.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Cancel", fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
+                    }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFEF4444))
+                            .clickable {
+                                store.deleteMyNote(doomed.id)
+                                confirmDeleteNote = null
+                                refresh()
+                            }
+                            .padding(vertical = 11.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Delete", fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    }
                 }
             }
         }
@@ -784,7 +792,7 @@ private fun NoteCardRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     note.title.ifBlank { "Untitled note" },
-                    fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    fontFamily = ScBody, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                     color = scColors().foreground,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
@@ -792,20 +800,20 @@ private fun NoteCardRow(
                 )
                 Box(
                     Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
                         .clickable { onMenu(note) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    ScMoreIcon(Modifier.size(16.dp), scColors().mutedFg)
+                    ScMoreIcon(Modifier.size(19.dp), scColors().mutedFg)
                 }
             }
             if (note.body.isNotBlank()) {
                 Text(
                     richNotePlain(note.body),
-                    fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg,
-                    lineHeight = 19.sp,
-                    modifier = Modifier.padding(top = 4.dp),
+                    fontFamily = ScBody, fontSize = 14.5.sp, color = scColors().mutedFg,
+                    lineHeight = 21.sp,
+                    modifier = Modifier.padding(top = 5.dp),
                     maxLines = 2,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
@@ -818,14 +826,14 @@ private fun NoteCardRow(
                     Modifier
                         .clip(RoundedCornerShape(50))
                         .background(scColors().muted.copy(alpha = 0.55f))
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ScClockIcon(Modifier.size(11.dp), scColors().primary)
-                    Spacer(Modifier.width(5.dp))
+                    ScClockIcon(Modifier.size(13.dp), scColors().primary)
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         noteDateDayShort(note.updatedAt),
-                        fontFamily = ScBody, fontSize = 10.5.sp,
+                        fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                         color = scColors().primary,
                     )
                 }
@@ -833,13 +841,13 @@ private fun NoteCardRow(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         "${kids.size} inside",
-                        fontFamily = ScBody, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+                        fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                         color = scColors().accent,
                     )
                     ScIconButton(
                         { m2, c2 -> if (note.id in expandedSet) ScChevronDown(m2, c2) else ScChevronRight(m2, c2) },
                         { onToggle(note.id) },
-                        size = 22.dp,
+                        size = 24.dp,
                         tint = scColors().accent,
                     )
                 }
@@ -857,19 +865,17 @@ private fun NoteCardRow(
 
 /* ── note editor — reference IMG_6264: back · "Add Notes" · Save ──────────
  * Title field ("Insert Your Note Title"), the note body ("Insert your note
- * here"), the date·day line, "Add note inside" (nested notes) and, for saved
- * notes, the delete footer (a delete takes every note inside it too). */
+ * here") and the date·day line. The "Notes inside" section and the "Delete
+ * note" footer were removed at the user's request (create AND edit) —
+ * deleting happens from the list's Read·Edit·Delete menu, behind a
+ * confirmation. Save writes the note and exits immediately. */
 @Composable
 private fun NoteEditorView(
     store: ScripturaStore,
     target: NotesEditorTarget,
-    children: List<MyNote>,
     onClose: () -> Unit,
-    onSaved: (String) -> Unit,
-    onOpenNote: (String) -> Unit,
-    onCreateChild: (String) -> Unit,
+    onSaved: () -> Unit,
     onEditRequest: () -> Unit,
-    onDelete: () -> Unit,
 ) {
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val existing = remember(target) { target.noteId?.let { store.myNote(it) } }
@@ -881,8 +887,13 @@ private fun NoteEditorView(
     val bodyFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var savedId by remember(target) { mutableStateOf(target.noteId) }
     var createdTs by remember(target) { mutableStateOf(existing?.createdAt ?: 0L) }
-    var flash by remember(target) { mutableStateOf(false) }
-    var confirmDelete by remember(target) { mutableStateOf(false) }
+    // typing-mode styles: a chip tapped while the caret has NO selection arms
+    // the style for the NEXT typed characters (the reference editor lights the
+    // chip while bold text is being typed). Without this, tapping a chip with
+    // an empty caret inserted an empty <x></x> pair that the IME could never
+    // type into (every keystroke landed OUTSIDE the pair) — "the notes
+    // options are not working".
+    var pendingStyles by remember(target) { mutableStateOf(emptySet<RichStyle>()) }
 
     fun save(): String {
         val now = epochMillis()
@@ -901,17 +912,9 @@ private fun NoteEditorView(
         )
         createdTs = created
         savedId = id
-        flash = true
         focusManager.clearFocus()
-        onSaved(id)
+        onSaved()
         return id
-    }
-
-    LaunchedEffect(flash) {
-        if (flash) {
-            kotlinx.coroutines.delay(1400)
-            flash = false
-        }
     }
 
     /* TAG-SAFETY GUARD — the "notes text is not working properly" fix. The
@@ -1042,7 +1045,7 @@ private fun NoteEditorView(
                 singleLine = true,
                 readOnly = target.readOnly,
                 textStyle = androidx.compose.ui.text.TextStyle(
-                    fontFamily = ScBody, fontSize = 15.sp,
+                    fontFamily = ScBody, fontSize = 17.sp,
                     color = scColors().foreground,
                 ),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
@@ -1063,7 +1066,7 @@ private fun NoteEditorView(
                         if (title.isEmpty()) {
                             Text(
                                 "Insert Your Note Title",
-                                fontFamily = ScBody, fontSize = 15.sp,
+                                fontFamily = ScBody, fontSize = 17.sp,
                                 color = scColors().mutedFg.copy(alpha = 0.5f),
                             )
                         }
@@ -1079,8 +1082,8 @@ private fun NoteEditorView(
                     noteDateTimeFull(if (createdTs == 0L) epochMillis() else createdTs)
                 else
                     noteDateDay(if (createdTs == 0L) epochMillis() else createdTs),
-                fontFamily = ScBody, fontSize = 11.5.sp,
-                color = scColors().mutedFg.copy(alpha = 0.7f),
+                fontFamily = ScBody, fontSize = 12.5.sp,
+                color = scColors().mutedFg.copy(alpha = 0.75f),
                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
             )
 
@@ -1103,17 +1106,29 @@ private fun NoteEditorView(
             ) {
                 if (!target.readOnly) {
                     RichFormatBar(
-                        active = richActiveStyles(bodyField.text, bodyField.selection.min, bodyField.selection.max),
+                        active = richActiveStyles(bodyField.text, bodyField.selection.min, bodyField.selection.max) + pendingStyles,
                     ) { st ->
                         val selStart = snapOutOfTags(bodyField.text, bodyField.selection.min)
                         val selEnd = snapOutOfTags(bodyField.text, bodyField.selection.max)
-                        val r = toggleRichTag(
-                            bodyField.text,
-                            minOf(selStart, selEnd),
-                            maxOf(selStart, selEnd),
-                            st,
-                        )
-                        bodyField = TextFieldValue(r.first, TextRange(r.second, r.third))
+                        if (selStart != selEnd) {
+                            // a real selection: wrap/unwrap it right away and
+                            // end typing mode
+                            pendingStyles = emptySet()
+                            val r = toggleRichTag(
+                                bodyField.text,
+                                minOf(selStart, selEnd),
+                                maxOf(selStart, selEnd),
+                                st,
+                            )
+                            bodyField = TextFieldValue(r.first, TextRange(r.second, r.third))
+                        } else {
+                            // collapsed caret: arm/disarm the style for the
+                            // characters typed NEXT (chip lights while the
+                            // style is armed — reference behavior). Tapping a
+                            // chip with an empty caret used to insert an empty
+                            // <x></x> pair the IME could never type into.
+                            pendingStyles = if (st in pendingStyles) pendingStyles - st else pendingStyles + st
+                        }
                         bodyFocus.requestFocus()
                     }
                 }
@@ -1133,7 +1148,27 @@ private fun NoteEditorView(
                             // text edit — the caret lands at a safe boundary
                             val s = snapOutOfTags(newText, tf.selection.min)
                             val e = snapOutOfTags(newText, tf.selection.max)
-                            bodyField = TextFieldValue(newText, TextRange(minOf(s, e), maxOf(s, e)))
+                            var text = newText
+                            var sel = TextRange(minOf(s, e), maxOf(s, e))
+                            // typing-mode styles: wrap the characters the user
+                            // just inserted so they carry the armed styles
+                            // (WYSIWYG — the text renders bold as it is typed)
+                            if (pendingStyles.isNotEmpty()) {
+                                var p = 0
+                                val minLen = minOf(oldText.length, newText.length)
+                                while (p < minLen && oldText[p] == newText[p]) p++
+                                var sx = 0
+                                while (sx < minLen - p && oldText[oldText.length - 1 - sx] == newText[newText.length - 1 - sx]) sx++
+                                val inserted = newText.substring(p, newText.length - sx)
+                                if (inserted.isNotEmpty()) {
+                                    val opens = pendingStyles.joinToString("") { "<${it.tag}>" }
+                                    val closes = pendingStyles.reversed().joinToString("") { "</${it.tag}>" }
+                                    text = newText.substring(0, p) + opens + inserted + closes + newText.substring(newText.length - sx)
+                                    val caret = p + opens.length + inserted.length + closes.length
+                                    sel = TextRange(caret, caret)
+                                }
+                            }
+                            bodyField = TextFieldValue(text, sel)
                         } else {
                             // the edit would corrupt a tag — reject it
                             bodyField = TextFieldValue(oldText, bodyField.selection)
@@ -1142,13 +1177,13 @@ private fun NoteEditorView(
                     readOnly = target.readOnly,
                     visualTransformation = richNoteTransformation,
                     textStyle = androidx.compose.ui.text.TextStyle(
-                        fontFamily = ScBody, fontSize = 15.5.sp,
-                        lineHeight = 24.sp, color = scColors().foreground,
+                        fontFamily = ScBody, fontSize = 17.sp,
+                        lineHeight = 26.sp, color = scColors().foreground,
                     ),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 220.dp)
+                        .heightIn(min = 260.dp)
                         .focusRequester(bodyFocus)
                         .padding(horizontal = 13.dp, vertical = 12.dp),
                     decorationBox = { inner ->
@@ -1156,7 +1191,7 @@ private fun NoteEditorView(
                             if (bodyField.text.isEmpty()) {
                                 Text(
                                     "Insert your note here",
-                                    fontFamily = ScBody, fontSize = 15.5.sp,
+                                    fontFamily = ScBody, fontSize = 17.sp,
                                     color = scColors().mutedFg.copy(alpha = 0.5f),
                                 )
                             }
@@ -1166,107 +1201,6 @@ private fun NoteEditorView(
                 )
             }
 
-            /* notes INSIDE this note — tap to open, or add a new one */
-            Spacer(Modifier.height(18.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ScGoldLabel("Notes inside")
-                Spacer(Modifier.width(8.dp))
-                if (children.isNotEmpty()) {
-                    Text("(${children.size})", fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            children.forEach { kid ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(scColors().muted.copy(alpha = 0.4f))
-                        .clickable { onOpenNote(kid.id) }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ScNoteIcon(Modifier.size(14.dp), scColors().accent)
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            kid.title.ifBlank { "Untitled note" },
-                            fontFamily = ScBody, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
-                            color = scColors().foreground,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            noteDateDayShort(kid.updatedAt),
-                            fontFamily = ScBody, fontSize = 10.5.sp,
-                            color = scColors().mutedFg.copy(alpha = 0.7f),
-                        )
-                    }
-                    ScChevronRight(Modifier.size(13.dp), scColors().mutedFg.copy(alpha = 0.4f))
-                }
-                Spacer(Modifier.height(6.dp))
-            }
-            if (!target.readOnly) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, scColors().border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                        .clickable { onCreateChild(save()) }
-                        .padding(horizontal = 12.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ScPlusIcon(Modifier.size(14.dp), scColors().primary)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Add a note inside this note",
-                        fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                        color = scColors().primary,
-                    )
-                }
-            }
-
-            /* delete footer (existing notes, edit mode only) — deletes nested
-             * notes too */
-            if (savedId != null && !target.readOnly) {
-                Spacer(Modifier.height(22.dp))
-                if (confirmDelete) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "Delete this note" + if (children.isNotEmpty()) " and its ${children.size} inside?" else "?",
-                            fontFamily = ScBody, fontSize = 13.sp, color = Color(0xFFEF4444),
-                            modifier = Modifier.weight(1f),
-                        )
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0x14EF4444))
-                                .clickable { onDelete() }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                        ) {
-                            Text("Delete", fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFEF4444))
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(scColors().muted.copy(alpha = 0.5f))
-                                .clickable { confirmDelete = false }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                        ) {
-                            ScCloseIcon(Modifier.size(14.dp), scColors().mutedFg)
-                        }
-                    }
-                } else {
-                    Text(
-                        "Delete note",
-                        fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                        color = scColors().mutedFg,
-                        modifier = Modifier.clickable { confirmDelete = true },
-                    )
-                }
-            }
-        }
 
         /* bottom action bar — the reference editor's Cancel + Save buttons
          * (Cancel = outlined, Save = filled primary) pinned to the bottom
@@ -1298,8 +1232,14 @@ private fun NoteEditorView(
                     Modifier
                         .weight(1.6f)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (flash) Color(0xFF16A34A) else scColors().primary)
-                        .clickable { save() }
+                        .background(scColors().primary)
+                        // save AND exit (user request) — the note is written,
+                        // the editor closes, the list shows the "Note saved."
+                        // toast
+                        .clickable {
+                            save()
+                            onClose()
+                        }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1307,7 +1247,7 @@ private fun NoteEditorView(
                         ScCheckIcon(Modifier.size(14.dp), scColors().primaryFg)
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            if (flash) "Saved" else "Save",
+                            "Save",
                             fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                             color = scColors().primaryFg,
                         )

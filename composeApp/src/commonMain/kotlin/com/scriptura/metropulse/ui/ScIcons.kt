@@ -239,14 +239,33 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
 })
 
 @Composable fun ScSettingsIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(12f, 2.8f); lineTo(12f, 5.4f)
-    moveTo(12f, 18.6f); lineTo(12f, 21.2f)
-    moveTo(4f, 12f); lineTo(6.6f, 12f)
-    moveTo(17.4f, 12f); lineTo(20f, 12f)
-    moveTo(6.4f, 6.4f); lineTo(8.2f, 8.2f)
-    moveTo(15.8f, 15.8f); lineTo(17.6f, 17.6f)
-    moveTo(17.6f, 6.4f); lineTo(15.8f, 8.2f)
-    moveTo(8.2f, 15.8f); lineTo(6.4f, 17.6f)
+    // a proper settings COG — 8 teeth around a ring, one closed toothed
+    // outline + a stroked center hole. The old drawing (8 rays around a
+    // circle) read as a sun/brightness dial, not a gear.
+    val teeth = 8
+    val rIn = 6.8f
+    val rOut = 9.3f
+    val step = 360f / teeth
+    val tooth = step * 0.40f
+    val outBox = androidx.compose.ui.geometry.Rect(12f - rOut, 12f - rOut, 12f + rOut, 12f + rOut)
+    val inBox = androidx.compose.ui.geometry.Rect(12f - rIn, 12f - rIn, 12f + rIn, 12f + rIn)
+    fun px(r: Float, deg: Float): Offset {
+        // kotlin.math only — java.lang.Math is JVM-only and commonMain must
+        // compile for iOS too (see the earlier String.format/Math.pow fix)
+        val rad = deg * kotlin.math.PI / 180.0
+        return Offset(12f + (r * kotlin.math.cos(rad)).toFloat(), 12f + (r * kotlin.math.sin(rad)).toFloat())
+    }
+    val start = px(rOut, -tooth / 2)
+    moveTo(start.x, start.y)
+    for (i in 0 until teeth) {
+        val s = i * step - tooth / 2
+        val e = i * step + tooth / 2
+        if (i > 0) lineTo(px(rOut, s).x, px(rOut, s).y)   // radial flank up
+        arcTo(outBox, s, tooth, false)                     // tooth top arc
+        lineTo(px(rIn, e).x, px(rIn, e).y)                 // radial flank down
+        arcTo(inBox, e, step - tooth, false)               // ring arc to next tooth
+    }
+    close()                                                // last radial flank
 }, {
     drawCircle(c, 3.2f, Offset(12f, 12f), style = scStroke())
 })

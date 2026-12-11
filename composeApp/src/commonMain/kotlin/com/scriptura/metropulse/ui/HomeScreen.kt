@@ -43,9 +43,8 @@ import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.core.weekdayIndexUtc
 
 /* Home tab — exact port of the web app's DailyHome (YB): Reading Progress,
- * Verse of the Day, Quick Access grid, Prayer Reminders, Weekly Reading Plan. */
-
-private const val PRAYER_TIME_CHIPS = "06:00,09:00,12:00,15:00,18:00,21:00"
+ * Verse of the Day, Quick Access grid, Weekly Reading Plan. Prayer Requests
+ * and Prayer Reminders were removed at the user's request. */
 
 @Composable
 fun HomeScreen(
@@ -71,8 +70,6 @@ fun HomeScreen(
                 VerseOfTheDaySection(store)
                 Spacer(Modifier.height(28.dp))
                 QuickAccessSection(store, onOpenTab, onOpenGuitarTool)
-                Spacer(Modifier.height(28.dp))
-                PrayerRemindersSection(store)
                 Spacer(Modifier.height(28.dp))
                 WeeklyPlanSection()
             }
@@ -248,7 +245,7 @@ private fun VerseOfTheDaySection(store: ScripturaStore) {
     }
 }
 
-/* ── Quick Access (web: 2-col grid, 5 tiles + the offline Maps tile) ───── */
+/* ── Quick Access (web: 2-col grid of tiles) ─────────────────────────── */
 
 private data class QuickTile(
     val id: String,
@@ -260,7 +257,6 @@ private data class QuickTile(
 @Composable
 private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Unit, onOpenGuitarTool: (String) -> Unit) {
     val tiles = listOf(
-        QuickTile("prayer", "Prayer", Color(0xFF3B82F6)) { m, c -> ScHeartIcon(m, c) },
         QuickTile("favorites", "Bookmarks", Color(0xFFEF4444)) { m, c -> ScBookmarkIcon(m, c) },
         QuickTile("notes", "Notes", Color(0xFFF59E0B)) { m, c -> ScNoteIcon(m, c) },
         QuickTile("chords", "Chords Library", Color(0xFFA855F7)) { m, c -> ScGuitarIcon(m, c) },
@@ -289,7 +285,6 @@ private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Uni
                             .background(scColors().card)
                             .clickable {
                                 when (t.id) {
-                                    "prayer" -> onOpenTab("prayer")
                                     "favorites" -> onOpenTab("favorites")
                                     "notes" -> onOpenTab("notes")
                                     "chords" -> onOpenGuitarTool("chords")
@@ -315,131 +310,6 @@ private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Uni
                 if (rowTiles.size == 1) Spacer(Modifier.weight(1f))
             }
             Spacer(Modifier.height(12.dp))
-        }
-    }
-}
-
-/* ── Prayer Reminders (web YB section 3) ───────────────────────────────── */
-
-@Composable
-private fun PrayerRemindersSection(store: ScripturaStore) {
-    var reminders by remember { mutableStateOf(store.prayerReminders()) }
-    var time by remember { mutableStateOf("07:00") }
-    var label by remember { mutableStateOf("") }
-
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ScBellIcon(Modifier.size(16.dp), scColors().accent)
-            Spacer(Modifier.width(8.dp))
-            Text("Prayer Reminders", fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            // time field
-            Box(
-                Modifier
-                    .width(104.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(scColors().muted.copy(alpha = 0.4f))
-                    .padding(horizontal = 12.dp, vertical = 11.dp),
-            ) {
-                androidx.compose.foundation.text.BasicTextField(
-                    value = time,
-                    onValueChange = { time = it },
-                    singleLine = true,
-                    textStyle = TextStyle(fontFamily = ScBody, fontSize = 14.sp, color = scColors().foreground),
-                )
-            }
-            Box(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(scColors().muted.copy(alpha = 0.4f))
-                    .padding(horizontal = 12.dp, vertical = 11.dp),
-            ) {
-                androidx.compose.foundation.text.BasicTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    singleLine = true,
-                    textStyle = TextStyle(fontFamily = ScBody, fontSize = 14.sp, color = scColors().foreground),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(scColors().accent),
-                    decorationBox = { inner ->
-                        Box { if (label.isEmpty()) Text("Label (e.g. Morning Prayer)", fontFamily = ScBody, fontSize = 14.sp, color = scColors().mutedFg); inner() }
-                    },
-                )
-            }
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(scColors().primary)
-                    .clickable {
-                        val t = time.trim(); if (t.isNotBlank()) {
-                            reminders = (reminders + com.scriptura.metropulse.core.PrayerReminder(
-                                com.scriptura.metropulse.core.epochMillis(), t, label.ifBlank { "Prayer Time" }, true,
-                            )).sortedBy { it.time }
-                            store.savePrayerReminders(reminders); label = ""
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) { ScPlusIcon(Modifier.size(18.dp), scColors().primaryFg) }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PRAYER_TIME_CHIPS.split(",").forEach { chip ->
-                val active = time == chip
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (active) scColors().primary else Color.Transparent)
-                        .clickable { time = chip }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        chip,
-                        fontFamily = ScBody, fontSize = 12.sp,
-                        color = if (active) scColors().primaryFg else scColors().mutedFg,
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        if (reminders.isEmpty()) {
-            Column(
-                Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                ScBellIcon(Modifier.size(32.dp), scColors().mutedFg.copy(alpha = 0.3f))
-                Text("No reminders set yet", fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg, modifier = Modifier.padding(top = 8.dp))
-            }
-        } else {
-            reminders.forEach { r ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(scColors().card)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(r.time, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground, modifier = Modifier.width(64.dp))
-                    Text(r.label, fontFamily = ScBody, fontSize = 14.sp, color = scColors().foreground.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
-                    ScIconButton(
-                        { m2, c2 -> if (r.enabled) ScBellIcon(m2, c2) else ScBellOffIcon(m2, c2) },
-                        {
-                            reminders = reminders.map { if (it.id == r.id) it.copy(enabled = !it.enabled) else it }
-                            store.savePrayerReminders(reminders)
-                        },
-                        size = 32.dp,
-                        tint = if (r.enabled) scColors().accent else scColors().mutedFg,
-                    )
-                    ScIconButton({ m2, c2 -> ScCloseIcon(m2, c2) }, {
-                        reminders = reminders.filter { it.id != r.id }
-                        store.savePrayerReminders(reminders)
-                    }, size = 32.dp)
-                }
-                Spacer(Modifier.height(8.dp))
-            }
         }
     }
 }
