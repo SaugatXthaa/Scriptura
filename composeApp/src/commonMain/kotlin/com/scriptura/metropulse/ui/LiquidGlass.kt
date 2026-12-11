@@ -351,11 +351,13 @@ fun GlassSurface(
 }
 
 /* ── GlassTabBar — floating MeeTube-style bottom navigation ──────────────
- * 32dp-radius glass capsule, 64dp tall, floating 10dp from the side edges
- * and 8dp above the system nav bar; the selected tab sits on the solid
+ * 29dp-radius glass capsule, 58dp tall, floating 10dp from the side edges
+ * and 4dp above the system nav bar; the selected tab sits on the solid
  * picked pill (dark theme: white pill + black ink; light: near-black pill
  * + white ink), every tab carries the press sheen. The capsule frosts the
- * live content that scrolls underneath it. */
+ * live content that scrolls underneath it.
+ * User request (IMG_6376): the pill is a LITTLE SMALLER (58dp) and a
+ * LITTLE LOWER (4dp margin) than before (was 64dp / 8dp). */
 
 data class GlassTab(val label: String, val icon: @Composable (Modifier, Color) -> Unit)
 
@@ -374,18 +376,18 @@ fun GlassTabBar(
             .fillMaxWidth()
             .padding(horizontal = 10.dp)
             .navigationBarsPadding()
-            .padding(bottom = 8.dp),
+            .padding(bottom = 4.dp),
     ) {
         GlassSurface(
-            modifier = Modifier.fillMaxWidth().height(64.dp),
-            shape = RoundedCornerShape(32.dp),
+            modifier = Modifier.fillMaxWidth().height(58.dp),
+            shape = RoundedCornerShape(29.dp),
             elevation = if (dark) 22.dp else 10.dp,
             backdrop = true,
         ) {
             Row(
                 Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 5.dp, vertical = 5.dp),
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
             ) {
                 tabs.forEachIndexed { i, tab ->
                     val sel = i == selected
@@ -411,7 +413,7 @@ fun GlassTabBar(
                             verticalArrangement = Arrangement.Center,
                         ) {
                             tab.icon(
-                                Modifier.size(22.dp),
+                                Modifier.size(20.dp),
                                 if (sel) t.pickedInk else theme.mutedFg,
                             )
                             Text(
@@ -420,11 +422,11 @@ fun GlassTabBar(
                                 overflow = TextOverflow.Visible,
                                 style = TextStyle(
                                     fontFamily = ScBody,
-                                    fontSize = 10.sp,
+                                    fontSize = 9.5.sp,
                                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (sel) t.pickedInk else theme.mutedFg,
                                 ),
-                                modifier = Modifier.padding(top = 2.dp),
+                                modifier = Modifier.padding(top = 1.dp),
                             )
                         }
                     }

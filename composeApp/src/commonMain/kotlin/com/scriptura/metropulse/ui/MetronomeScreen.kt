@@ -239,10 +239,11 @@ fun MetronomeScreen(
                     },
                 )
             }
-            // bottom row — cleared above the floating glass tab bar (the
-            // metronome surface itself stays edge-to-edge behind the glass)
+            // bottom row — volume / play / click-sound sit just ABOVE the
+            // floating glass tab bar (user request, IMG_6376): pill zone is
+            // nav inset + 58dp bar + 4dp margin; 68dp clears it
             Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 30.dp, end = 30.dp, top = 6.dp, bottom = 80.dp),
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 30.dp, end = 30.dp, top = 6.dp, bottom = 68.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -264,7 +265,10 @@ fun MetronomeScreen(
             }
         }
 
-        // sheets
+        // sheets — each sheet keeps a transparent-to-sheet tail BELOW the
+        // CONFIRM button (nav inset + 66dp) so CONFIRM / the last option
+        // lands ABOVE the floating pill bar (user request, IMG_6368: the
+        // CONFIRM used to be hidden behind/below the glass tab bar)
         Box(Modifier.align(Alignment.BottomCenter)) {
             SheetHost(sheet == "click") { ClickSoundSheet(palette, st, onUpdate = ::apply, onClose = { sheet = null }, engine = engine) }
             SheetHost(sheet == "sig") { SigSheet(palette, st, onUpdate = ::apply, onClose = { sheet = null }) }
@@ -351,13 +355,9 @@ private fun MetroTopBar(
         }
         Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // full-screen toggle — the same affordance as the tuner's
-            // full-page heads (hidden once already expanded)
-            if (!full) {
-                Box(Modifier.size(36.dp).clickable { onToggleFull() }, contentAlignment = Alignment.Center) {
-                    ExpandIcon(Modifier.size(19.dp), palette.dim)
-                }
-            }
+            // the full-screen EXPAND toggle was removed on user request
+            // (IMG_6376 — the circled diagonal-arrows icon); full mode can
+            // still be entered from Chords and exits via the back arrow
             Box(Modifier.size(36.dp).clickable { onOptions() }, contentAlignment = Alignment.Center) {
                 HamburgerIcon(Modifier.size(19.dp), palette.dim)
             }
@@ -517,11 +517,11 @@ private fun ClickSoundSheet(
     Column(
         Modifier
             .fillMaxWidth()
-            .height(400.dp)
+            .height(480.dp)
             .background(palette.sheet),
     ) {
         SheetTitle("CLICK SOUND", palette)
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 0.dp, bottom = 80.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 0.dp, bottom = 10.dp)) {
             ClickType.entries.forEach { s ->
                 val sel = st.soundId == s.id
                 Row(
@@ -589,6 +589,9 @@ private fun ClickSoundSheet(
             }
         }
         ConfirmButton("CONFIRM", palette) { onClose() }
+        // tail clearance: the floating glass tab bar (58dp + 4dp) floats
+        // OVER this empty sheet tail so CONFIRM stays visible above it
+        Spacer(Modifier.navigationBarsPadding().height(66.dp))
     }
 }
 
@@ -604,11 +607,11 @@ private fun SigSheet(
     Column(
         Modifier
             .fillMaxWidth()
-            .height(430.dp)
+            .height(510.dp)
             .background(palette.sheet),
     ) {
         SheetTitle("TIME SIGNATURE", palette)
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 0.dp, bottom = 80.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 0.dp, bottom = 10.dp)) {
             TS_LIST.forEachIndexed { i, ts ->
                 val sel = i == st.tsIdx
                 Row(
@@ -636,6 +639,8 @@ private fun SigSheet(
             }
         }
         ConfirmButton("CONFIRM", palette) { onClose() }
+        // tail clearance so CONFIRM stays above the floating pill bar
+        Spacer(Modifier.navigationBarsPadding().height(66.dp))
     }
 }
 
@@ -646,7 +651,7 @@ private fun VolumeSheet(palette: MetroPalette, volume: Double, onVolume: (Double
     Column(
         Modifier
             .fillMaxWidth()
-            .height(180.dp)
+            .height(262.dp)
             .background(palette.sheet)
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -663,6 +668,8 @@ private fun VolumeSheet(palette: MetroPalette, volume: Double, onVolume: (Double
             modifier = Modifier.fillMaxWidth(),
         )
         ConfirmButton("CONFIRM", palette) { onClose() }
+        // tail clearance so CONFIRM stays above the floating pill bar
+        Spacer(Modifier.navigationBarsPadding().height(66.dp))
     }
 }
 
@@ -804,7 +811,10 @@ private fun ModifySoundScreen(
         }
 
         Row(
-            Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp),
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 68.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // web SAVE: persist + "Sound saved" toast

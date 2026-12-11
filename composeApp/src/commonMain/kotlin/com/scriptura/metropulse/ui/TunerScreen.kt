@@ -216,7 +216,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                     Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(bottom = 80.dp),
+                        .padding(bottom = 68.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
                     ManualAutoPill(manualIdx != null, onManual = {
@@ -279,7 +279,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                     Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(bottom = 80.dp),
+                        .padding(bottom = 68.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
                     ManualAutoPill(manualIdx != null, onManual = {

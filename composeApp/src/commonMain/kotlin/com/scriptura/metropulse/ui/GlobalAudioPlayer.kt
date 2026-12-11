@@ -7,11 +7,13 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -41,7 +44,10 @@ import com.scriptura.metropulse.bible.translation
  * Settings — while it keeps playing across tab changes. NOT shown on the
  * Guitar tab (its mic does the tuning; App.kt pauses playback there).
  * The progress line is fully SLIDEABLE/SEEKABLE (drag or tap) — recorded
- * chapters seek in time, device-voice chapters jump segment. */
+ * chapters seek in time, device-voice chapters jump segment.
+ * User request (IMG_6367): the bar is MORE VISIBLE — near-opaque card
+ * fill, brighter inks, bigger title — and the progress line is THICKER
+ * (7dp) with a grabbable thumb so seeking is easy. */
 
 @Composable
 fun AudioBibleMiniBar(
@@ -55,11 +61,17 @@ fun AudioBibleMiniBar(
 
     Box(
         modifier
+            .shadow(
+                elevation = 8.dp,
+                shape = RoundedCornerShape(18.dp),
+                ambientColor = Color.Black,
+                spotColor = Color.Black,
+            )
             .clip(RoundedCornerShape(18.dp))
-            .background(glassFillBrush(dark))
+            .background(scColors().card.copy(alpha = 0.97f))
             .border(1.dp, glassRimBrush(dark), RoundedCornerShape(18.dp)),
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // title block — tapping opens the chapter that is playing
                 Row(
@@ -71,18 +83,18 @@ fun AudioBibleMiniBar(
                 ) {
                     Box(
                         Modifier
-                            .size(34.dp)
+                            .size(38.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(scColors().primary.copy(alpha = 0.16f)),
+                            .background(scColors().primary.copy(alpha = 0.18f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        ScSpeakerIcon(Modifier.size(17.dp), scColors().accent)
+                        ScSpeakerIcon(Modifier.size(19.dp), scColors().accent)
                     }
-                    Spacer(Modifier.width(9.dp))
+                    Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
                             "Audio Bible — ${AudioBible.bookName} ${AudioBible.chapter}",
-                            fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
                             color = scColors().foreground, maxLines = 1,
                         )
                         Text(
@@ -94,7 +106,7 @@ fun AudioBibleMiniBar(
                                 else ->
                                     "${translation(AudioBible.transId).name} · Recorded audio"
                             },
-                            fontSize = 10.sp, color = scColors().mutedFg, maxLines = 1,
+                            fontSize = 10.5.sp, color = scColors().mutedFg, maxLines = 1,
                         )
                     }
                 }
@@ -103,13 +115,13 @@ fun AudioBibleMiniBar(
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(scColors().muted.copy(alpha = 0.55f))
+                        .background(scColors().muted.copy(alpha = 0.85f))
                         .clickable { AudioBible.cycleSpeed() }
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                        .padding(horizontal = 9.dp, vertical = 6.dp),
                 ) {
                     Text(
                         speedLabel(AudioBible.speed),
-                        fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
                         color = scColors().foreground,
                     )
                 }
@@ -117,51 +129,52 @@ fun AudioBibleMiniBar(
                 // play / pause
                 Box(
                     Modifier
-                        .size(34.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(scColors().primary)
                         .clickable { if (AudioBible.playing) AudioBible.pause() else AudioBible.resume() },
                     contentAlignment = Alignment.Center,
                 ) {
                     if (AudioBible.playing) {
-                        ScPauseIcon(Modifier.size(14.dp), scColors().primaryFg)
+                        ScPauseIcon(Modifier.size(16.dp), scColors().primaryFg)
                     } else {
-                        ScPlayIcon(Modifier.size(14.dp), scColors().primaryFg)
+                        ScPlayIcon(Modifier.size(16.dp), scColors().primaryFg)
                     }
                 }
                 Spacer(Modifier.width(7.dp))
                 // close / unload
                 Box(
                     Modifier
-                        .size(28.dp)
+                        .size(30.dp)
                         .clip(CircleShape)
                         .clickable { AudioBible.stop() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    ScCloseIcon(Modifier.size(14.dp), scColors().mutedFg)
+                    ScCloseIcon(Modifier.size(15.dp), scColors().mutedFg)
                 }
             }
 
-            Spacer(Modifier.height(7.dp))
+            Spacer(Modifier.height(8.dp))
 
             // slideable / seekable progress line — tap or drag anywhere
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (AudioBible.voice) "${AudioBible.voiceSeg + 1}/${AudioBible.segCount.coerceAtLeast(1)}" else fmtTime(AudioBible.pos),
-                    fontSize = 10.sp, color = scColors().mutedFg,
-                    textAlign = TextAlign.End, modifier = Modifier.width(40.dp),
+                    fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+                    color = scColors().foreground,
+                    textAlign = TextAlign.End, modifier = Modifier.width(44.dp),
                 )
                 Spacer(Modifier.width(8.dp))
 
                 val stateFrac = if (AudioBible.voice) {
                     if (AudioBible.segCount > 0) (AudioBible.voiceSeg + 1f) / AudioBible.segCount else 0f
                 } else if (AudioBible.dur > 0) AudioBible.pos / AudioBible.dur else 0f
-                val frac = dragFrac ?: stateFrac
+                val frac = (dragFrac ?: stateFrac).coerceIn(0f, 1f)
 
-                Box(
+                BoxWithConstraints(
                     Modifier
                         .weight(1f)
-                        .height(22.dp)
+                        .height(32.dp)
                         .pointerInput(Unit) {
                             detectTapGestures { offset ->
                                 AudioBible.seekToFraction(
@@ -188,28 +201,41 @@ fun AudioBibleMiniBar(
                             )
                         },
                 ) {
+                    val trackW = maxWidth
+                    // track — clearly visible against the card fill
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .height(5.dp)
+                            .height(7.dp)
                             .align(Alignment.Center)
                             .clip(RoundedCornerShape(50))
-                            .background(scColors().border),
+                            .background(scColors().mutedFg.copy(alpha = 0.35f)),
                     )
+                    // played line — accent, thicker than before (user request)
                     Box(
                         Modifier
-                            .fillMaxWidth(frac.coerceIn(0f, 1f))
-                            .height(5.dp)
+                            .fillMaxWidth(frac)
+                            .height(7.dp)
                             .align(Alignment.Center)
                             .clip(RoundedCornerShape(50))
                             .background(scColors().accent),
+                    )
+                    // grabbable thumb — makes the seek affordance obvious
+                    Box(
+                        Modifier
+                            .size(14.dp)
+                            .align(Alignment.CenterStart)
+                            .offset(x = trackW * frac - 7.dp)
+                            .clip(CircleShape)
+                            .background(scColors().accent)
+                            .border(2.dp, scColors().card, CircleShape),
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     if (AudioBible.voice) "voice" else fmtTime(if (AudioBible.dur > 0) AudioBible.dur else 0f),
-                    fontSize = 10.sp, color = scColors().mutedFg,
-                    modifier = Modifier.width(40.dp),
+                    fontSize = 10.5.sp, color = scColors().mutedFg,
+                    modifier = Modifier.width(44.dp),
                 )
             }
         }

@@ -241,8 +241,8 @@ fun App() {
                             onOpenSettings = { screen = AppScreen.SETTINGS },
                         )
                     }
-                    // Screens clear the floating glass bar (bar = 64dp + 8dp
-                    // bottom margin, riding on the system nav bar ≈ nav+72dp
+                    // Screens clear the floating glass bar (bar = 58dp + 4dp
+                    // bottom margin, riding on the system nav bar ≈ nav+62dp
                     // zone) EXCEPT the Guitar tab: its tuner headstock must
                     // reach the very bottom of the screen so the neck meets
                     // the glass footer with NO gap (reference IMG_6255).
@@ -254,7 +254,7 @@ fun App() {
                             .fillMaxWidth()
                             .then(
                                 if (guitarEdgeToEdge) Modifier
-                                else Modifier.navigationBarsPadding().padding(bottom = 78.dp)
+                                else Modifier.navigationBarsPadding().padding(bottom = 68.dp)
                             )
                     ) {
                         when (overlay) {
@@ -353,7 +353,7 @@ fun App() {
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(horizontal = 12.dp)
-                        .padding(bottom = 78.dp),
+                        .padding(bottom = 68.dp),
                 )
             }
 

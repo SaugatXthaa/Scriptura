@@ -77,7 +77,7 @@ fun GuitarScreen(
                 // (iOS-style) and its scroll tail carries its own clearance
                 "chords" -> Box(
                     Modifier.fillMaxSize().navigationBarsPadding()
-                        .then(if (full) Modifier else Modifier.padding(bottom = 78.dp)),
+                        .then(if (full) Modifier else Modifier.padding(bottom = 68.dp)),
                 ) { ChordsScreen(full = full, onToggleFull = { full = !full }) }
                 "metronome" -> MetronomeScreen(engine, settings, full = full, onToggleFull = { full = !full })
                 else -> TunerScreen(tunerController, engine, settings)

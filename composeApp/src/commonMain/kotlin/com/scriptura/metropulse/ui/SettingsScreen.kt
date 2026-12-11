@@ -11,12 +11,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,11 +48,10 @@ import kotlinx.coroutines.launch
 
 /* Settings — exact port of the web Settings screen (q6, opened from the
  * header gear via W6): Account, App Language, App Theme (the COLD BLUES /
- * METAL palettes + Light/Dark that drive the MetroPulse metronome), Font
- * Size (12..24 chips), Always On Display, Bible Translations (offline
- * download manager, web J6) and the collapsible My Notes list. */
-
-private val FONT_SIZES = listOf(12, 14, 16, 18, 20, 24)
+ * METAL palettes + Light/Dark that drive the MetroPulse metronome),
+ * Always On Display, Bible Translations (offline, bundled) and App
+ * Updates. Font Size and My Notes were removed on user request — the
+ * reader keeps its own in-page font-size control (font_size store key). */
 
 @Composable
 fun SettingsScreen(
@@ -75,11 +70,8 @@ fun SettingsScreen(
     var metroMode by remember { mutableStateOf(store.getString("theme") ?: "dark") }
     // keep the chips in sync with the app theme when it changes elsewhere
     LaunchedEffect(dark) { metroMode = if (dark) "dark" else "light" }
-    var fontSize by remember { mutableStateOf((store.getString("font_size")?.toIntOrNull() ?: 16)) }
     var alwaysOn by remember { mutableStateOf(store.getString("always_on")?.toBooleanStrictOrNull() ?: false) }
     var showTranslations by remember { mutableStateOf(false) }
-    var showNotes by remember { mutableStateOf(false) }
-    var notesVersion by remember { mutableStateOf(0) }
     var showUpdates by remember { mutableStateOf(false) }
     var updateTick by remember { mutableIntStateOf(0) }
 
@@ -243,31 +235,6 @@ SettingsDivider()
 
 SettingsDivider()
 
-            // ── Font Size (web V6 chips; applies to the reader) ──
-            ScSectionHeader(title = "Font Size")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FONT_SIZES.forEach { s ->
-                    val sel = fontSize == s
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, if (sel) scColors().primary else scColors().border, RoundedCornerShape(8.dp))
-                            .background(if (sel) scColors().primary else scColors().muted)
-                            .clickable {
-                                fontSize = s
-                                store.putString("font_size", s.toString())
-                            }
-                            .heightIn(min = 38.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("$s", fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (sel) scColors().primaryFg else scColors().foreground)
-                    }
-                }
-            }
-
-SettingsDivider()
-
             // ── Always On Display (web nk switch) ──
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -336,73 +303,6 @@ SettingsDivider()
                 ScChevronRight(Modifier.size(18.dp), scColors().mutedFg)
             }
 
-SettingsDivider()
-
-            // ── My Notes (collapsible, web) ──
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { showNotes = !showNotes }
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ScNoteIcon(Modifier.size(16.dp), scColors().mutedFg)
-                Spacer(Modifier.width(8.dp))
-                Text("MY NOTES", fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = scColors().mutedFg)
-                val notes = remember(notesVersion) { store.bookmarks().filter { it.note.isNotBlank() } }
-                if (notes.isNotEmpty()) {
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        Modifier.clip(RoundedCornerShape(50)).background(scColors().primary.copy(alpha = 0.15f)).padding(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        Text("${notes.size}", fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = scColors().primary)
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                ScChevronDown(Modifier.size(14.dp), scColors().mutedFg)
-            }
-            if (showNotes) {
-                val notes = store.bookmarks().filter { it.note.isNotBlank() }
-                if (notes.isEmpty()) {
-                    Text(
-                        "No notes yet. Tap a verse to add notes.",
-                        fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                    )
-                } else {
-                    notes.forEach { n ->
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(1.dp, scColors().border.copy(alpha = 0.4f))
-                                .background(scColors().muted.copy(alpha = 0.4f))
-                                .padding(12.dp),
-                        ) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "${n.bookId.uppercase()} ${n.chapter}:${n.verse}",
-                                    fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.8.sp, color = scColors().accent,
-                                )
-                                Spacer(Modifier.weight(1f))
-                                ScIconButton({ m2, c2 -> ScCloseIcon(m2, c2) }, {
-                                    store.setBookmarkNote(n.bookId, n.chapter, n.verse, "")
-                                    notesVersion++
-                                }, size = 24.dp)
-                            }
-                            Text(
-                                n.note,
-                                fontFamily = ScBody, fontSize = 12.sp, lineHeight = 17.sp,
-                                color = scColors().foreground.copy(alpha = 0.85f),
-                                maxLines = 3,
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                }
-            }
         }
     }
 
