@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.scriptura.metropulse.audio.MetronomeEngine
 import com.scriptura.metropulse.audio.MicSource
+import com.scriptura.metropulse.audio.AudioBible
 import com.scriptura.metropulse.bible.translation
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
 import com.scriptura.metropulse.core.CrashBox
@@ -51,6 +52,7 @@ import com.scriptura.metropulse.core.LocalMetroPal
 import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.tuner.TunerController
 import com.scriptura.metropulse.ui.AppHeader
+import com.scriptura.metropulse.ui.AudioBibleMiniBar
 import com.scriptura.metropulse.ui.BibleSidebar
 import com.scriptura.metropulse.ui.BibleScreen
 import com.scriptura.metropulse.ui.GlassSurface
@@ -286,6 +288,11 @@ fun App() {
                                             }
                                         },
                                         onOpenGuitarTool = { tool ->
+                                            // the tuner's MICROPHONE owns the Guitar
+                                            // tab — audio bible playback stops there
+                                            // (user request: playable everywhere BUT
+                                            // the guitar tuner)
+                                            AudioBible.pause()
                                             guitarView = tool
                                             tab = AppTab.GUITAR
                                         },
@@ -331,6 +338,25 @@ fun App() {
 
         }
 
+            // ── GLOBAL Audio Bible mini player (reference IMG_6355) ──
+            // floats above the glass tab bar while a chapter is loaded, on
+            // EVERY tab except the Guitar one (its mic does the tuning —
+            // entering that tab pauses playback). Slideable/seekable; tapping
+            // the title opens the chapter that is playing. Playback itself
+            // lives in AudioBible (audio/AudioBible.kt) and NEVER stops on a
+            // tab change — Home, Songs, Notes, Settings all keep it audible.
+            if (AudioBible.active && tab != AppTab.GUITAR) {
+                AudioBibleMiniBar(
+                    onOpenChapter = ::openChapter,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 78.dp),
+                )
+            }
+
         // ── floating Liquid Glass tab bar (iOS 26 App-Store style) ──
         // Four tabs (Friends / Chats / Call removed), same click logic as
         // before — a translucent glass capsule with a lifted lens on the
@@ -341,7 +367,12 @@ fun App() {
             selected = if (overlay == Overlay.NONE && screen == AppScreen.MAIN) tab.ordinal else -1,
             onSelect = { idx ->
                 val t = AppTab.entries[idx]
-                if (t == AppTab.GUITAR) guitarView = "tuner"
+                if (t == AppTab.GUITAR) {
+                    // the tuner's microphone must own this tab — the audio
+                    // bible pauses the moment the user enters the Guitar tab
+                    AudioBible.pause()
+                    guitarView = "tuner"
+                }
                 overlay = Overlay.NONE
                 screen = AppScreen.MAIN
                 sidebarOpen = false

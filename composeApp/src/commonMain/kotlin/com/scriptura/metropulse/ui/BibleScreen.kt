@@ -27,23 +27,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
@@ -55,8 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import com.scriptura.metropulse.audio.AudioStreamPlayer
-import com.scriptura.metropulse.audio.createAudioStreamPlayer
+import com.scriptura.metropulse.audio.AudioBible
 import com.scriptura.metropulse.bible.BIBLE_TRANSLATIONS
 import com.scriptura.metropulse.bible.BibleRepo
 import com.scriptura.metropulse.bible.BibleVerse
@@ -75,22 +70,13 @@ import com.scriptura.metropulse.core.copyToClipboard
 import com.scriptura.metropulse.core.shareText
 import com.scriptura.metropulse.core.crossRefsFor
 import com.scriptura.metropulse.core.scripturaTheme
-import com.scriptura.metropulse.core.devanagariToLatin
-import com.scriptura.metropulse.core.epochMillis
-import com.scriptura.metropulse.core.cacheBinaryPath
-import com.scriptura.metropulse.core.cacheFileExists
-import com.scriptura.metropulse.core.httpDownloadToFile
-import com.scriptura.metropulse.core.isNetworkOnline
-import com.scriptura.metropulse.core.ttsSpeak
-import com.scriptura.metropulse.core.ttsStop
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
-/* Bible tab — port of the web reader (u7 + c7 audio player + WH picker):
+/* Bible tab — port of the web reader (u7 + WH picker):
  * top book/chapter pill, translation picker, single/side-by-side toggle,
- * chapter header, Audio Bible bar, verses with Bookmark/Copy/Share/
- * Cross Refs/Note/Highlight actions. */
+ * chapter header, verses with Bookmark/Copy/Share/Cross Refs/Note/Highlight
+ * actions. The Audio Bible is the GLOBAL player now: the speaker icon in the
+ * top bar plays/pauses the chapter and the floating mini bar (rendered by
+ * App.kt) keeps it playable across every tab. */
 
 private val HIGHLIGHTS = listOf(
     "yellow" to Color(0x59FDE047),
@@ -164,11 +150,10 @@ fun BibleScreen(
         readerFontSize = (readerFontSize + delta).coerceIn(12, 24) // same range as Settings → Font Size
         store.putString("font_size", readerFontSize.toString())
     }
-    // audio state lives at screen level so playback keeps going while the
-    // LazyColumn virtualizes the Audio Bible bar away on long chapters
-    val audio = remember { AudioState() }
-    val audioPlayer = remember { createAudioStreamPlayer() }
-    DisposableEffect(Unit) { onDispose { audioPlayer.stop() } }
+    // audio lives in the GLOBAL AudioBible controller (audio/AudioBible.kt):
+    // playback keeps running across tabs (Home, Songs, …) and is controlled
+    // from the reader's speaker icon + the floating mini player — the reader
+    // itself no longer owns any audio state (user request)
 
     // external navigation (Home "Read Chapter") re-opens the sheet target
     LaunchedEffect(initialBook, initialChapter) {
@@ -197,6 +182,11 @@ fun BibleScreen(
         loading = false
         // a restored "v. N" only survives while the new chapter actually has it
         if (focusVerse > got.size) focusVerse = 0
+        // Audio Bible prefetch — while the network is up the chapter's human
+        // recording silently downloads into the app cache ("comes with the
+        // app", user request): an offline session later plays the REAL
+        // recorded voice instead of falling back to the device voice
+        AudioBible.prefetch(t, b.id, chapter)
     }
 
     val bk = book
@@ -374,6 +364,23 @@ fun BibleScreen(
                     },
                     tint = if (sideBySide) scColors().primary else scColors().mutedFg,
                 )
+                // Audio Bible speaker — at the very END of the row, beside the
+                // side-by-side icon (user request: "move to at end beside of
+                // side by side mode icon"). The SAME ScSpeakerIcon is used by
+                // the global mini player. Tap plays/pauses THIS chapter through
+                // the global controller (keeps playing across tabs; not in the
+                // tuner); accent while this chapter is audibly playing.
+                ScIconButton(
+                    { m2, c2 -> ScSpeakerIcon(m2, c2) },
+                    {
+                        AudioBible.toggle(
+                            transId, bk.id,
+                            if (isNe) bk.nepali else bk.name,
+                            chapter, verses,
+                        )
+                    },
+                    tint = if (AudioBible.isCurrentPlaying(transId, bk.id, chapter)) scColors().accent else scColors().mutedFg,
+                )
             }
         }
         // breadcrumb (web: BookName bold · Chapter N · translation in accent)
@@ -434,11 +441,6 @@ fun BibleScreen(
                             }
                         }
                     }
-                    // Audio Bible — recorded feeds (BSB/KJV) + a device-voice
-                    // reader for the translations that ship without recordings
-                    // (the Nepali NNRV/NCB/ULB — user request "fix nnrv
-                    // translation is not showing the audio bible")
-                    item(key = "audio") { AudioBibleBar(bk.id, chapter, transId, verses, audio, audioPlayer) }
                     if (loading && verses.isEmpty()) {
                         item(key = "loading") {
                             Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -500,375 +502,6 @@ fun BibleScreen(
             onClose = { imageVerse = null },
         )
     }
-}
-
-/* ── Audio Bible bar (web c7) ──────────────────────────────────────────── */
-
-private const val AUDIO_SPEEDS = "0.75,1,1.25,1.5,2"
-
-/* one chapter recording downloads at a time (single writer into the cache
- * file — a double-tap on play can never interleave two downloads) */
-private val audioDownloadMutex = Mutex()
-
-/* Audio state hoisted to the screen so playback survives the LazyColumn
- * virtualizing the bar away on long chapters (Psalms 119 etc.). voiceSeg is
- * the device-voice reader's position (segment index into the chapter). */
-class AudioState {
-    var url by mutableStateOf<String?>(null)
-    var playing by mutableStateOf(false)
-    var pos by mutableStateOf(0f)
-    var dur by mutableStateOf(-1f)
-    var speed by mutableStateOf(1f)
-    var voiceSeg by mutableStateOf(0)
-    /* self-healing reader flag: when the device's voice cannot actually read
-     * Devanagari (no Nepali/Hindi voice installed — utterances then fail or
-     * finish instantly, so the chapter races by at ~2x with verses skipped),
-     * the reader switches the whole chapter to the Romanized text that ANY
-     * voice reads at its natural 1x rate (the NNRV speed fix). */
-    var voiceLatin by mutableStateOf(false)
-    /* per-segment retry guard: a segment that finished implausibly fast gets
-     * ONE re-speak (Romanized for Devanagari, plain retry otherwise) — the
-     * guard key stops the retry from looping forever on a segment the engine
-     * simply cannot read. */
-    var voiceRetrySeg by mutableStateOf("")
-}
-
-/* Chapter text split into TTS-sized chunks (verses kept intact, ≤700 chars)
- * so even Psalms 119 reads through without tripping the engine string limits.
- * Every chunk is passed through [sanitizeForSpeech] — TTS engines WITHOUT a
- * voice for the verse's language silently drop the letters and ANNOUNCE the
- * punctuation by name ("comma … comma … question mark"), which is exactly
- * what the NNRV audio bible played. With the punctuation stripped the engine
- * either reads the words or stays silent — it can never recite punctuation. */
-private fun sanitizeForSpeech(text: String): String {
-    val sb = StringBuilder(text.length)
-    for (i in text.indices) {
-        val ch = text[i]
-        when {
-            ch.isLetterOrDigit() || ch.isWhitespace() -> sb.append(ch)
-            (ch == '\'' || ch == '-') && i > 0 && i < text.length - 1 &&
-                text[i - 1].isLetterOrDigit() && text[i + 1].isLetterOrDigit() -> sb.append(ch)
-            // anything else (punctuation, symbols, zero-width marks) is dropped
-        }
-    }
-    return sb.toString().replace(Regex("\\s+"), " ").trim()
-}
-
-private fun voiceSegments(verses: List<BibleVerse>): List<String> {
-    val out = mutableListOf<String>()
-    val sb = StringBuilder()
-    for (v in verses) {
-        val piece = sanitizeForSpeech(v.text.trim()) + " "
-        if (piece.isBlank()) continue
-        if (sb.length + piece.length > 700 && sb.isNotEmpty()) {
-            out.add(sb.toString().trim()); sb.clear()
-        }
-        sb.append(piece)
-    }
-    if (sb.isNotEmpty()) out.add(sb.toString().trim())
-    return out.filter { it.isNotBlank() }
-}
-
-@Composable
-private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses: List<BibleVerse>, audio: AudioState, player: AudioStreamPlayer) {
-    // REAL recorded chapter audio (BSB / KJV — human readers from the free
-    // helloao mirror) with DOWNLOAD-THEN-PLAY caching: the first play
-    // downloads the MP3 into the app cache ("Loading… %"), every later play
-    // streams from the LOCAL file — fully offline, and no more streaming
-    // glitches (a flaky connection can never chop the audio mid-chapter).
-    // Translations without free recordings (the Nepali ones and the remaining
-    // English ones) use the OFFLINE device-voice reader — the bundled chapter
-    // text spoken by the platform voice — so the Audio Bible still plays for
-    // every translation, every book, every verse, even with no network.
-    // (user: "all the bible translations audio books are broken it doesn't
-    // play ... fix for all audio books to properly play for offline" and
-    // "non of them are working its showing random numbers like 5, 1/7 beside
-    // playing option ... still not playing")
-    if (verses.isEmpty()) return
-
-    val recordedUrl = remember(transId, bookId, chapter) {
-        BibleRepo.recordedAudioUrl(transId, bookId, chapter)
-    }
-    val cacheName = "audio_${transId}_${bookId}_$chapter.mp3"
-    // voice fallback kicks in when this translation has no recording, or the
-    // download failed (offline) and the chapter is not cached yet
-    var voiceFallback by remember(transId, bookId, chapter) { mutableStateOf(recordedUrl == null) }
-    var downloading by remember(transId, bookId, chapter) { mutableStateOf(false) }
-    var downloadProgress by remember(transId, bookId, chapter) { mutableStateOf(0f) }
-    val segs = remember(transId, bookId, chapter, verses) { voiceSegments(verses) }
-    val latinSegs = remember(segs) { segs.map { devanagariToLatin(it) } }
-    val langTag = if (translation(transId).nepali) "ne-NP" else "en-US"
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(bookId, chapter, transId) {
-        player.stop()
-        ttsStop()
-        audio.playing = false
-        audio.pos = 0f
-        audio.dur = -1f
-        audio.voiceSeg = 0
-        audio.voiceLatin = false
-    }
-
-    // leaving the screen (or virtualizing the bar away) must silence the voice
-    DisposableEffect(Unit) { onDispose { ttsStop() } }
-
-    // apply the speed chips to the real player as well
-    LaunchedEffect(audio.speed) { player.setSpeed(audio.speed) }
-
-    // recorded mode: tick the real position/duration while playing, stop at
-    // the natural end of the chapter recording
-    LaunchedEffect(audio.playing, recordedUrl, voiceFallback) {
-        if (recordedUrl == null || voiceFallback || !audio.playing) return@LaunchedEffect
-        while (audio.playing) {
-            val (p, d) = player.position()
-            audio.pos = p
-            if (d > 0) audio.dur = d
-            if (audio.dur > 0 && p >= audio.dur - 0.4f) {
-                audio.playing = false
-                audio.pos = 0f
-                player.stop()
-                break
-            }
-            kotlinx.coroutines.delay(400)
-        }
-    }
-
-    // device-voice reader: speak segment, await its callback, advance —
-    // pause flips `playing`, the effect restarts and the OS voice is stopped
-    LaunchedEffect(audio.playing, segs, voiceFallback) {
-        if (voiceFallback == false) return@LaunchedEffect
-        if (!audio.playing || segs.isEmpty()) return@LaunchedEffect
-        var seg = audio.voiceSeg.coerceIn(0, segs.lastIndex)
-        while (audio.playing && seg <= segs.lastIndex) {
-            audio.voiceSeg = seg
-            val speakText = if (audio.voiceLatin) latinSegs[seg] else segs[seg]
-            val t0 = epochMillis()
-            // WATCHDOG — a wedged TTS engine (failed init, missing voice pack,
-            // an utterance whose completion callback never fires) used to
-            // strand the whole reader: play button on, silence forever. The
-            // segment is given a generous budget — real speech never exceeds
-            // ~8 characters/second at any supported speed, plus 8 s of engine
-            // slack — after which playback advances (the engine still talking
-            // is stopped by the next speak request). Every retry path below
-            // is bounded, so a chapter can never hang.
-            val budgetMs = ((speakText.length * 1000.0 / 8) / audio.speed + 8000.0)
-                .coerceIn(12_000.0, 150_000.0).toLong()
-            kotlinx.coroutines.withTimeoutOrNull(budgetMs) {
-                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
-                    ttsSpeak(speakText, langTag, audio.speed) {
-                        if (cont.isActive) cont.resumeWith(kotlin.Result.success(Unit))
-                    }
-                }
-            }
-            // RACE GUARD (the NNRV "2x faster" bug): a real voice reads at
-            // most ~25 characters/second. If a segment finishes far faster
-            // than that, the engine could not read the text and failed or
-            // skipped the utterance — speak this segment again (Latin text
-            // for Devanagari chapters; a plain retry otherwise) instead of
-            // racing ahead. Max 2 retries per segment, then move on.
-            val elapsed = epochMillis() - t0
-            val minRealMs = segs[seg].length * 1000L / 45
-            val retryKey = "${bookId}:${chapter}:${seg}"
-            if (segs[seg].length > 80 && elapsed < minRealMs &&
-                audio.voiceRetrySeg != retryKey
-            ) {
-                if (langTag.startsWith("ne") && !audio.voiceLatin) {
-                    audio.voiceLatin = true
-                }
-                audio.voiceRetrySeg = retryKey
-                continue
-            }
-            audio.voiceRetrySeg = ""
-            if (!audio.playing) break
-            seg++
-            audio.voiceSeg = seg
-        }
-        if (audio.playing) { // finished the whole chapter
-            audio.playing = false
-            audio.voiceSeg = 0
-        }
-    }
-
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(scColors().muted.copy(alpha = 0.3f))
-            .border(1.dp, scColors().border.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-    ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ScPlayIcon(Modifier.size(14.dp), scColors().accent)
-                Spacer(Modifier.width(8.dp))
-                Text("Audio Bible — ${translation(transId).name}", fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
-                Spacer(Modifier.weight(1f))
-                // mode hint — only shown when it carries real information:
-                // "Loading…%" while the recording downloads, "Offline voice"
-                // for the device-voice chapters. No idle numbers (user: "its
-                // showing random numbers like 5, 1/7 beside playing option")
-                if (recordedUrl != null && !voiceFallback) {
-                    if (downloading) {
-                        Text(
-                            "Loading… ${(downloadProgress * 100).toInt()}%",
-                            fontFamily = ScBody, fontSize = 10.5.sp, color = scColors().mutedFg,
-                        )
-                    }
-                } else {
-                    Text(
-                        "Offline voice",
-                        fontFamily = ScBody, fontSize = 10.5.sp, color = scColors().mutedFg,
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // play/pause round button
-                Box(
-                    Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(scColors().primary)
-                        .clickable {
-                            if (audio.playing) {
-                                // pause BOTH paths
-                                ttsStop()
-                                player.pause()
-                                audio.playing = false
-                            } else {
-                                audio.playing = true
-                                if (recordedUrl != null && !voiceFallback) {
-                                    scope.launch {
-                                        // the download lock makes double-taps and
-                                        // re-plays safe: the chapter downloads ONCE,
-                                        // never two writers into the same cache file
-                                        val ready = audioDownloadMutex.withLock {
-                                            if (cacheFileExists(cacheName)) true else {
-                                                // OFFLINE FAST-PATH (user: "audio
-                                                // bible is still not working
-                                                // properly when offline mode"):
-                                                // with no data network the
-                                                // download can never succeed — go
-                                                // straight to the bundled-text
-                                                // device voice instead of sitting
-                                                // on "Loading…" for the connect
-                                                // timeout
-                                                if (!isNetworkOnline()) false else {
-                                                    downloading = true
-                                                    downloadProgress = 0f
-                                                    val ok = httpDownloadToFile(recordedUrl, cacheName) { p ->
-                                                        downloadProgress = p
-                                                    }
-                                                    downloading = false
-                                                    ok
-                                                }
-                                            }
-                                        }
-                                        // the user may have paused (or the chapter may
-                                        // have changed) while the download ran
-                                        if (!audio.playing) return@launch
-                                        if (ready && cacheFileExists(cacheName)) {
-                                            audio.dur = -1f
-                                            player.play(cacheBinaryPath(cacheName) ?: return@launch)
-                                        } else {
-                                            // offline (or download failed) and not
-                                            // cached — the chapter still plays: the
-                                            // offline device-voice reader takes over
-                                            voiceFallback = true
-                                            audio.playing = true
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (audio.playing) {
-                        ScPauseIcon(Modifier.size(14.dp), scColors().primaryFg)
-                    } else {
-                        ScPlayIcon(Modifier.size(14.dp), scColors().primaryFg)
-                    }
-                }
-                Spacer(Modifier.width(8.dp))
-                if (voiceFallback) {
-                    // device-voice reader: segment counter only WHILE playing
-                    // ("1/7" like the reference player), nothing when idle
-                    Text(
-                        if (audio.playing) "${audio.voiceSeg + 1}/${segs.size.coerceAtLeast(1)}" else "",
-                        fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg,
-                        textAlign = TextAlign.End, modifier = Modifier.width(46.dp),
-                    )
-                } else {
-                    Text(
-                        fmtTime(audio.pos),
-                        fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg,
-                        textAlign = TextAlign.End, modifier = Modifier.width(46.dp),
-                    )
-                }
-                // progress bar — seekable for the real recording (tap), the
-                // segment position for the voice reader
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(scColors().border)
-                        .let { m ->
-                            if (voiceFallback || audio.dur <= 0) m
-                            else m.pointerInput(audio.dur) {
-                                detectTapGestures { offset ->
-                                    val frac = (offset.x / size.width.toDouble()).coerceIn(0.0, 1.0)
-                                    player.seekTo(frac.toFloat() * audio.dur)
-                                    audio.pos = frac.toFloat() * audio.dur
-                                }
-                            }
-                        },
-                ) {
-                    val frac = if (voiceFallback) {
-                        if (segs.isNotEmpty()) (audio.voiceSeg + 1f) / segs.size else 0f
-                    } else if (audio.dur > 0) audio.pos / audio.dur else 0f
-                    Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(50)).background(scColors().accent))
-                }
-                Spacer(Modifier.width(8.dp))
-                if (voiceFallback) {
-                    Spacer(Modifier.width(46.dp))
-                } else {
-                    Text(
-                        fmtTime(if (audio.dur > 0) audio.dur else 0f),
-                        fontFamily = ScBody, fontSize = 10.sp, color = scColors().mutedFg,
-                        modifier = Modifier.width(46.dp),
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                AUDIO_SPEEDS.split(",").forEach { s ->
-                    val rate = s.toFloat()
-                    val active = audio.speed == rate
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (active) scColors().primary else scColors().muted)
-                            .clickable {
-                                audio.speed = rate
-                            }
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                    ) {
-                        Text(
-                            if (s == "1") "1x" else "${s}x",
-                            fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.Medium,
-                            color = if (active) scColors().primaryFg else scColors().mutedFg,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun fmtTime(sec: Float): String {
-    val s = sec.toInt().coerceAtLeast(0)
-    return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
 }
 
 /* ── verse row (web u7 verse loop) ────────────────────────────────────────

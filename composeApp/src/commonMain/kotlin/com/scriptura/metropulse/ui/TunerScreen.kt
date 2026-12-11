@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,10 +29,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,10 +52,7 @@ import com.scriptura.metropulse.ui.scColors
 import com.scriptura.metropulse.core.splitNote
 import com.scriptura.metropulse.core.tunerColors
 import com.scriptura.metropulse.core.watchAppLifecycle
-import com.scriptura.metropulse.tuner.AgentAction
-import com.scriptura.metropulse.tuner.AgentClient
 import com.scriptura.metropulse.tuner.TunerController
-import kotlinx.coroutines.launch
 
 /* Tuner page — the same design as TunerView.jsx / IMG_5907: title + instrument
  * pill, gauge panel, guitar heads straight on the page (no box), Manual/Auto
@@ -71,22 +65,6 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
     var manualIdx by remember { mutableStateOf<Int?>(null) }
     var pickerOpen by remember { mutableStateOf(false) }
     var headsOpen by remember { mutableStateOf(false) }
-
-    // ── GuitarTuner AI Agent (voice/text commands) ──
-    var agentOpen by remember { mutableStateOf(false) }
-    var agentInput by remember { mutableStateOf("") }
-    var agentBusy by remember { mutableStateOf(false) }
-    val agentLines = remember { mutableStateListOf<AgentLine>() }
-    val agentScope = rememberCoroutineScope()
-    val agent = remember {
-        AgentClient(
-            llmEndpoint = settings.getString("tuner_agent_endpoint")?.takeIf { it.isNotBlank() }
-                ?: AgentClient.DEFAULT_ENDPOINT,
-            apiKey = settings.getString("tuner_agent_api_key") ?: "",
-            model = settings.getString("tuner_agent_model")?.takeIf { it.isNotBlank() }
-                ?: AgentClient.DEFAULT_MODEL,
-        )
-    }
 
     val tunerState by controller.state.collectAsState()
     val head = headDef(instKey)
@@ -152,109 +130,6 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
     val dark = scColors().isDark
     val tc = tunerColors(dark)
 
-    /* ── agent execution — the model returns ONLY instrument + 0-based
-     * string index; every frequency below is computed from the app's own
-     * note table (noteToFrequency), never taken from the model, and the
-     * actual pluck always goes through the SAME reference-tone pipeline the
-     * peg taps use (engine.playReferenceTone — one playback place). */
-    fun resolveAgentTargets(agentInstrument: String?): Pair<String, List<com.scriptura.metropulse.core.NoteName>> {
-        val key = AgentClient.instrumentKey(agentInstrument) ?: instKey
-        val hd = headDef(key)
-        val tn = hd?.tunings?.firstOrNull { it.id == tuningId } ?: hd?.tunings?.firstOrNull()
-        val targets = tn?.notes?.map { splitNote(it) } ?: emptyList()
-        return key to targets
-    }
-
-    // the 12-string head has 12 courses; the agent speaks the 6 MAIN strings
-    // (E A D G B E, spec: "same as guitar_6") — its 0..5 index maps onto the
-    // first string of each course pair (0,2,4,6,8,10)
-    fun agentCourseIndex(key: String, idx: Int, count: Int): Int =
-        if (key == "guitar12" && count == 12 && idx in 0..5) idx * 2 else idx
-
-    fun fmtAgentHz(v: Double): String {
-        val r = kotlin.math.round(v * 100.0) / 100.0
-        var s = "$r"
-        if (!s.contains('.')) s += ".00" else if (s.substringAfter('.').length == 1) s += "0"
-        return "$s Hz"
-    }
-
-    fun runAgentAction(act: AgentAction) {
-        when (act.action) {
-            "play_string" -> {
-                val (key, targets) = resolveAgentTargets(act.instrument)
-                if (targets.isEmpty()) {
-                    agentLines.add(AgentLine("agent", "That instrument has no strings to play."))
-                    return
-                }
-                val idx = agentCourseIndex(key, act.string_index ?: 0, targets.size).coerceIn(targets.indices)
-                if (key != instKey) tuningId = null
-                instKey = key
-                manualIdx = idx
-                controller.resetForNewTargets()
-                val n = targets[idx]
-                val freq = noteToFrequency(n.note, n.octave)
-                engine.playReferenceTone(freq, refTimbre(key))
-                agentLines.add(AgentLine("agent", "Played ${prettyNote(n.note)} · ${fmtAgentHz(freq)} (${instrument(key).name})"))
-            }
-            "stop" -> {
-                engine.stop()
-                agentLines.add(AgentLine("agent", "Stopped."))
-            }
-            "switch_instrument" -> {
-                val key = AgentClient.instrumentKey(act.instrument)
-                if (key == null) {
-                    agentLines.add(AgentLine("agent", "I don't know that instrument."))
-                } else {
-                    instKey = key
-                    tuningId = null
-                    manualIdx = null
-                    controller.stop(); controller.start()
-                    agentLines.add(AgentLine("agent", "Switched to ${instrument(key).name}."))
-                }
-            }
-            "list_strings" -> {
-                val (key, targets) = resolveAgentTargets(act.instrument)
-                agentLines.add(
-                    AgentLine(
-                        "agent",
-                        if (targets.isEmpty()) "No strings for that instrument."
-                        else "Strings (low→high): " + targets.joinToString(" ") { prettyNote(it.note) },
-                    ),
-                )
-            }
-            "get_current" -> {
-                val (key, targets) = resolveAgentTargets(act.instrument)
-                val idx = agentCourseIndex(key, act.string_index ?: 0, targets.size)
-                val n = targets.getOrNull(idx)
-                if (n == null) {
-                    agentLines.add(AgentLine("agent", "No string at that index."))
-                } else {
-                    agentLines.add(AgentLine("agent", "${prettyNote(n.note)} = ${fmtAgentHz(noteToFrequency(n.note, n.octave))}"))
-                }
-            }
-            "clarify" -> agentLines.add(AgentLine("agent", act.question ?: "Which note?"))
-            "error" -> agentLines.add(AgentLine("agent", act.message ?: "I only understand tuner commands."))
-            else -> agentLines.add(AgentLine("agent", "I only understand tuner commands."))
-        }
-    }
-
-    fun onVoiceCommand(text: String) {
-        val input = text.trim()
-        if (input.isEmpty() || agentBusy) return
-        agentInput = ""
-        agentLines.add(AgentLine("you", input))
-        agentBusy = true
-        agentScope.launch {
-            val act = try {
-                agent.send(input)
-            } catch (_: Throwable) {
-                AgentAction("error", message = "Agent request failed — try again.")
-            }
-            runAgentAction(act)
-            agentBusy = false
-        }
-    }
-
     val statusFill = when {
         tunerState.inTune -> tc.statusGood
         tunerState.listening && tunerState.cents != null && !tunerState.inTune -> tc.statusOff
@@ -293,22 +168,6 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                // Tuner AI agent — opens the voice/text command sheet
-                Box(
-                    Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(glassFillBrush(dark))
-                        .border(1.dp, glassRimBrush(dark), RoundedCornerShape(50))
-                        .noRippleClickable { agentOpen = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("AI", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = tc.titleInk))
-                }
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.size(38.dp).noRippleClickable { pickerOpen = true }, contentAlignment = Alignment.Center) {
-                    HamburgerIcon(Modifier.size(22.dp), tc.titleInk)
-                }
             }
 
             Spacer(Modifier.height(2.dp))
@@ -448,18 +307,6 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                     controller.stop(); controller.start()
                 },
                 onClose = { pickerOpen = false },
-            )
-        }
-
-        // GuitarTuner AI Agent — voice/text command sheet
-        AnimatedVisibility(visible = agentOpen, enter = fadeIn(), exit = fadeOut()) {
-            TunerAgentPanel(
-                lines = agentLines,
-                input = agentInput,
-                onInput = { agentInput = it },
-                busy = agentBusy,
-                onSend = { onVoiceCommand(agentInput) },
-                onClose = { agentOpen = false },
             )
         }
     }
@@ -608,107 +455,3 @@ fun refTimbre(instKey: String): String = when (instKey) {
     else -> "guitar"
 }
 
-/* ── GuitarTuner AI Agent panel ────────────────────────────────────────── */
-
-private data class AgentLine(val from: String, val text: String)
-
-@Composable
-private fun TunerAgentPanel(
-    lines: List<AgentLine>,
-    input: String,
-    onInput: (String) -> Unit,
-    busy: Boolean,
-    onSend: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val tc = tunerColors(scColors().isDark)
-    val scroll = rememberScrollState()
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(tc.sheetBg)
-            .navigationBarsPadding()
-            .imePadding(),
-    ) {
-        // header — same shape as the instrument picker
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(36.dp).clickable { onClose() }, contentAlignment = Alignment.Center) {
-                BackArrowIcon(Modifier.size(20.dp), tc.sheetSub)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Tuner Agent", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = tc.sheetText))
-                Text(
-                    "Say it in words — \u201cplay the low E\u201d, \u201cswitch to bass\u201d, \u201cwhat frequency is G3?\u201d",
-                    style = TextStyle(fontSize = 11.sp, color = tc.sheetSub),
-                )
-            }
-        }
-
-        // transcript
-        Column(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(scroll)
-                .padding(horizontal = 14.dp),
-        ) {
-            if (lines.isEmpty() && !busy) {
-                Text(
-                    "Try: \u201cplay the low E\u201d · \u201cplay ukulele G\u201d · \u201cswitch to 5 string bass\u201d · \u201cwhat strings do I have\u201d · \u201cstop\u201d",
-                    style = TextStyle(fontSize = 12.5.sp, color = tc.sheetSub, lineHeight = 19.sp),
-                    modifier = Modifier.padding(top = 16.dp),
-                )
-            }
-            lines.forEach { line ->
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    horizontalArrangement = if (line.from == "you") Arrangement.End else Arrangement.Start,
-                ) {
-                    Box(
-                        Modifier
-                            .widthIn(max = 300.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (line.from == "you") tc.mint.copy(alpha = 0.16f)
-                                else tc.sheetCard.copy(alpha = 0.8f)
-                            )
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            line.text,
-                            style = TextStyle(fontSize = 13.sp, color = tc.sheetText, lineHeight = 18.sp),
-                        )
-                    }
-                }
-            }
-            if (busy) {
-                Text(
-                    "Thinking…",
-                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tc.sheetSub),
-                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-        }
-        LaunchedEffect(lines.size, busy) {
-            scroll.animateScrollTo(scroll.maxValue)
-        }
-
-        // input + send
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.weight(1f)) {
-                ScTextField(input, onInput, "Type a command…")
-            }
-            ScButton("Send", { onSend() }, height = 42.dp)
-        }
-        Spacer(Modifier.height(4.dp))
-    }
-}

@@ -310,3 +310,14 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
     moveTo(13.8f, 10.5f); lineTo(13.8f, 16.5f)
 })
 
+
+/* speaker — the ONE Audio Bible icon (user request: "use a same icon for
+ * audio bible"): the reader top-bar control AND the global mini player tile */
+@Composable fun ScSpeakerIcon(m: Modifier, c: Color) = scDraw(m, c, {
+    moveTo(11f, 4.5f); lineTo(6.5f, 8.5f); lineTo(3.5f, 8.5f); lineTo(3.5f, 15.5f); lineTo(6.5f, 15.5f); lineTo(11f, 19.5f); close()
+}, {
+    drawArc(c, startAngle = -46f, sweepAngle = 92f, useCenter = false,
+        topLeft = Offset(11.6f, 7.4f), size = Size(6.6f, 9.2f), style = scStroke())
+    drawArc(c, startAngle = -42f, sweepAngle = 84f, useCenter = false,
+        topLeft = Offset(14.6f, 4.6f), size = Size(9.4f, 14.8f), style = scStroke())
+})

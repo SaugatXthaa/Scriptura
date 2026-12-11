@@ -122,7 +122,7 @@ fun SettingsScreen(
             //    rows keep the web layout and explain sign-in needs online) ──
             ScSectionHeader(title = "ACCOUNT")
             Text(
-                "Sign in to send messages, voice notes, and make audio/video calls with other community members.",
+                "Sign in to sync your bookmarks, notes, highlights and reading streak across devices.",
                 fontFamily = ScBody, fontSize = 11.sp, lineHeight = 16.sp,
                 color = scColors().mutedFg,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
