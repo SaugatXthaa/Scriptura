@@ -15,7 +15,6 @@ import platform.Foundation.NSURLSession
 import platform.Foundation.create
 import platform.Foundation.dataTaskWithRequest
 import platform.Foundation.dataUsingEncoding
-import platform.Foundation.requestWithURL
 import platform.Foundation.writeToFile
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
