@@ -4,19 +4,23 @@ import com.scriptura.metropulse.core.bundledBinaryAsset
 import kotlin.math.ln
 import kotlin.math.pow
 
-/* Real recorded-quality reference tones for the tuner (user: "strings sound
+/* Real recorded reference tones for the tuner (user: "strings sound
  * is not a real guitar sound ... do fix all instruments strings sounds as
- * real" / "use exact sound for all notes").
+ * real" / "Make sure ... for all guitar tuner, bass tuner, ukulele tuners
+ * strings real audio sounds ... for both android and ios app").
  *
- * Every standard-tuning note of every instrument ships as a real
- * studio-model plucked-string recording rendered offline with an extended
- * digital-waveguide model (exact-pitch fractional delay loop, pick-position
- * comb excitation, per-string natural T60 decay, stiff-string inharmonicity,
- * a per-family acoustic body impulse response — dreadnought for the steel
- * guitars, solid-body for the bass, small bright body for the ukulele — and,
- * for the 12-string, its real octave/detuned double-course shimmer). The PCM
- * data lives inside the app bundle (assets/tuner on Android, the bundle's
- * tuner/ directory on iOS), so the sounds work fully OFFLINE.
+ * Every standard-tuning note of every instrument ships as a REAL RECORDED
+ * plucked-string note (not synthesis): steel-string acoustic guitar and
+ * electric bass recordings from the University of Iowa Electronic Music
+ * Studios (via tonejs-instruments, samples CC-by 3.0) and the Mahalo Hano
+ * Ukulele recordings by Simone Piervergili (NeoSoundFonts, CC0); the
+ * ukulele BARITONE tuning's low D3/G3/B3 come from the Iowa nylon-guitar
+ * recordings (the ukulele pack has no recordings that low — nylon strings
+ * are the closest real timbre). Each file is pitch-corrected to the EXACT
+ * spec-table frequency (guitar_6 E2 82.41 … ukulele A4 440.00) and trimmed
+ * to a natural decay. The PCM data lives inside the app bundle
+ * (assets/tuner on Android, the bundle's tuner/ directory on iOS), so the
+ * sounds work fully OFFLINE.
  *
  * Alternate tunings (Drop D, Open G, DADGAD, half-step-down, bass Drop D…)
  * play the nearest recorded note of the same instrument resampled by the

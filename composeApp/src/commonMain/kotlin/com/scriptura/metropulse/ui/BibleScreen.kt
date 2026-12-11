@@ -80,6 +80,7 @@ import com.scriptura.metropulse.core.epochMillis
 import com.scriptura.metropulse.core.cacheBinaryPath
 import com.scriptura.metropulse.core.cacheFileExists
 import com.scriptura.metropulse.core.httpDownloadToFile
+import com.scriptura.metropulse.core.isNetworkOnline
 import com.scriptura.metropulse.core.ttsSpeak
 import com.scriptura.metropulse.core.ttsStop
 import kotlinx.coroutines.launch
@@ -745,13 +746,24 @@ private fun AudioBibleBar(bookId: String, chapter: Int, transId: String, verses:
                                         // never two writers into the same cache file
                                         val ready = audioDownloadMutex.withLock {
                                             if (cacheFileExists(cacheName)) true else {
-                                                downloading = true
-                                                downloadProgress = 0f
-                                                val ok = httpDownloadToFile(recordedUrl, cacheName) { p ->
-                                                    downloadProgress = p
+                                                // OFFLINE FAST-PATH (user: "audio
+                                                // bible is still not working
+                                                // properly when offline mode"):
+                                                // with no data network the
+                                                // download can never succeed — go
+                                                // straight to the bundled-text
+                                                // device voice instead of sitting
+                                                // on "Loading…" for the connect
+                                                // timeout
+                                                if (!isNetworkOnline()) false else {
+                                                    downloading = true
+                                                    downloadProgress = 0f
+                                                    val ok = httpDownloadToFile(recordedUrl, cacheName) { p ->
+                                                        downloadProgress = p
+                                                    }
+                                                    downloading = false
+                                                    ok
                                                 }
-                                                downloading = false
-                                                ok
                                             }
                                         }
                                         // the user may have paused (or the chapter may

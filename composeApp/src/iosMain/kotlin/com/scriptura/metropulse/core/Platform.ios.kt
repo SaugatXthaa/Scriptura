@@ -214,3 +214,11 @@ actual fun ttsSpeak(text: String, langTag: String, rate: Float, onDone: (() -> U
 actual fun ttsStop() {
     IosTts.stop()
 }
+
+/* Offline fast-path hint. iOS stays optimistic (true): the chapter download
+ * itself now runs on an NSURLSession task with a 10 s request timeout
+ * (FileCache.ios.kt), so "no network" fails the download within seconds and
+ * the reader falls straight to the bundled-text device voice. A pessimistic
+ * hard "offline" verdict here would need the NWPathMonitor callback plumbing
+ * for zero audible benefit. */
+actual fun isNetworkOnline(): Boolean = true

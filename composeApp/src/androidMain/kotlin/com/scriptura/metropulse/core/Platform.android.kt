@@ -299,3 +299,16 @@ actual fun ttsStop() {
         cbs.forEach { it.second() }
     }
 }
+
+/* Offline fast-path for the Audio Bible: ConnectivityManager's active network
+ * with an INTERNET capability. Pure hint — any failure reads as "offline"
+ * (the caller then skips the doomed download and speaks the bundled text). */
+actual fun isNetworkOnline(): Boolean = try {
+    val cm = AppContext.get()
+        .getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+    val net = cm?.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(net) ?: return false
+    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+} catch (_: Exception) {
+    false
+}

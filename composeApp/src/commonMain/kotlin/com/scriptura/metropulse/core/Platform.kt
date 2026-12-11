@@ -41,6 +41,13 @@ expect fun ttsSpeak(text: String, langTag: String, rate: Float = 1f, onDone: (()
 /** Stops any in-flight text-to-speech playback. */
 expect fun ttsStop()
 
+/** True when the OS reports a usable data network. The Audio Bible uses it
+ *  for the OFFLINE FAST-PATH: with no network the chapter download can never
+ *  succeed, so instead of sitting on "Loading…" for the connect timeout the
+ *  reader switches to the bundled-text device voice IMMEDIATELY.
+ *  Must never throw — callers treat it as a pure hint. */
+expect fun isNetworkOnline(): Boolean
+
 /** The device's current timezone offset from UTC, in minutes, at [ts] —
  *  so pure-Kotlin date formatting can show the note's LOCAL date/day/time
  *  (the reference app stamps notes with the user's own day and clock time,

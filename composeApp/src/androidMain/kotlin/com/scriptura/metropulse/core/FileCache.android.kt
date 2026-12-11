@@ -46,7 +46,7 @@ actual suspend fun httpDownloadToFile(
         val f = File(AppContext.get().cacheDir, name)
         val tmp = File(AppContext.get().cacheDir, "$name.part")
         val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 15_000
+        c.connectTimeout = 10_000
         c.readTimeout = 60_000
         c.instanceFollowRedirects = true
         c.setRequestProperty("User-Agent", "MetroPulse-AudioBible/1.0")
