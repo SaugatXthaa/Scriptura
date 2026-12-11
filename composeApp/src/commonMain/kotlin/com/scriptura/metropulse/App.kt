@@ -152,7 +152,10 @@ fun App() {
      * validation, so our traffic must neither startle it nor shadow it
      * in the timeline):
      *   1. wait for the FIRST RENDERED FRAME, mark "ui-ready";
-     *   2. idle 6 s (first frame, images and any heavy UI settle);
+     *   2. idle 12 s (first frame, images and any heavy UI settle — and the
+     *      system's deferred online signature validation, which kills
+     *      rejected certs within seconds of the first network window, gets
+     *      the quiet window to itself with NO app traffic in the timeline);
      *   3. only then attach and run the network check ("ota-start" →
      *      "ota-net" → "ota-done"; the whole check is capped at 20 s).
      * A silent kill before "ota-start" is now, by construction, not the
@@ -163,7 +166,7 @@ fun App() {
         try {
             withFrameNanos { } // resume when the first frame is produced
             CrashBox.markStage("ui-ready")
-            delay(6_000)
+            delay(12_000)
             CrashBox.markStage("ota-start")
             UpdateCenter.attach(settings)
             if (UpdateCenter.autoCheck) {

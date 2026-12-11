@@ -355,7 +355,38 @@ private fun richActiveStyles(raw: String, selStart: Int, selEnd: Int): Set<RichS
     }
     val a = minOf(toVis(selStart), toVis(selEnd))
     val b = maxOf(toVis(selStart), toVis(selEnd))
-    return p.spans.filter { it.start < b && it.end > a }.map { it.style }.toSet()
+    return if (a == b) {
+        // collapsed caret: light the chip when the caret sits INSIDE or right
+        // at the END of a styled run (inside the pair, just before its close
+        // tag — typing there CONTINUES the style). The strict-overlap test
+        // used for real selections left the chip dark at exactly that spot,
+        // so the user read the option as not working while creating.
+        p.spans.filter { it.start < a && it.end >= a }.map { it.style }.toSet()
+    } else {
+        p.spans.filter { it.start < b && it.end > a }.map { it.style }.toSet()
+    }
+}
+
+/* Geometry of a typed-mode pair inside the raw body: the joined open tags
+ * ("<b><i>"), the styled characters between them, and the joined close tags
+ * ("</i></b>"). */
+private class ArmedRun(
+    val openStart: Int,
+    val contentStart: Int,
+    val closeStart: Int,
+    val closeEnd: Int,
+)
+
+/** Locates the typing-mode pair whose open sequence starts at [openAt].
+ *  [opens]/[closes] are the exact joined tag strings the wrap wrote, so the
+ *  geometry is exact for pairs this editor created; a stale index (the pair
+ *  moved or was deleted) simply returns null and typing mode re-arms. */
+private fun locateArmedRun(text: String, openAt: Int, opens: String, closes: String): ArmedRun? {
+    if (openAt < 0 || openAt + opens.length > text.length) return null
+    if (!text.startsWith(opens, openAt)) return null
+    val closeAt = text.indexOf(closes, openAt + opens.length)
+    if (closeAt < 0) return null
+    return ArmedRun(openAt, openAt + opens.length, closeAt, closeAt + closes.length)
 }
 
 /* Editor target: noteId == null → a NEW note (inside parentId when nesting);
@@ -894,6 +925,12 @@ private fun NoteEditorView(
     // type into (every keystroke landed OUTSIDE the pair) — "the notes
     // options are not working".
     var pendingStyles by remember(target) { mutableStateOf(emptySet<RichStyle>()) }
+    // raw offset of the armed run's open tags ('<') inside bodyField.text, or
+    // null while nothing typed since arming. The armed pair is written ONCE
+    // around the first typed run and every later keystroke lands INSIDE it
+    // through the OffsetMapping, so it simply extends the styled run instead
+    // of stacking a fresh nested pair per character.
+    var armedOpen by remember(target) { mutableStateOf<Int?>(null) }
 
     fun save(): String {
         val now = epochMillis()
@@ -917,14 +954,23 @@ private fun NoteEditorView(
         return id
     }
 
-    /* TAG-SAFETY GUARD — the "notes text is not working properly" fix. The
-     * body stores tiny rich tags (<b> <i> <u> <s> <sup> <sub>) hidden by the
-     * WYSIWYG transformation. An edit landing INSIDE a tag (caret tapped on
-     * a hidden region, backspace eating one tag half, typing through a tag)
-     * used to corrupt the pair — the raw tag text then leaked into the note.
-     * Every incoming edit is now validated: edits that would leave an
+    /* WELL-FORMEDNESS GUARD — the "notes text is not working properly" fix.
+     * The body stores tiny rich tags (<b> <i> <u> <s> <sup> <sub>) hidden by
+     * the WYSIWYG transformation. An edit landing INSIDE a tag (caret tapped
+     * on a hidden region, backspace eating one tag half, typing through a
+     * tag) used to corrupt the pair — the raw tag text then leaked into the
+     * note. Every incoming edit is now validated: edits that would leave an
      * unbalanced/partial tag are rejected (previous text kept, caret snapped
-     * to the nearest safe boundary), so the note text can never break. */
+     * to the nearest safe boundary), so the note text can never break.
+     *
+     * The old guard was itself broken: after checking that a close tag has an
+     * open tag somewhere before it, it demanded ANOTHER close tag AFTER it —
+     * so any text ending in "</b>" (every normally styled note!) was judged
+     * corrupt and the edit was rejected. With a styled run present, the very
+     * next keystroke was swallowed and the field froze — "the notes options
+     * are not working while creating notes". The stack check below is the
+     * correct well-formedness rule: every open is closed in order, nothing
+     * dangles. */
     fun protectedRanges(raw: String): List<IntRange> {
         val out = mutableListOf<IntRange>()
         var i = 0
@@ -947,17 +993,19 @@ private fun NoteEditorView(
 
     fun tagsBalanced(raw: String): Boolean {
         val ranges = protectedRanges(raw)
+        // strict well-formedness: opens close in order, no dangling tag
+        val stack = ArrayDeque<String>()
         for (r in ranges) {
             val inner = raw.substring(r.first + 1, r.last)
             if (inner.startsWith("/")) {
                 val name = inner.substring(1)
-                val open = "<$name>"
-                val closeTag = "</$name>"
-                if (raw.substring(0, r.first).lastIndexOf(open) < 0) return false
-                if (raw.substring(r.last + 1).indexOf(closeTag) < 0) return false
+                if (stack.isEmpty() || stack.last() != name) return false
+                stack.removeLast()
+            } else {
+                stack.addLast(inner)
             }
         }
-        return true
+        return stack.isEmpty()
     }
 
     fun snapOutOfTags(raw: String, offset: Int): Int {
@@ -969,6 +1017,38 @@ private fun NoteEditorView(
             }
         }
         return o
+    }
+
+    /* Removes every EMPTY pair ("<b></b>") from the raw body — they render
+     * nothing and carry no information, but the safe-backspace path can leave
+     * them behind, and stale ones from older builds make the raw text drift.
+     * [caret] rides along so the visual caret position never moves: raw
+     * offsets after a removal shift left, offsets inside a removed pair snap
+     * to the pair's start (same visual spot — the pair hid no characters). */
+    fun stripEmptyPairs(raw: String, caret: Int): Pair<String, Int> {
+        var t = raw
+        var c = caret
+        var changed = true
+        while (changed) {
+            changed = false
+            for (r in protectedRanges(t)) {
+                val inner = t.substring(r.first + 1, r.last)
+                if (!inner.startsWith("/")) {
+                    val closeTag = "</$inner>"
+                    val end = r.last + 1 + closeTag.length
+                    if (t.startsWith(closeTag, r.last + 1)) {
+                        when {
+                            c >= end -> c -= end - r.first
+                            c > r.first -> c = r.first
+                        }
+                        t = t.removeRange(r.first, end)
+                        changed = true
+                        break
+                    }
+                }
+            }
+        }
+        return t to c
     }
 
     Column(
@@ -1114,6 +1194,7 @@ private fun NoteEditorView(
                             // a real selection: wrap/unwrap it right away and
                             // end typing mode
                             pendingStyles = emptySet()
+                            armedOpen = null
                             val r = toggleRichTag(
                                 bodyField.text,
                                 minOf(selStart, selEnd),
@@ -1128,6 +1209,8 @@ private fun NoteEditorView(
                             // chip with an empty caret used to insert an empty
                             // <x></x> pair the IME could never type into.
                             pendingStyles = if (st in pendingStyles) pendingStyles - st else pendingStyles + st
+                            // re-arm: the next typed run becomes the new armed pair
+                            armedOpen = null
                         }
                         bodyFocus.requestFocus()
                     }
@@ -1137,6 +1220,7 @@ private fun NoteEditorView(
                     onValueChange = { tf ->
                         val newText = tf.text
                         val oldText = bodyField.text
+                        val net = newText.length - oldText.length
                         if (newText == oldText) {
                             // caret-only change: keep the caret OUT of tags
                             val s = snapOutOfTags(newText, tf.selection.min)
@@ -1150,25 +1234,123 @@ private fun NoteEditorView(
                             val e = snapOutOfTags(newText, tf.selection.max)
                             var text = newText
                             var sel = TextRange(minOf(s, e), maxOf(s, e))
-                            // typing-mode styles: wrap the characters the user
-                            // just inserted so they carry the armed styles
-                            // (WYSIWYG — the text renders bold as it is typed)
+
+                            /* typing-mode styles (armed chips). The FIRST run
+                             * typed after arming is wrapped once and the caret
+                             * is left INSIDE the pair — every later keystroke
+                             * then lands inside it through the OffsetMapping
+                             * and simply extends the styled run. The previous
+                             * version re-wrapped a fresh pair around the text
+                             * on EVERY keystroke: the pairs piled up nested,
+                             * the tag-safety guard rejected the third edit and
+                             * the field froze after two characters ("the notes
+                             * options don't work while creating notes"). */
                             if (pendingStyles.isNotEmpty()) {
-                                var p = 0
-                                val minLen = minOf(oldText.length, newText.length)
-                                while (p < minLen && oldText[p] == newText[p]) p++
-                                var sx = 0
-                                while (sx < minLen - p && oldText[oldText.length - 1 - sx] == newText[newText.length - 1 - sx]) sx++
-                                val inserted = newText.substring(p, newText.length - sx)
-                                if (inserted.isNotEmpty()) {
-                                    val opens = pendingStyles.joinToString("") { "<${it.tag}>" }
-                                    val closes = pendingStyles.reversed().joinToString("") { "</${it.tag}>" }
-                                    text = newText.substring(0, p) + opens + inserted + closes + newText.substring(newText.length - sx)
-                                    val caret = p + opens.length + inserted.length + closes.length
-                                    sel = TextRange(caret, caret)
+                                val opens = pendingStyles.joinToString("") { "<${it.tag}>" }
+                                val closes = pendingStyles.reversed().joinToString("") { "</${it.tag}>" }
+                                val armed = armedOpen?.let { locateArmedRun(text, it, opens, closes) }
+                                if (armed == null) armedOpen = null
+                                // the region this edit produced, in NEW-text coords
+                                val region = when {
+                                    tf.selection.min != tf.selection.max ->
+                                        tf.selection.min until tf.selection.max // replacement
+                                    net > 0 -> {
+                                        val end = tf.selection.min.coerceIn(0, text.length)
+                                        (end - net).coerceAtLeast(0) until end // pure insertion
+                                    }
+                                    else -> null // deletion — nothing to wrap
+                                }
+                                val a = armed
+                                if (region != null && !region.isEmpty()) {
+                                    when {
+                                        // the characters landed inside the armed
+                                        // pair — they already carry the style
+                                        a != null && region.first >= a.contentStart && region.last <= a.closeStart -> {
+                                            armedOpen = a.openStart
+                                        }
+                                        // insertion glued to the pair's outside
+                                        // edge — move it inside so the style
+                                        // continues instead of leaving an
+                                        // unstyled char beside a twin pair
+                                        a != null && net > 0 && tf.selection.min == tf.selection.max &&
+                                            (region.last == a.openStart || region.first == a.closeEnd) -> {
+                                            val chunk = text.substring(region.first, region.last)
+                                            val without = text.removeRange(region.first, region.last)
+                                            val insertAt: Int
+                                            if (region.last == a.openStart) {
+                                                val openAt = a.openStart - chunk.length
+                                                insertAt = openAt + opens.length
+                                                armedOpen = openAt
+                                            } else {
+                                                insertAt = a.closeStart
+                                                armedOpen = a.openStart
+                                            }
+                                            text = without.substring(0, insertAt) + chunk + without.substring(insertAt)
+                                            val c = insertAt + chunk.length
+                                            sel = TextRange(c, c)
+                                        }
+                                        // a brand-new location: wrap the run once,
+                                        // caret INSIDE the pair (never across a
+                                        // tag — that would split it)
+                                        protectedRanges(text).none { r ->
+                                            region.first <= r.last && r.first < region.last
+                                        } -> {
+                                            text = text.substring(0, region.first) + opens +
+                                                text.substring(region.first, region.last) + closes +
+                                                text.substring(region.last)
+                                            armedOpen = region.first
+                                            val c = region.first + opens.length + (region.last - region.first)
+                                            sel = TextRange(c, c)
+                                        }
+                                        else -> armedOpen = null
+                                    }
+                                } else if (a != null) {
+                                    if (a.contentStart == a.closeStart) {
+                                        // the deletion emptied the armed run —
+                                        // strip the empty pair so the next
+                                        // insertion is wrapped fresh instead of
+                                        // typing into a zero-width pair the
+                                        // OffsetMapping cannot address
+                                        text = text.removeRange(a.openStart, a.closeEnd)
+                                        if (sel.min in a.openStart..a.closeEnd) {
+                                            sel = TextRange(a.openStart, a.openStart)
+                                        }
+                                        armedOpen = null
+                                    } else if (sel.min <= a.openStart) {
+                                        // the deletion sat before the pair — shift it
+                                        armedOpen = (a.openStart + net).coerceAtLeast(0)
+                                    }
                                 }
                             }
                             bodyField = TextFieldValue(text, sel)
+                        } else if (net < 0 && tf.selection.min == tf.selection.max) {
+                            /* The IME deletion mapped INTO a tag — a backspace
+                             * that swallows the hidden <b>/</b> markers cannot
+                             * be expressed through the OffsetMapping, the guard
+                             * above rejects it and the field used to go STUCK.
+                             * Simulate a safe backspace instead: remove the
+                             * visually-previous KEPT characters (the plain-text
+                             * length delta is the exact visual intent), hopping
+                             * over tags so they are never eaten. */
+                            var text = oldText
+                            var caret = snapOutOfTags(oldText, bodyField.selection.min)
+                            var n = (richNotePlain(oldText).length - richNotePlain(newText).length).coerceAtLeast(1)
+                            while (n > 0 && caret > 0) {
+                                var d = caret - 1
+                                var hops = 0
+                                while (hops++ < text.length) {
+                                    val hit = protectedRanges(text).firstOrNull { d in it } ?: break
+                                    d = hit.first - 1
+                                }
+                                if (d < 0) break
+                                text = text.removeRange(d, d + 1)
+                                caret = d
+                                n--
+                            }
+                            // drop the pairs the deletion emptied — the caret
+                            // rides along so its visual position never moves
+                            val (stripped, c2) = stripEmptyPairs(text, caret)
+                            bodyField = TextFieldValue(stripped, TextRange(c2, c2))
                         } else {
                             // the edit would corrupt a tag — reject it
                             bodyField = TextFieldValue(oldText, bodyField.selection)

@@ -96,9 +96,16 @@ object UpdateCenter {
                 val rels = if (json.isNullOrBlank()) {
                     emptyList()
                 } else {
+                    // bracket the parse with markers on BOTH sides: a report
+                    // whose last stage is ota-recv proves the process died in
+                    // the microsecond window before parsing even started (an
+                    // external kill), while a death at ota-parse would point
+                    // inside the parser (it can't throw — runCatching below —
+                    // so only a hard native fault could land there).
+                    CrashBox.markStage("ota-parse")
                     runCatching { parseAllReleases(json) }.getOrDefault(emptyList())
                 }
-                CrashBox.markStage("ota-parse")
+                CrashBox.markStage("ota-parsed")
                 if (rels.isEmpty()) {
                     status = UpdateStatus.Failed("Couldn't reach GitHub releases — check your connection.")
                     return@withLock

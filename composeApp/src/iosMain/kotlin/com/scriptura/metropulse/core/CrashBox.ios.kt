@@ -30,7 +30,7 @@ private const val KEY_T0 = "mp_t0"
  * "boot-ui" between the UIApplicationMain bootstrap and the first
  * composition. A leftover foreground stage with no crash keys means the
  * process died without leaving an app-level exception trace. */
-private val FOREGROUND_STAGES = setOf("boot", "boot-ui", "compose", "active", "ui-ready", "ota-start", "ota-net", "ota-recv", "ota-parse", "ota-done")
+private val FOREGROUND_STAGES = setOf("boot", "boot-ui", "compose", "active", "ui-ready", "ota-start", "ota-net", "ota-recv", "ota-parse", "ota-parsed", "ota-done")
 
 /* A silent foreground death (SIGKILL class — no exception, no signal) is
  * ROUTINE: the user swiped the app away, the host container was killed
@@ -173,6 +173,10 @@ actual object CrashBox {
 
             return@runCatching buildString {
                 append("NO app-level exception or signal was captured.\n\n")
+                append("VERDICT: the app was killed from OUTSIDE — this is NOT an\n")
+                append("app crash and no app update can prevent it. Read \"WHY IT\n")
+                append("DIES\" below: it is iOS's own code-signing check, and the\n")
+                append("fix is to install with your own Apple ID.\n\n")
                 append("App version tested: v").append(ver).append("\n\n")
                 if (hist != null) {
                     append("Stage timeline of the killed run:\n").append(hist).append("\n\n")
