@@ -230,8 +230,10 @@ object AudioBible {
         }
     }
 
-    /** Playback rate for both engines (recorded: live; voice: next segment). */
-    fun setSpeed(rate: Float) {
+    /** Playback rate for both engines (recorded: live; voice: next segment).
+     *  Named [setRate] — the JVM signature `setSpeed(F)V` already belongs to
+     *  the `speed` property's setter (platform declaration clash). */
+    fun setRate(rate: Float) {
         speed = rate
         if (!voice) player.setSpeed(rate)
     }
@@ -240,7 +242,7 @@ object AudioBible {
     fun cycleSpeed(): Float {
         val rates = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
         val idx = ((rates.indexOf(speed).takeIf { it >= 0 } ?: 1) + 1) % rates.size
-        setSpeed(rates[idx])
+        setRate(rates[idx])
         return speed
     }
 
