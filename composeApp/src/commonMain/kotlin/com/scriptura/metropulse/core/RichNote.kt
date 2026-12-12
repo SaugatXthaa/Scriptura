@@ -134,6 +134,70 @@ fun toggleRichTag(raw: String, selStart: Int, selEnd: Int, style: RichStyle): Tr
     }
 }
 
+/** Strips EVERY rich tag overlapping the raw range [selStart, selEnd] — the
+ *  "clear formatting" button (the reference editor's momentary T̶ chip). A
+ *  pair overlaps when either of its markers sits within one longest-marker
+ *  length of the selection (its open tag can start up to len("<sup>") before
+ *  the caret and its close tag can end up to len("</sup>") after it). Caret
+ *  positions are snapped OUT of markers already, so every doomed marker is
+ *  either entirely before the selection (shift both edges), entirely after
+ *  it (untouched), or its span covers an edge (pull that edge to the
+ *  marker's start — the same visual position, since markers are hidden).
+ *  Returns the cleaned text and the adjusted selection. */
+fun clearRichTags(raw: String, selStart: Int, selEnd: Int): Triple<String, Int, Int> {
+    val s = selStart.coerceIn(0, raw.length)
+    val e = selEnd.coerceIn(s, raw.length)
+    val ns0 = minOf(s, e)
+    val ne0 = maxOf(s, e)
+
+    // longest possible marker: "</sup>" = 6 chars
+    val MAX_MARKER = 6
+    val windowStart = (ns0 - MAX_MARKER).coerceAtLeast(0)
+    val windowEnd = (ne0 + MAX_MARKER).coerceAtMost(raw.length)
+
+    // collect marker spans, right→left so removals keep earlier indices valid
+    data class Marker(val start: Int, val end: Int)
+    val doomed = ArrayList<Marker>()
+    var i = windowStart
+    while (i < windowEnd && i < raw.length) {
+        val t = tagAt(raw, i)
+        if (t != null) {
+            val (st, open) = t
+            val len = if (open) st.tag.length + 2 else st.tag.length + 3
+            val end = i + len
+            if (end > windowStart) doomed.add(Marker(i, end))
+            i = end
+        } else {
+            i++
+        }
+    }
+    if (doomed.isEmpty()) return Triple(raw, ns0, ne0)
+
+    var text = raw
+    var ns = ns0
+    var ne = ne0
+    for (m in doomed.sortedByDescending { it.start }) {
+        if (m.end > text.length) continue
+        text = text.removeRange(m.start, m.end)
+        val len = m.end - m.start
+        if (m.end <= ns) {
+            // marker entirely before the selection — shift both edges left
+            ns -= len
+            ne -= len
+        } else if (m.start >= ne) {
+            // marker entirely after the selection — edges untouched
+        } else {
+            // marker overlaps the range — pull any edge inside it to its start
+            if (ns in m.start..m.end) ns = m.start
+            if (ne in m.start..m.end) ne = m.start
+            if (ns > ne) ns = ne
+        }
+    }
+    ns = ns.coerceIn(0, text.length)
+    ne = ne.coerceIn(ns, text.length)
+    return Triple(text, ns, ne)
+}
+
 /* ── local day + date + time (reference: "Thursday, December 10, 2026 05:12 PM") ── */
 
 private val NOTE_MONTHS_FULL = listOf(

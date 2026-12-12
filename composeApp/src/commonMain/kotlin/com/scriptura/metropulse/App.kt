@@ -142,34 +142,27 @@ fun App() {
 
     val theme = scripturaTheme(dark, pal)
 
-    /* In-app OTA updates — DEFERRED so the forensic timeline can never
-     * confuse the update check with startup rendering, and so the app's
-     * first network activity stays clear of the critical post-launch
-     * window (v1.9.7 on-device evidence: the killed run died ~2.8 s in,
-     * with the LAST app-driven network request being the OTA check —
-     * while the identical app ran flawlessly in Airplane Mode. The
-     * network-online kill is the system's own deferred signature
-     * validation, so our traffic must neither startle it nor shadow it
-     * in the timeline):
-     *   1. wait for the FIRST RENDERED FRAME, mark "ui-ready";
-     *   2. idle 12 s (first frame, images and any heavy UI settle — and the
-     *      system's deferred online signature validation, which kills
-     *      rejected certs within seconds of the first network window, gets
-     *      the quiet window to itself with NO app traffic in the timeline);
-     *   3. only then attach and run the network check ("ota-start" →
-     *      "ota-net" → "ota-done"; the whole check is capped at 20 s).
-     * A silent kill before "ota-start" is now, by construction, not the
-     * update check; a kill after "ota-done" is not in the network window.
-     * Either way the report isolates the cause to the environment, not
-     * the app. */
+    /* In-app OTA updates — auto-check now defaults OFF (v1.26.2): the launch
+     * check was the app's ONLY network request in the launch window, and the
+     * "crashes when there is internet connection" reports line up with it —
+     * iOS validates a sideloaded profile against Apple's servers when the
+     * device is online, and app traffic inside that window drags the app
+     * into the validation (v1.9.x on-device evidence). A fresh session now
+     * makes ZERO network requests at launch; the check runs only when the
+     * user enables "Automatic" in Settings (then still deferred 12 s past
+     * the first frame) or taps CHECK NOW there.
+     *   1. attach() reads the local preference only — no network;
+     *   2. wait for the FIRST RENDERED FRAME, mark "ui-ready";
+     *   3. auto-check (when enabled): idle 12 s, then "ota-start" →
+     *      "ota-net" → "ota-done", capped at 20 s. */
     LaunchedEffect(Unit) {
         try {
+            UpdateCenter.attach(settings)
             withFrameNanos { } // resume when the first frame is produced
             CrashBox.markStage("ui-ready")
             delay(12_000)
-            CrashBox.markStage("ota-start")
-            UpdateCenter.attach(settings)
             if (UpdateCenter.autoCheck) {
+                CrashBox.markStage("ota-start")
                 withTimeoutOrNull(20_000) {
                     UpdateCenter.check()
                     UpdateCenter.maybeShowPrompt()

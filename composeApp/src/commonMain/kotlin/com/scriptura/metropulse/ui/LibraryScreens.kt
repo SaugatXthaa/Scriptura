@@ -33,7 +33,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -58,6 +60,7 @@ import com.scriptura.metropulse.core.RichStyle
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
+import com.scriptura.metropulse.core.clearRichTags
 import com.scriptura.metropulse.core.epochMillis
 import com.scriptura.metropulse.core.noteDateDay
 import com.scriptura.metropulse.core.noteDateDayShort
@@ -263,12 +266,18 @@ private class RichOffsetMap(val table: List<Pair<Int, Int>>) : OffsetMapping {
     }
 }
 
-/* The reference notes editor's formatting bar — B · I · U · S̶ · x² · x₂, one
- * row of chips above the note body. Each chip wraps the editor's current
- * selection in its rich tag (toggleRichTag); the field renders the result
- * WYSIWYG so the styles appear as soon as the chip is tapped. */
+/* The reference notes editor's formatting bar — B · 𝘐 · U · T̶ | ⌦ · X² · X₂,
+ * one row of chips above the note body (same to same with the reference
+ * recording: the first group is the four text styles, a thin divider, then
+ * the momentary clear-format chip and the two script toggles). Style chips
+ * wrap the editor's current selection in their rich tag (toggleRichTag);
+ * the field renders the result WYSIWYG so the styles appear as soon as the
+ * chip is tapped. The clear chip never latches — it strips every style
+ * overlapping the selection and disarms typing mode (onClear). */
 @Composable
-private fun RichFormatBar(active: Set<RichStyle>, onToggle: (RichStyle) -> Unit) {
+private fun RichFormatBar(active: Set<RichStyle>, onToggle: (RichStyle) -> Unit, onClear: () -> Unit) {
+    val inkOn = scColors().primary
+    val inkOff = scColors().mutedFg
     Row(
         Modifier
             .fillMaxWidth()
@@ -276,62 +285,109 @@ private fun RichFormatBar(active: Set<RichStyle>, onToggle: (RichStyle) -> Unit)
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RichStyle.entries.forEachIndexed { idx, st ->
-            // the reference toolbar separates the B I U S̶ group from the
-            // x² x₂ script group with a thin divider
-            if (idx == 4) {
-                Box(
-                    Modifier
-                        .padding(horizontal = 7.dp)
-                        .size(1.dp, 24.dp)
-                        .background(scColors().border),
-                )
-            }
+        // the four style chips: B · 𝘐 · U · T̶ (the reference's serif italic
+        // and struck-T glyphs drawn exactly)
+        listOf(RichStyle.BOLD, RichStyle.ITALIC, RichStyle.UNDERLINE, RichStyle.STRIKE).forEach { st ->
             val on = st in active
             Box(
                 Modifier
                     .clip(RoundedCornerShape(11.dp))
                     .background(if (on) scColors().primary.copy(alpha = 0.18f) else Color.Transparent)
                     .clickable { onToggle(st) }
-                    .padding(horizontal = 15.dp, vertical = 9.dp),
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
             ) {
                 when (st) {
                     RichStyle.BOLD -> Text(
                         "B", fontFamily = ScBody, fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (on) scColors().primary else scColors().mutedFg,
+                        color = if (on) inkOn else inkOff,
                     )
                     RichStyle.ITALIC -> Text(
-                        "I", fontFamily = ScBody, fontSize = 18.sp,
+                        "I", fontFamily = ScDisplay, fontSize = 19.sp,
                         fontStyle = FontStyle.Italic,
-                        color = if (on) scColors().primary else scColors().mutedFg,
+                        color = if (on) inkOn else inkOff,
                     )
                     RichStyle.UNDERLINE -> Text(
                         "U", fontFamily = ScBody, fontSize = 18.sp,
                         textDecoration = TextDecoration.Underline,
-                        color = if (on) scColors().primary else scColors().mutedFg,
+                        color = if (on) inkOn else inkOff,
                     )
-                    RichStyle.STRIKE -> Text(
-                        "S", fontFamily = ScBody, fontSize = 18.sp,
-                        textDecoration = TextDecoration.LineThrough,
-                        color = if (on) scColors().primary else scColors().mutedFg,
+                    // the reference's strikethrough glyph: a T crossed by a
+                    // diagonal slash (drawn, so it cannot depend on a font's
+                    // strikethrough metrics)
+                    RichStyle.STRIKE -> Canvas(
+                        Modifier
+                            .size(width = 20.dp, height = 20.dp)
+                            .padding(horizontal = 1.dp),
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        val ink = if (on) inkOn else inkOff
+                        val stroke = 1.9.dp.toPx()
+                        // T top bar
+                        drawLine(ink, Offset(w * 0.12f, h * 0.20f), Offset(w * 0.88f, h * 0.20f), stroke)
+                        // T stem
+                        drawLine(ink, Offset(w * 0.50f, h * 0.20f), Offset(w * 0.50f, h * 0.88f), stroke)
+                        // diagonal slash, corner to corner
+                        drawLine(ink, Offset(w * 0.02f, h * 0.92f), Offset(w * 0.98f, h * 0.10f), stroke)
+                    }
+                    else -> {}
+                }
+            }
+        }
+        // the reference toolbar's thin divider between the style group and
+        // the clear/script group
+        Box(
+            Modifier
+                .padding(horizontal = 7.dp)
+                .size(1.dp, 24.dp)
+                .background(scColors().border),
+        )
+        // momentary clear-format chip (never latches — strips every style
+        // around the selection; the reference flashes it on press only)
+        Box(
+            Modifier
+                .clickable { onClear() }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+        ) {
+            Canvas(Modifier.size(width = 21.dp, height = 21.dp)) {
+                val w = size.width
+                val h = size.height
+                val ink = inkOff
+                val stroke = 1.9.dp.toPx()
+                // T top bar
+                drawLine(ink, Offset(w * 0.22f, h * 0.12f), Offset(w * 0.78f, h * 0.12f), stroke)
+                // stem running into the strike line
+                drawLine(ink, Offset(w * 0.50f, h * 0.12f), Offset(w * 0.50f, h * 0.55f), stroke)
+                // wide horizontal strike across the glyph
+                drawLine(ink, Offset(w * 0.02f, h * 0.58f), Offset(w * 0.98f, h * 0.58f), stroke * 0.85f)
+                // small square dot below the line
+                drawRect(
+                    ink,
+                    topLeft = Offset(w * 0.43f, h * 0.74f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.14f, h * 0.14f),
+                )
+            }
+        }
+        // the two script toggles: X² then X₂ (reference order)
+        listOf(RichStyle.SUP, RichStyle.SUB).forEach { st ->
+            val on = st in active
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (on) scColors().primary.copy(alpha = 0.18f) else Color.Transparent)
+                    .clickable { onToggle(st) }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("X", fontFamily = ScBody, fontSize = 18.sp, color = if (on) inkOn else inkOff)
+                    Text(
+                        "2", fontFamily = ScBody, fontSize = 12.sp,
+                        color = if (on) inkOn else inkOff,
+                        style = androidx.compose.ui.text.TextStyle(
+                            baselineShift = if (st == RichStyle.SUP) BaselineShift.Superscript else BaselineShift.Subscript,
+                        ),
                     )
-                    RichStyle.SUP -> androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Bottom) {
-                        Text("x", fontFamily = ScBody, fontSize = 15.sp, color = if (on) scColors().primary else scColors().mutedFg)
-                        Text(
-                            "2", fontFamily = ScBody, fontSize = 11.5.sp,
-                            color = if (on) scColors().primary else scColors().mutedFg,
-                            style = androidx.compose.ui.text.TextStyle(baselineShift = BaselineShift.Superscript),
-                        )
-                    }
-                    RichStyle.SUB -> androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Top) {
-                        Text("x", fontFamily = ScBody, fontSize = 15.sp, color = if (on) scColors().primary else scColors().mutedFg)
-                        Text(
-                            "2", fontFamily = ScBody, fontSize = 11.5.sp,
-                            color = if (on) scColors().primary else scColors().mutedFg,
-                            style = androidx.compose.ui.text.TextStyle(baselineShift = BaselineShift.Subscript),
-                        )
-                    }
                 }
             }
         }
@@ -1187,9 +1243,24 @@ private fun NoteEditorView(
                 if (!target.readOnly) {
                     RichFormatBar(
                         active = richActiveStyles(bodyField.text, bodyField.selection.min, bodyField.selection.max) + pendingStyles,
-                    ) { st ->
-                        val selStart = snapOutOfTags(bodyField.text, bodyField.selection.min)
-                        val selEnd = snapOutOfTags(bodyField.text, bodyField.selection.max)
+                        onClear = {
+                            // the reference's momentary clear-format chip: strip
+                            // EVERY rich tag around the selection and disarm
+                            // typing mode (never latches)
+                            pendingStyles = emptySet()
+                            armedOpen = null
+                            val raw = bodyField.text
+                            val r = clearRichTags(
+                                raw,
+                                snapOutOfTags(raw, bodyField.selection.min),
+                                snapOutOfTags(raw, bodyField.selection.max),
+                            )
+                            bodyField = TextFieldValue(r.first, TextRange(r.second, r.third))
+                            bodyFocus.requestFocus()
+                        },
+                        onToggle = { st ->
+                            val selStart = snapOutOfTags(bodyField.text, bodyField.selection.min)
+                            val selEnd = snapOutOfTags(bodyField.text, bodyField.selection.max)
                         if (selStart != selEnd) {
                             // a real selection: wrap/unwrap it right away and
                             // end typing mode
@@ -1213,7 +1284,8 @@ private fun NoteEditorView(
                             armedOpen = null
                         }
                         bodyFocus.requestFocus()
-                    }
+                    },
+                )
                 }
                 androidx.compose.foundation.text.BasicTextField(
                     value = bodyField,

@@ -36,7 +36,18 @@ object UpdateCenter {
     private const val REPO = "SaugatXthaa/Scriptura"
     private const val RELEASES_API = "https://api.github.com/repos/$REPO/releases"
 
-    var autoCheck by mutableStateOf(true)
+    /* Auto-check defaults OFF (v1.26.2): the launch OTA check was the app's
+     * ONLY network request in the first 12 seconds — and the with-internet
+     * kill reports line up with that window ("crashes when there is internet
+     * connection"). iOS validates a sideloaded profile against Apple's
+     * servers when the device is online, and an app network request inside
+     * that window drags the app into the validation (v1.9.x on-device
+     * evidence: the killed run's LAST request was the OTA check; the same
+     * app ran flawlessly in Airplane Mode). Zero launch-time traffic is the
+     * only app-side lever that removes that window entirely: updates are
+     * checked when the user opens Settings → Check now, or flips
+     * "Automatic" there. */
+    var autoCheck by mutableStateOf(false)
         private set
     var status by mutableStateOf<UpdateStatus>(UpdateStatus.Idle)
         private set
@@ -48,11 +59,13 @@ object UpdateCenter {
     private var settings: SettingsStore? = null
     private val mutex = Mutex()
 
-    /** Call once at app start; loads the persisted automatic-check preference. */
+    /** Call once at app start; loads the persisted automatic-check preference.
+     *  The persisted default stays OFF — a fresh install must make zero
+     *  network requests at launch (with-internet kill window). */
     fun attach(settings: SettingsStore) {
         if (this.settings != null) return
         this.settings = settings
-        autoCheck = settings.getString("updAuto")?.toBooleanStrictOrNull() ?: true
+        autoCheck = settings.getString("updAuto")?.toBooleanStrictOrNull() ?: false
     }
 
     /** Toggles the persisted automatic-check preference. */

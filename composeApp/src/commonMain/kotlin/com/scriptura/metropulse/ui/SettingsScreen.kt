@@ -346,7 +346,13 @@ SettingsDivider()
                     }
                 }
                 Text(
-                    "Android downloads and installs the update directly. iOS opens the GitHub release page — download the IPA and sideload it (AltStore, Sideloadly or Xcode).",
+                    "Automatic checks are OFF by default: the app makes no network request at launch (online launch-kill protection). Tap Check Now any time, or turn the toggle on to poll after launch.",
+                    fontFamily = ScBody, fontSize = 11.sp, lineHeight = 15.sp,
+                    color = scColors().mutedFg.copy(alpha = 0.8f),
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+                Text(
+                    "Android downloads and installs the update directly. iOS opens the GitHub release page — download the IPA and sideload it with YOUR OWN Apple ID (AltStore, Sideloadly or Xcode); pre-signed IPAs whose profile expires get killed by iOS the moment the device is online.",
                     fontFamily = ScBody, fontSize = 11.sp, lineHeight = 15.sp,
                     color = scColors().mutedFg.copy(alpha = 0.8f),
                     modifier = Modifier.padding(vertical = 6.dp),
