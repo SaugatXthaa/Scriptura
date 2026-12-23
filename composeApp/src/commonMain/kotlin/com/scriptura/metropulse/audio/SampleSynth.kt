@@ -19,10 +19,15 @@ import kotlin.random.Random
 const val SAMPLE_RATE = 44100
 
 /* RBJ biquad; gain in dB */
-internal class Biquad(fs: Double, f0: Double, gainDb: Double, q: Double, kind: Int /*0 shelfLow,1 peak,2 shelfHigh,3 bandpass*/) {
+internal class Biquad(fs: Double, f0: Double, gainDb: Double, q: Double, kind: Int /*0 shelfLow,1 peak,2 shelfHigh,3 bandpass,4 lowpass,5 highpass*/) {
     private var b0 = 0.0; private var b1 = 0.0; private var b2 = 0.0
     private var a0 = 1.0; private var a1 = 0.0; private var a2 = 0.0
     private var x1 = 0.0; private var x2 = 0.0; private var y1 = 0.0; private var y2 = 0.0
+
+    // captured for retune() (automated filters, chord library piano)
+    private val fsR = fs
+    private val qR = q
+    private val kindR = kind
 
     init {
         val w0 = 2.0 * PI * f0 / fs
@@ -88,6 +93,39 @@ internal class Biquad(fs: Double, f0: Double, gainDb: Double, q: Double, kind: I
             }
         }
         b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0
+    }
+
+    /** Recomputes coefficients for a new cutoff (automated filters). */
+    internal fun retune(f0: Double) {
+        val w0 = 2.0 * PI * f0 / fsR
+        val cw = kotlin.math.cos(w0)
+        val sw = sin(w0)
+        val alpha = sw / (2.0 * qR)
+        val a0n = 1.0 + alpha
+        when (kindR) {
+            4 -> { // lowpass
+                b0 = (1.0 - cw) / 2.0 / a0n
+                b1 = (1.0 - cw) / a0n
+                b2 = (1.0 - cw) / 2.0 / a0n
+                a1 = -2.0 * cw / a0n
+                a2 = (1.0 - alpha) / a0n
+            }
+            5 -> { // highpass
+                b0 = (1.0 + cw) / 2.0 / a0n
+                b1 = -(1.0 + cw) / a0n
+                b2 = (1.0 + cw) / 2.0 / a0n
+                a1 = -2.0 * cw / a0n
+                a2 = (1.0 - alpha) / a0n
+            }
+        }
+    }
+
+    /** Single-sample step (used by automated filters). */
+    internal fun tick(x: Float): Float {
+        val xd = x.toDouble()
+        val y = b0 * xd + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+        x2 = x1; x1 = xd; y2 = y1; y1 = y
+        return y.toFloat()
     }
 
     fun process(input: FloatArray): FloatArray {

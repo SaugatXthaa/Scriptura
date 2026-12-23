@@ -1,428 +1,1070 @@
 package com.scriptura.metropulse.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.scriptura.metropulse.audio.MetronomeEngine
-import com.scriptura.metropulse.audio.renderStrumPcm16
-import com.scriptura.metropulse.chords.CHORD_INSTRUMENTS
-import com.scriptura.metropulse.chords.ChordData
-import com.scriptura.metropulse.chords.ChordLibrary
-import com.scriptura.metropulse.chords.FrettedChordData
-import com.scriptura.metropulse.chords.NOTE_NAMES
-import com.scriptura.metropulse.chords.PianoChordData
-import com.scriptura.metropulse.chords.PROGRESSION_PATTERNS
-import com.scriptura.metropulse.chords.ProgChord
-import com.scriptura.metropulse.chords.ScaleMode
+import com.scriptura.metropulse.chords.ChordInstrumentId
+import com.scriptura.metropulse.chords.ChordSound
+import com.scriptura.metropulse.chords.ChordVoicing
+import com.scriptura.metropulse.chords.FRET_CONFIG
+import com.scriptura.metropulse.chords.FretGeo
+import com.scriptura.metropulse.chords.FretModel
+import com.scriptura.metropulse.chords.FretboardVoicing
+import com.scriptura.metropulse.chords.FRET_LINES
+import com.scriptura.metropulse.chords.INSTRUMENTS
+import com.scriptura.metropulse.chords.PianoFinger
+import com.scriptura.metropulse.chords.PK
+import com.scriptura.metropulse.chords.PATTERNS
+import com.scriptura.metropulse.chords.PianoModel
+import com.scriptura.metropulse.chords.PianoVoicing
+import com.scriptura.metropulse.chords.QUALITY_KEYS
+import com.scriptura.metropulse.chords.ROOT_NAMES
+import com.scriptura.metropulse.chords.SHARP
+import com.scriptura.metropulse.chords.FLAT
 import com.scriptura.metropulse.chords.buildProgression
-import com.scriptura.metropulse.chords.chordInstrument
-import com.scriptura.metropulse.chords.progressionLabel
-import com.scriptura.metropulse.chords.qualityDisplay
-import com.scriptura.metropulse.chords.qualitySuffix
-import com.scriptura.metropulse.chords.qualitiesFor
-import com.scriptura.metropulse.chords.voicingLabel
-import com.scriptura.metropulse.chords.voicingMidiNotes
-import com.scriptura.metropulse.core.ScDisplay
-import kotlinx.coroutines.Dispatchers
+import com.scriptura.metropulse.chords.fretModel
+import com.scriptura.metropulse.chords.getChord
+import com.scriptura.metropulse.chords.notesToPlay
 import kotlinx.coroutines.launch
+import com.scriptura.metropulse.chords.pianoModel
+import com.scriptura.metropulse.chords.qualityLabel
+import com.scriptura.metropulse.core.ScBody
+import com.scriptura.metropulse.core.ScDisplay
+import kotlin.math.abs
+import kotlin.math.min
 
-/* Chords — the EXACT chord-diagrams library (user: "fully remove the
- * existing chords diagram for all instruments and use this chords diagram
- * for all instruments and their chords sound"): 12 roots × the library's
- * quality lists (guitar/piano 38 · bass 22 · ukulele 30) = 1,536 bundled
- * chords, every one rendered by the library's own diagram artwork
- * (ChordDiagrams.kt) and STRUMMED with the library's sound model
- * (ChordSound.kt — low→high strum through the real plucked-string / piano
- * stack). Tap the diagram or Play to hear the exact chord.
- *
- * Progressions (user: "add chords progressions in their right places. If
- * C major has chord progression add in major and if in minor then add in
- * minor same way for all instruments and all scales"): the library's six
- * degree patterns shown for the MAJOR or the natural MINOR scale of every
- * key, all instruments — tap a card to hear it, tap again to expand the
- * exact diagram. */
+/* Chord library — full native port of the chord library zip's UI (App.tsx,
+ * ChordPicker.tsx, Strip.tsx, the four diagrams, ProgressionView.tsx and
+ * styles.css): instrument tabs, draggable centred root/type strips, a voicing
+ * carousel with gliding finger dots, LH/RH mirror mode, ♯/♭ toggle, finger
+ * numbers, speaker playback, and the Progressions view (keys, patterns, Play
+ * Loop, per-card voicing cycle buttons). No web views — everything is Compose. */
+
+private val ChordBg = Color(0xFF1C1D1F)
+private val ChordLine = Color(0xFF333436)
+private val ChordDim = Color(0xFF7D7E80)
+private val ChordFg = Color(0xFFFFFFFF)
+private val ChordOn = Color(0xFF0FD88A)
+private val ChordBtn = Color(0xFF4A4B4D)
+private val ChordTabBg = Color(0xFF2A2B2D)
+private val ChordOnFg = Color(0xFF06241A)
+private val ChordDotIdle = Color(0xFF77787A)
+private val ChordCardBg = Color(0xFF26272A)
+private val ChordChipOn = Color(0xFFFF6B35)
+private val ChordHandOn = Color(0xFF34353A)
+private val ChordCycBg = Color(0xFF3A3B3E)
+
+// finger colours follow the GuitarTuna-style reference screens (render/fretboardModel.ts)
+val ChordFingerColors = listOf(Color(0xFFFFA733), Color(0xFFD94FDC), Color(0xFF21AEE6), Color(0xFFFF7043))
+
+// styles.css easing curves
+private val GlideEase = CubicBezierEasing(0.3f, 0.8f, 0.25f, 1f)
+private val EaseCss = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
 
 @Composable
-fun ChordsScreen(engine: MetronomeEngine, full: Boolean = false, onToggleFull: () -> Unit = {}) {
-    var instId by remember { mutableStateOf("guitar") }
-    var mode by remember { mutableStateOf("chords") }   // chords | progressions
-    val scope = rememberCoroutineScope()
+fun ChordsScreen(engine: com.scriptura.metropulse.audio.MetronomeEngine, full: Boolean = false, onToggleFull: () -> Unit = {}) {
+    var view by remember { mutableStateOf("chords") }
+    var instrument by remember { mutableStateOf(ChordInstrumentId.GUITAR) }
+    var flat by remember { mutableStateOf(false) }
+    var lh by remember { mutableStateOf(false) }
+    var nums by remember { mutableStateOf(false) }
+    val sound = remember { ChordSound() }
 
     Column(
-        // status bar is padded at the App root — no extra inset here
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
+        Modifier.fillMaxSize().background(ChordBg)
             // in full-screen the content scrolls UNDER the floating glass tab
-            // bar (iOS-style), so the scroll tail carries its own clearance
+            // bar, so the layout carries its own clearance (as before)
             .then(if (full) Modifier.padding(bottom = 100.dp) else Modifier),
     ) {
-        Spacer(Modifier.height(14.dp))
-        // header — back (full-screen only) · title · expand
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                if (full) {
-                    ScIconButton({ m2, c2 -> BackArrowIcon(m2, c2) }, onToggleFull, size = 30.dp, tint = scColors().mutedFg)
-                    Spacer(Modifier.width(4.dp))
-                }
-                Text("Chord library", fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = scColors().foreground)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (view == "chords") {
+                ChordPicker(instrument, { instrument = it }, flat, { flat = !flat }, lh, { lh = !lh }, nums, { nums = !nums }, sound, full, onToggleFull)
+            } else {
+                ProgressionView(instrument, { instrument = it }, flat, lh, nums, sound)
             }
         }
-        Spacer(Modifier.height(12.dp))
-
-        // instrument chips
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CHORD_INSTRUMENTS.forEach { i ->
-                Chip(i.label, instId == i.id) {
-                    instId = i.id
-                }
+        // nav.views — the Chords / Progressions switcher
+        Row(Modifier.fillMaxWidth().height(52.dp).border(1.dp, ChordLine, RectangleShape)) {
+            Box(Modifier.weight(1f).fillMaxHeight().clickable { view = "chords" }, contentAlignment = Alignment.Center) {
+                Text(
+                    "Chords",
+                    fontFamily = ScBody,
+                    fontSize = 15.sp,
+                    fontWeight = if (view == "chords") FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (view == "chords") ChordOn else ChordDim,
+                )
+            }
+            Box(Modifier.weight(1f).fillMaxHeight().clickable { view = "progressions" }, contentAlignment = Alignment.Center) {
+                Text(
+                    "Progressions",
+                    fontFamily = ScBody,
+                    fontSize = 15.sp,
+                    fontWeight = if (view == "progressions") FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (view == "progressions") ChordOn else ChordDim,
+                )
             }
         }
-
-        Spacer(Modifier.height(8.dp))
-
-        // mode chips — chord finder | progressions
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) { Chip("Chords", mode == "chords", fill = true) { mode = "chords" } }
-            Box(Modifier.weight(1f)) { Chip("Progressions", mode == "progressions", fill = true) { mode = "progressions" } }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        if (mode == "progressions") {
-            ProgressionsMode(instId, scope, engine)
-            Spacer(Modifier.height(24.dp))
-            return@Column
-        }
-
-        ChordsMode(instId, scope, engine)
-        Spacer(Modifier.height(24.dp))
     }
 }
 
-/** one strum of the exact voicing — shared by the finder and the progressions */
-private fun strumVoicing(scope: kotlinx.coroutines.CoroutineScope, engine: MetronomeEngine, instId: String, data: ChordData, voicingIdx: Int) {
-    val midi = when (data) {
-        is FrettedChordData -> voicingMidiNotes(instId, data.voicings[voicingIdx.coerceIn(0, data.voicings.size - 1)])
-        is PianoChordData -> data.voicings.getOrNull(voicingIdx)?.notes?.sorted().orEmpty()
-        else -> emptyList()
+/* ── ChordPicker.tsx ──────────────────────────────────────────────────────── */
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChordPicker(
+    instrument: ChordInstrumentId,
+    onInstrument: (ChordInstrumentId) -> Unit,
+    flat: Boolean, onFlat: () -> Unit,
+    lh: Boolean, onLh: () -> Unit,
+    showNumbers: Boolean, onNumbers: () -> Unit,
+    sound: ChordSound,
+    full: Boolean, onToggleFull: () -> Unit,
+) {
+    var root by remember { mutableIntStateOf(0) }
+    var qualityKey by remember { mutableStateOf("maj") }
+    var vi by remember { mutableIntStateOf(0) }
+
+    val qualities = QUALITY_KEYS.getValue(instrument)
+    val q = if (qualityKey in qualities) qualityKey else "maj"
+    val chord = getChord(instrument, root, q)
+    val n = chord.voicings.size
+    val idx = if (n > 0) min(vi, n - 1) else 0
+    val v = chord.voicings.getOrNull(idx)
+
+    LaunchedEffect(instrument, root, q, idx) {
+        if (v != null) sound.preload(instrument.name.lowercase(), notesToPlay(instrument, v))
     }
-    if (midi.isNotEmpty()) {
-        scope.launch(Dispatchers.Default) {
-            val pcm = renderStrumPcm16(instId, midi)
-            engine.playChordStrum(pcm)
+
+    val go = { d: Int -> if (n > 0) vi = (idx + d + n) % n }
+    val play = { vv: ChordVoicing? -> if (vv != null) sound.play(instrument.name.lowercase(), notesToPlay(instrument, vv)) }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        // header.top — grid 72 | 1fr | 72, height 56
+        // full-screen: back arrow on the left; embedded: the zip's LH/RH toggle
+        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (full) {
+                Box(Modifier.width(72.dp).fillMaxHeight().clickable(onClick = onToggleFull).padding(start = 22.dp), contentAlignment = Alignment.CenterStart) {
+                    Text("‹", fontFamily = ScBody, fontSize = 24.sp, color = ChordDim)
+                }
+            } else {
+                Box(
+                    Modifier.width(72.dp).fillMaxHeight()
+                        .clickable(enabled = instrument != ChordInstrumentId.PIANO, onClick = onLh)
+                        .padding(start = 22.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (instrument != ChordInstrumentId.PIANO) {
+                        Text(if (lh) "LH" else "RH", fontFamily = ScBody, fontSize = 17.sp, color = ChordDim)
+                    }
+                }
+            }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Text("Chord library", fontFamily = ScDisplay, fontSize = 20.sp, fontWeight = FontWeight.Medium, color = ChordFg)
+            }
+            Box(
+                Modifier.width(72.dp).fillMaxHeight().clickable(onClick = onFlat).padding(end = 22.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Text(if (flat) "♯" else "♭", fontFamily = ScBody, fontSize = 26.sp, color = ChordFg)
+            }
+        }
+        // tabs
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            INSTRUMENTS.forEach { i ->
+                val on = i == instrument
+                Box(
+                    Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(17.dp))
+                        .background(if (on) ChordOn else ChordTabBg)
+                        .clickable { onInstrument(i); vi = 0 },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        instrumentLabel(i),
+                        fontFamily = ScBody,
+                        fontSize = 15.sp,
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (on) ChordOnFg else ChordDim,
+                    )
+                }
+            }
+        }
+        // root strip — the active item is centred; drag or swipe to slide, tap to pick
+        val rootItems = (if (flat) FLAT else SHARP).map { r ->
+            (if (r.endsWith("b")) r.dropLast(1) + "♭" else r).replace("#", "♯")
+        }
+        Strip(items = rootItems, active = root, root = true, label = "Root note", onSelect = { i -> root = i; vi = 0 })
+        Strip(
+            items = qualities.map { qualityLabel(it) },
+            active = qualities.indexOf(q).coerceAtLeast(0), root = false, label = "Chord type",
+            onSelect = { i -> qualityKey = qualities[i]; vi = 0 },
+        )
+        // stage — diagram + voicing arrows + caption
+        BoxWithConstraints(Modifier.fillMaxWidth().height(430.dp)) {
+            val stageW = maxWidth
+            val stageH = maxHeight
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (v == null) {
+                    Text(
+                        "No playable shape for this chord.",
+                        fontFamily = ScBody, fontSize = 18.sp, color = ChordDim,
+                        modifier = Modifier.padding(horizontal = 40.dp, vertical = 60.dp),
+                    )
+                } else if (v is PianoVoicing) {
+                    val m = pianoModel(v, flat)
+                    val vw = m.width
+                    val vh = m.height
+                    var w = stageW - 24.dp
+                    var h = w * vh / vw
+                    if (h > stageH - 40.dp) { h = stageH - 40.dp; w = h * vw / vh }
+                    Box(Modifier.width(w).height(h), contentAlignment = Alignment.Center) {
+                        PianoDiagram(voicing = v, flat = flat, modifier = Modifier.fillMaxSize())
+                    }
+                } else {
+                    var w = (stageW * 0.88f).coerceAtMost(360.dp)
+                    var h = w * FretGeo.VIEW_H / FretGeo.VIEW_W
+                    if (h > stageH - 44.dp) { h = stageH - 44.dp; w = h * FretGeo.VIEW_W / FretGeo.VIEW_H }
+                    Box(Modifier.width(w).height(h), contentAlignment = Alignment.Center) {
+                        ChordFretboardDiagram(
+                            voicing = v as FretboardVoicing,
+                            strings = FRET_CONFIG.getValue(instrument).strings,
+                            strokePx = FRET_CONFIG.getValue(instrument).strokePx,
+                            lh = lh, showNumbers = showNumbers,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+            if (n > 1) {
+                Text(
+                    "‹", fontFamily = ScBody, fontSize = 34.sp, color = ChordDim,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp)
+                        .width(60.dp).height(34.dp).wrapContentSize(Alignment.Center).clickable { go(-1) },
+                )
+                Text(
+                    "›", fontFamily = ScBody, fontSize = 34.sp, color = ChordDim,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 4.dp)
+                        .width(60.dp).height(34.dp).wrapContentSize(Alignment.Center).clickable { go(1) },
+                )
+            }
+            Text(
+                if (v != null) "${voicingLabel(v)} • ${idx + 1} of $n" else "",
+                fontFamily = ScBody, fontSize = 15.sp, color = ChordDim,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
+            )
+        }
+        // bar — speaker | dots | hand
+        Row(
+            Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.width(76.dp)) {
+                Box(
+                    Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(ChordBtn)
+                        .clickable { play(v) },
+                    contentAlignment = Alignment.Center,
+                ) { SpeakerIcon() }
+            }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    repeat(n) { i ->
+                        Box(
+                            Modifier.size(if (n > 9) 12.dp else 18.dp).clip(CircleShape)
+                                .background(if (i == idx) ChordFg else ChordDotIdle)
+                                .clickable { vi = i },
+                        )
+                    }
+                }
+            }
+            Box(Modifier.width(76.dp), contentAlignment = Alignment.CenterEnd) {
+                Box(
+                    Modifier.size(62.dp).clip(RoundedCornerShape(18.dp))
+                        .background(if (showNumbers) ChordHandOn else Color.Transparent)
+                        .clickable(onClick = onNumbers),
+                    contentAlignment = Alignment.Center,
+                ) { HandIcon() }
+            }
         }
     }
+}
+
+fun instrumentLabel(i: ChordInstrumentId): String =
+    if (i == ChordInstrumentId.PIANO) "Piano" else FRET_CONFIG.getValue(i).label
+
+private fun voicingLabel(v: ChordVoicing): String = when (v) {
+    is FretboardVoicing -> v.label
+    is PianoVoicing -> v.label
+    else -> ""
+}
+
+/* ── Strip.tsx — horizontal selector: the active item is centred; drag or swipe ── */
+
+@Composable
+private fun Strip(items: List<String>, active: Int, root: Boolean, label: String, onSelect: (Int) -> Unit) {
+    var bounds by remember(items) { mutableStateOf<List<Pair<Float, Float>>?>(null) }
+    val baseAnim = remember(items) { Animatable(0f) }
+    var placed by remember(items) { mutableStateOf(false) }
+    var drag by remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    var offsetAtDown by remember { mutableFloatStateOf(0f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val itemW = if (root) (maxWidth * 0.2f).coerceAtMost(96.dp) else androidx.compose.ui.unit.Dp.Unspecified
+        val halfW = with(density) { maxWidth.toPx() } / 2f
+        val baseTarget = bounds?.let { b ->
+            if (active < b.size) halfW - (b[active].first + b[active].second) / 2f else 0f
+        } ?: 0f
+        LaunchedEffect(bounds, active) {
+            if (bounds != null) {
+                if (!placed) { baseAnim.snapTo(baseTarget); placed = true }
+                else baseAnim.animateTo(baseTarget, tween(250, easing = EaseCss))
+            }
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(if (root) 68.dp else 62.dp)
+                .border(1.dp, ChordLine, RectangleShape)
+                .clipToBounds()
+                .pointerInput(items) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        offsetAtDown = baseAnim.value
+                        var dragTotal = 0f
+                        var moved = false
+                        drag = 0f
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull() ?: break
+                            if (change.pressed) {
+                                dragTotal += change.positionChange().x
+                                if (abs(dragTotal) > 6.dp.toPx()) moved = true
+                                if (moved) {
+                                    dragging = true
+                                    drag = dragTotal
+                                    change.consume()
+                                }
+                            }
+                            if (!change.pressed) break
+                        }
+                        val b = bounds
+                        if (!moved) {
+                            if (b != null) {
+                                val trackX = down.position.x - offsetAtDown
+                                val hit = b.indexOfFirst { p -> trackX >= p.first && trackX < p.second }
+                                if (hit >= 0) onSelect(hit)
+                            }
+                        } else if (b != null) {
+                            val finalOffset = baseAnim.value + drag
+                            var best = active; var bd = Float.MAX_VALUE
+                            b.forEachIndexed { i, p ->
+                                val d = abs((p.first + p.second) / 2f + finalOffset - size.width / 2f)
+                                if (d < bd) { bd = d; best = i }
+                            }
+                            onSelect(best)
+                        }
+                        drag = 0f
+                        dragging = false
+                    }
+                },
+        ) {
+            // the track: all items in one row, translated by base + drag
+            Layout(
+                content = {
+                    items.forEachIndexed { i, t ->
+                        val on = i == active
+                        Box(
+                            Modifier
+                                .height((if (root) 67 else 61).dp)
+                                .then(if (root && itemW != androidx.compose.ui.unit.Dp.Unspecified) Modifier.width(itemW) else Modifier)
+                                .then(if (!root) Modifier.padding(horizontal = 22.dp) else Modifier),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                t,
+                                fontFamily = ScBody,
+                                fontSize = (if (root) 32 else 24).sp,
+                                fontWeight = when {
+                                    root && on -> FontWeight.Bold
+                                    root -> FontWeight.Medium
+                                    on -> FontWeight.Medium
+                                    else -> FontWeight.Normal
+                                },
+                                color = if (on) ChordFg else ChordDim,
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier.graphicsLayerX(baseAnim.value + (if (dragging) drag else 0f)),
+            ) { measurables, constraints ->
+                val placeables = measurables.map { m ->
+                    if (root && itemW != androidx.compose.ui.unit.Dp.Unspecified) {
+                        m.measure(constraints.copy(minWidth = itemW.roundToPx(), maxWidth = itemW.roundToPx()))
+                    } else m.measure(constraints)
+                }
+                val total = placeables.sumOf { it.width }
+                val bs = mutableListOf<Pair<Float, Float>>()
+                var x = 0
+                placeables.forEach { p ->
+                    bs.add(x.toFloat() to (x + p.width).toFloat())
+                    x += p.width
+                }
+                val result = layout(total, constraints.maxHeight) {
+                    var px = 0
+                    placeables.forEach { p ->
+                        p.placeRelative(px, 0)
+                        px += p.width
+                    }
+                }
+                if (bounds != bs) bounds = bs
+                result
+            }
+        }
+    }
+}
+
+private fun Modifier.graphicsLayerX(x: Float): Modifier = graphicsLayer { translationX = x }
+
+/* ── FretboardDiagram.tsx + render/fretboardModel.ts ─────────────────────── */
+
+private class DotSlot {
+    val x = Animatable(0f)
+    val y = Animatable(0f)
+    val scale = Animatable(1f)
+    val alpha = Animatable(0f)
 }
 
 @Composable
-private fun ChordsMode(instId: String, scope: kotlinx.coroutines.CoroutineScope, engine: MetronomeEngine) {
-    var root by remember { mutableStateOf("C") }
-    var quality by remember { mutableStateOf("maj") }
-    var voicingIdx by remember(instId, root, quality) { mutableIntStateOf(0) }
+internal fun ChordFretboardDiagram(
+    voicing: FretboardVoicing,
+    strings: List<String>,
+    strokePx: Int,
+    lh: Boolean,
+    showNumbers: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val measurer = rememberTextMeasurer()
+    val m = remember(voicing.id, lh, strings, voicing.frets, voicing.position) { fretModel(voicing, strings, lh) }
+    val slots = remember { List(6) { DotSlot() } }
+    var slotsPlaced by remember { mutableStateOf(false) }
+    val stringAlpha = remember { List(6) { Animatable(1f) } }
+    val mutedAlpha = remember { List(6) { Animatable(0f) } }
+    val nutAlpha = remember { Animatable(0f) }
+    val barreX = remember { Animatable(0f) }
+    val barreY = remember { Animatable(0f) }
+    val barreAlpha = remember { Animatable(0f) }
 
-    val inst = chordInstrument(instId)
-    val chord = remember(instId, root, quality) { ChordLibrary.load(instId, root, quality) }
-    val fretted = chord as? FrettedChordData
-    val piano = chord as? PianoChordData
-    val voicingCount = fretted?.voicings?.size ?: piano?.voicings?.size ?: 0
-    val idx = if (voicingCount == 0) 0 else voicingIdx.coerceIn(0, voicingCount - 1)
-
-    // strum the current voicing: notes low→high through the library's sound model
-    val strum: () -> Unit = {
-        if (chord != null) strumVoicing(scope, engine, instId, chord, idx)
+    LaunchedEffect(m, lh) {
+        for (k in 0..5) {
+            val d = m.dots.getOrNull(k)
+            val s = slots[k]
+            if (d != null) {
+                if (!slotsPlaced) {
+                    s.x.snapTo(d.x); s.y.snapTo(d.y); s.scale.snapTo(1f); s.alpha.snapTo(1f)
+                } else {
+                    launch { s.x.animateTo(d.x, tween(340, easing = GlideEase)) }
+                    launch { s.y.animateTo(d.y, tween(340, easing = GlideEase)) }
+                    launch { s.scale.animateTo(1f, tween(240, easing = EaseCss)) }
+                    launch { s.alpha.animateTo(1f, tween(240, easing = EaseCss)) }
+                }
+            } else {
+                launch { s.scale.animateTo(0.3f, tween(240, easing = EaseCss)) }
+                launch { s.alpha.animateTo(0f, tween(240, easing = EaseCss)) }
+            }
+        }
+        slotsPlaced = true
+        // strings + muted markers fade with the chord
+        m.strings.forEach { st ->
+            launch { stringAlpha[st.index].animateTo(if (st.muted) 0f else 1f, tween(220)) }
+            launch { mutedAlpha[st.index].animateTo(if (st.muted) 0.6f else 0f, tween(220)) }
+        }
+        launch { nutAlpha.animateTo(if (m.nut) 1f else 0f, tween(220)) }
+        // barre pill glides like the dots
+        val b = m.barre
+        if (b != null) {
+            if (barreAlpha.value < 0.05f) { barreX.snapTo(b.x); barreY.snapTo(b.y); barreAlpha.snapTo(1f) }
+            else {
+                launch { barreX.animateTo(b.x, tween(340, easing = GlideEase)) }
+                launch { barreY.animateTo(b.y, tween(340, easing = GlideEase)) }
+                launch { barreAlpha.animateTo(1f, tween(240)) }
+            }
+        } else {
+            launch { barreAlpha.animateTo(0f, tween(240)) }
+        }
     }
 
-    Column {
-        // diagram + voicing pager (tap the diagram to strum)
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (fretted == null && piano == null) {
-                Text(
-                    "Diagram unavailable for ${root + qualitySuffix(quality)} on ${inst.label}.",
-                    style = TextStyle(fontSize = 13.sp, color = scColors().mutedFg),
-                    modifier = Modifier.padding(vertical = 40.dp),
+    Canvas(modifier) {
+        val s = size.width / FretGeo.VIEW_W
+        drawFretboard(
+            m, voicing, strokePx, showNumbers, slots,
+            stringAlpha, mutedAlpha, nutAlpha, barreX, barreY, barreAlpha, s, measurer,
+        )
+    }
+}
+
+private fun DrawScope.drawFretboard(
+    m: FretModel,
+    voicing: FretboardVoicing,
+    strokePx: Int,
+    showNumbers: Boolean,
+    slots: List<DotSlot>,
+    stringAlpha: List<Animatable<Float, androidx.compose.animation.core.AnimationVector1D>>,
+    mutedAlpha: List<Animatable<Float, androidx.compose.animation.core.AnimationVector1D>>,
+    nutAlpha: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    barreX: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    barreY: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    barreAlpha: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    s: Float,
+    measurer: androidx.compose.ui.text.TextMeasurer,
+) {
+    // board
+    drawRoundRect(
+        Color(0xFF444444),
+        topLeft = Offset(FretGeo.L * s, FretGeo.T * s),
+        size = Size(FretGeo.W * s, FretGeo.H * s),
+        cornerRadius = CornerRadius(24f * s, 24f * s),
+    )
+    // fret lines
+    FRET_LINES.forEach { y ->
+        drawLine(
+            Color(0xFF6A6556),
+            Offset((FretGeo.L + 2f) * s, y * s), Offset((FretGeo.L + FretGeo.W - 2f) * s, y * s),
+            4f * s,
+        )
+    }
+    // strings + muted markers + names + x/o
+    m.strings.forEach { st ->
+        val a = stringAlpha[st.index].value
+        if (a > 0.01f) {
+            drawLine(
+                Color(0xFFB5B5B5).copy(alpha = a),
+                Offset(st.x * s, FretGeo.T * s), Offset(st.x * s, (FretGeo.T + FretGeo.H - 4f) * s),
+                strokePx * s,
+            )
+        }
+        val ma = mutedAlpha[st.index].value
+        if (ma > 0.01f) {
+            drawRect(
+                Color(0xFFA52A2A).copy(alpha = ma),
+                topLeft = Offset((st.x - 8f) * s, FretGeo.T * s),
+                size = Size(16f * s, (FretGeo.H - 4f) * s),
+            )
+        }
+        drawTextC(measurer, st.name, st.x * s, 54f * s, 30f * s, FontWeight.Medium, Color(0xFF8F9093), center = true)
+        val marker = if (st.muted) "x" else if (st.open) "o" else ""
+        if (marker.isNotEmpty()) drawTextC(measurer, marker, st.x * s, 98f * s, 34f * s, FontWeight.Normal, ChordFg, center = true)
+    }
+    // nut
+    if (nutAlpha.value > 0.01f) {
+        drawRoundRect(
+            ChordFg.copy(alpha = nutAlpha.value),
+            topLeft = Offset((FretGeo.L + 14f) * s, FretGeo.T * s),
+            size = Size((FretGeo.W - 28f) * s, 30f * s),
+            cornerRadius = CornerRadius(8f * s, 8f * s),
+        )
+    }
+    // barre pill
+    val b = m.barre
+    if (b != null && barreAlpha.value > 0.01f) {
+        translate(barreX.value * s, barreY.value * s) {
+            drawRoundRect(
+                ChordFingerColors[1].copy(alpha = barreAlpha.value),
+                topLeft = Offset(0f, -23f * s),
+                size = Size(b.w * s, 46f * s),
+                cornerRadius = CornerRadius(23f * s, 23f * s),
+            )
+            if (showNumbers) drawTextC(measurer, "1", (b.w / 2f) * s, 10f * s, 30f * s, FontWeight.Bold, Color(0xFF1C1D1F), center = true)
+        }
+    }
+    // six persistent dot slots — dots glide between chords
+    for (k in 0..5) {
+        val slot = slots[k]
+        val alpha = slot.alpha.value
+        if (alpha > 0.01f) {
+            val d = m.dots.getOrNull(k)
+            val color = if (d != null && d.finger in 1..4) ChordFingerColors[d.finger - 1] else Color(0xFF888888)
+            translate(slot.x.value * s, slot.y.value * s) {
+                val sc = slot.scale.value
+                scale(sc, sc, pivot = Offset.Zero) {
+                    drawCircle(color.copy(alpha = alpha), FretGeo.DOT_R * s)
+                    if (showNumbers && d != null) {
+                        drawTextC(measurer, d.finger.toString(), 0f, 10f * s, 30f * s, FontWeight.Bold, Color(0xFF1C1D1F), center = true)
+                    }
+                }
+            }
+        }
+    }
+    // fret numbers (left-anchored, like the SVG)
+    m.fretNumbers.forEach { f ->
+        drawTextC(measurer, f.text.toString(), 62f * s, f.y * s, 40f * s, FontWeight.Normal, Color(0xFF9A9A9A), center = false)
+    }
+}
+
+/** SVG-style text: [x] is the horizontal centre (or left edge), [y] the alphabetic baseline. */
+private fun DrawScope.drawTextC(
+    measurer: androidx.compose.ui.text.TextMeasurer,
+    text: String,
+    x: Float,
+    yBaseline: Float,
+    fontSizePx: Float,
+    weight: FontWeight,
+    color: Color,
+    center: Boolean,
+) {
+    val layout = measurer.measure(
+        text,
+        TextStyle(fontSize = fontSizePx.toSp(), fontWeight = weight, fontFamily = ScBody),
+    )
+    val left = if (center) x - layout.size.width / 2f else x
+    drawText(layout, color, topLeft = Offset(left, yBaseline - layout.size.height * 0.8f))
+}
+
+/* ── PianoDiagram.tsx + render/pianoModel.ts ─────────────────────────────── */
+
+@Composable
+private fun PianoDiagram(voicing: PianoVoicing, flat: Boolean, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val m = remember(voicing.id, flat) { pianoModel(voicing, flat) }
+    Canvas(modifier) {
+        val s = min(size.width / m.width, size.height / m.height)
+        val w = m.width * s
+        val h = m.height * s
+        val ox = (size.width - w) / 2f
+        val oy = (size.height - h) / 2f
+        translate(ox, oy) {
+            clipRect(0f, 0f, w, h) {
+                drawPiano(m, s, measurer)
+            }
+        }
+    }
+}
+
+/* The keyboard artwork, 1:1 from PianoDiagram.tsx (viewBox units × s). */
+private fun DrawScope.drawPiano(
+    m: PianoModel,
+    s: Float,
+    measurer: androidx.compose.ui.text.TextMeasurer,
+) {
+    val blue = Color(0xFF3293DC)
+    val blueStroke = Color(0xFF2B7FC0)
+    val whiteStroke = Color(0xFFCFCFCF)
+    fun fingerText(f: PianoFinger?, cx: Float, y: Float, sizePx: Float, color: Color) {
+        val t = when (f) {
+            is PianoFinger.L -> "L"
+            is PianoFinger.F -> f.n.toString()
+            else -> return
+        }
+        drawTextC(measurer, t, cx * s, y * s, sizePx * s, FontWeight.Bold, color, center = true)
+    }
+    m.keys.forEach { k ->
+        if (k.white) {
+            val pressed = k.pressed
+            val fill = if (pressed) blue else Color(0xFFFFFFFF)
+            val stroke = if (pressed) blueStroke else whiteStroke
+            drawRoundRect(
+                fill,
+                topLeft = Offset((k.x + 1.5f) * s, -14f * s),
+                size = Size((PK.KW - 3f) * s, (PK.WH + 14f) * s),
+                cornerRadius = CornerRadius(10f * s, 10f * s),
+            )
+            drawRoundRect(
+                stroke,
+                topLeft = Offset((k.x + 1.5f) * s, -14f * s),
+                size = Size((PK.KW - 3f) * s, (PK.WH + 14f) * s),
+                cornerRadius = CornerRadius(10f * s, 10f * s),
+                style = Stroke(3f * s),
+            )
+            if (pressed) {
+                drawRoundRect(
+                    Color(0xFF0E1A27),
+                    topLeft = Offset((k.cx - 25f) * s, (PK.WH - 112f) * s),
+                    size = Size(50f * s, 40f * s),
+                    cornerRadius = CornerRadius(9f * s, 9f * s),
                 )
-            } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    // chord name — big root, smaller suffix (the library's h2)
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            root,
-                            style = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = scColors().foreground),
+                fingerText(k.finger, k.cx, PK.WH - 83f, 26f, ChordFg)
+            }
+            drawTextC(measurer, k.label, k.cx * s, (PK.WH - 26f) * s, 28f * s, FontWeight.Bold, if (pressed) ChordFg else Color(0xFF333333), center = true)
+        } else {
+            val pressed = k.pressed
+            drawRoundRect(
+                if (pressed) blue else Color(0xFF141414),
+                topLeft = Offset(k.x * s, -10f * s),
+                size = Size(PK.BW * s, (PK.BH + 10f) * s),
+                cornerRadius = CornerRadius(8f * s, 8f * s),
+            )
+            drawRoundRect(
+                Color(0xFF000000),
+                topLeft = Offset(k.x * s, -10f * s),
+                size = Size(PK.BW * s, (PK.BH + 10f) * s),
+                cornerRadius = CornerRadius(8f * s, 8f * s),
+                style = Stroke(3f * s),
+            )
+            if (pressed) {
+                drawRoundRect(
+                    Color(0xFFF1F3F5),
+                    topLeft = Offset((k.cx - 22f) * s, (PK.BH - 104f) * s),
+                    size = Size(44f * s, 36f * s),
+                    cornerRadius = CornerRadius(8f * s, 8f * s),
+                )
+                fingerText(k.finger, k.cx, PK.BH - 77f, 24f, Color(0xFF111111))
+            }
+            drawTextC(measurer, k.label, k.cx * s, (PK.BH - 30f) * s, 22f * s, FontWeight.Bold, ChordFg, center = true)
+        }
+    }
+}
+
+/* ── ProgressionView.tsx ─────────────────────────────────────────────────── */
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProgressionView(
+    instrument: ChordInstrumentId,
+    onInstrument: (ChordInstrumentId) -> Unit,
+    flat: Boolean, lh: Boolean, showNumbers: Boolean,
+    sound: ChordSound,
+) {
+    var keyPc by remember { mutableIntStateOf(0) }
+    var pattern by remember { mutableStateOf(PATTERNS[0].id) }
+    var indices by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var open by remember { mutableStateOf<Int?>(null) }
+    var playing by remember { mutableStateOf(false) }
+    var active by remember { mutableIntStateOf(-1) }
+
+    val prog = remember(instrument, keyPc, pattern, indices) { buildProgression(instrument, keyPc, pattern, indices) }
+    val progState = rememberUpdatedState(prog)
+
+    // fresh pattern / key clears the voicing cycle and the expanded card
+    LaunchedEffect(instrument, keyPc, pattern) { indices = emptyList(); open = null }
+    // preload every chord of the progression when the loop starts
+    LaunchedEffect(playing, prog) {
+        if (playing) prog.chords.forEach { sound.preload(instrument.name.lowercase(), notesToPlay(instrument, it.voicing)) }
+    }
+    // Play Loop: a chord every 1.5 s, highlight follows
+    LaunchedEffect(playing, instrument) {
+        if (!playing) { active = -1; return@LaunchedEffect }
+        var i = 0
+        try {
+            while (true) {
+                val chords = progState.value.chords
+                val k = i % chords.size
+                active = k
+                sound.play(instrument.name.lowercase(), notesToPlay(instrument, chords[k].voicing))
+                i++
+                kotlinx.coroutines.delay(1500)
+            }
+        } finally {
+            active = -1
+        }
+    }
+
+    val cycle = { k: Int ->
+        val next = indices.toMutableList()
+        val chords = prog.chords
+        while (next.size < chords.size) next.add(0)
+        next[k] = (next[k] + 1) % chords[k].voicingCount
+        indices = next
+    }
+    val names = if (flat) FLAT else SHARP
+    val shown = open?.let { prog.chords.getOrNull(it) }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        // header.top
+        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(72.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Text("Progressions", fontFamily = ScDisplay, fontSize = 20.sp, fontWeight = FontWeight.Medium, color = ChordFg)
+            }
+            Box(Modifier.width(72.dp))
+        }
+        // tabs
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            INSTRUMENTS.forEach { i ->
+                val on = i == instrument
+                Box(
+                    Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(17.dp))
+                        .background(if (on) ChordOn else ChordTabBg).clickable { onInstrument(i) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        instrumentLabel(i),
+                        fontFamily = ScBody, fontSize = 15.sp,
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (on) ChordOnFg else ChordDim,
+                    )
+                }
+            }
+        }
+        // key chips
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            names.forEachIndexed { i, nm ->
+                val on = i == keyPc
+                Box(
+                    Modifier.clip(RoundedCornerShape(17.dp))
+                        .background(if (on) ChordChipOn else ChordTabBg)
+                        .clickable { keyPc = i }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        (if (nm.endsWith("b")) nm.dropLast(1) + "♭" else nm).replace("#", "♯"),
+                        fontFamily = ScBody, fontSize = 15.sp,
+                        color = if (on) ChordFg else ChordDim,
+                    )
+                }
+            }
+        }
+        // pattern chips
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PATTERNS.forEach { p ->
+                val on = p.id == pattern
+                Box(
+                    Modifier.clip(RoundedCornerShape(17.dp))
+                        .background(if (on) ChordChipOn else ChordTabBg)
+                        .clickable { pattern = p.id }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text(p.label, fontFamily = ScBody, fontSize = 15.sp, color = if (on) ChordFg else ChordDim)
+                }
+            }
+        }
+        // Play Loop
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.padding(top = 2.dp, bottom = 12.dp)
+                    .clip(RoundedCornerShape(21.dp)).background(ChordOn)
+                    .clickable { playing = !playing }
+                    .padding(horizontal = 28.dp, vertical = 11.dp),
+            ) {
+                Text(
+                    if (playing) "Stop" else "Play Loop",
+                    fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = ChordOnFg,
+                )
+            }
+        }
+        // cards — strip of mini diagrams
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            prog.chords.forEachIndexed { k, c ->
+                Box(
+                    Modifier.width(136.dp).clip(RoundedCornerShape(14.dp))
+                        .background(ChordCardBg)
+                        .then(
+                            if (active == k) Modifier.border(2.dp, ChordOn, RoundedCornerShape(14.dp))
+                            else Modifier.border(2.dp, Color.Transparent, RoundedCornerShape(14.dp))
                         )
-                        Text(
-                            qualitySuffix(quality),
-                            style = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.Bold, color = scColors().foreground),
-                            modifier = Modifier.padding(bottom = 3.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { strum() }) {
-                        if (fretted != null) {
-                            ScFretboardDiagram(fretted.voicings[idx], instId)
-                        } else {
-                            ScPianoDiagram(piano!!.voicings[idx])
+                        .clickable { open = if (open == k) null else k }
+                        .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.width(120.dp).height(130.dp), contentAlignment = Alignment.Center) {
+                            MiniDiagram(instrument, c.voicing, flat, lh)
                         }
+                        Spacer(Modifier.height(6.dp))
+                        Text(c.displayName, fontFamily = ScBody, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ChordFg)
                     }
-                    Spacer(Modifier.height(10.dp))
-                    if (voicingCount > 1) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Box(Modifier.size(34.dp).clip(CircleShape).background(scColors().muted).clickable { voicingIdx = (idx - 1 + voicingCount) % voicingCount }, contentAlignment = Alignment.Center) {
-                                Text("‹", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = scColors().foreground))
-                            }
-                            Text("Position ${idx + 1} / ${voicingCount}", style = TextStyle(fontSize = 11.5.sp, color = scColors().mutedFg))
-                            Box(Modifier.size(34.dp).clip(CircleShape).background(scColors().muted).clickable { voicingIdx = (idx + 1) % voicingCount }, contentAlignment = Alignment.Center) {
-                                Text("›", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = scColors().foreground))
-                            }
-                        }
-                    }
-                    // voicing caption — "Open position" / "Fret N" / piano labels
-                    val caption = when {
-                        fretted != null -> voicingLabel(fretted.voicings[idx])
-                        piano != null -> piano.voicings[idx].label
-                        else -> ""
-                    }
-                    if (caption.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(caption, style = TextStyle(fontSize = 11.5.sp, color = scColors().mutedFg))
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    // Play — the same affordance as the library's picker
+                    // voicing cycle button
                     Box(
-                        Modifier.clip(RoundedCornerShape(50)).background(scColors().primary)
-                            .clickable { strum() }
-                            .padding(horizontal = 26.dp, vertical = 9.dp),
+                        Modifier.align(Alignment.TopEnd).size(30.dp).clip(CircleShape)
+                            .background(ChordCycBg).clickable { cycle(k) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("Play", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scColors().primaryFg))
+                        Text("⇄", fontFamily = ScBody, fontSize = 16.sp, color = ChordFg)
                     }
                 }
             }
         }
-
-        Spacer(Modifier.height(18.dp))
-
-        // root notes
-        Text("ROOT", style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = scColors().mutedFg))
-        Spacer(Modifier.height(8.dp))
-        NOTE_NAMES.chunked(6).forEach { rowNotes ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowNotes.forEach { n ->
-                    Box(Modifier.weight(1f)) { Chip(n, root == n, fill = true) { root = n; voicingIdx = 0 } }
-                }
-                repeat(6 - rowNotes.size) { Spacer(Modifier.weight(1f)) }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-
-        // chord qualities — the library's exact lists per instrument
-        Spacer(Modifier.height(6.dp))
-        Text("TYPE", style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = scColors().mutedFg))
-        Spacer(Modifier.height(8.dp))
-        qualitiesFor(instId).chunked(4).forEach { rowTypes ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowTypes.forEach { q ->
-                    Box(Modifier.weight(1f)) {
-                        Chip(qualityDisplay(q), quality == q, fill = true) {
-                            quality = q
-                            voicingIdx = 0
+        // expanded card
+        if (shown != null) {
+            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "${shown.displayName} · ${voicingLabel(shown.voicing)}",
+                    fontFamily = ScBody, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ChordDim,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                val voicing = shown.voicing
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (voicing is PianoVoicing) {
+                        val m = pianoModel(voicing, flat)
+                        val w = maxWidth - 24.dp
+                        val h = w * m.height / m.width
+                        Box(Modifier.width(w).height(h)) {
+                            PianoDiagram(voicing = voicing, flat = flat, modifier = Modifier.fillMaxSize())
+                        }
+                    } else {
+                        val w = (maxWidth * 0.8f).coerceAtMost(320.dp)
+                        val h = w * FretGeo.VIEW_H / FretGeo.VIEW_W
+                        Box(Modifier.width(w).height(h)) {
+                            ChordFretboardDiagram(
+                                voicing = voicing as FretboardVoicing,
+                                strings = FRET_CONFIG.getValue(instrument).strings,
+                                strokePx = FRET_CONFIG.getValue(instrument).strokePx,
+                                lh = lh, showNumbers = showNumbers,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         }
                     }
                 }
-                repeat(4 - rowTypes.size) { Spacer(Modifier.weight(1f)) }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-    }
-}
-
-/* ── progressions (the library's six patterns, MAJOR and MINOR scales) ──── */
-
-@Composable
-private fun ProgressionsMode(instId: String, scope: kotlinx.coroutines.CoroutineScope, engine: MetronomeEngine) {
-    var scaleMode by remember { mutableStateOf(ScaleMode.MAJOR) }
-    var keyRoot by remember { mutableStateOf("C") }
-    var patternIdx by remember { mutableIntStateOf(0) }
-    var openIdx by remember { mutableIntStateOf(-1) }
-
-    val prog = remember(instId, keyRoot, scaleMode, patternIdx) {
-        buildProgression(instId, keyRoot, scaleMode, patternIdx)
-    }
-
-    fun strum(ch: ProgChord) {
-        val data = ChordLibrary.load(instId, ch.root, ch.quality) ?: return
-        strumVoicing(scope, engine, instId, data, 0)
-    }
-
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        Text(
-            "$keyRoot ${scaleMode.label.lowercase()} — ${progressionLabel(scaleMode, patternIdx)}",
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = scColors().foreground),
-        )
-        Spacer(Modifier.height(10.dp))
-
-        // scale chips: Major | Minor
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ScaleMode.entries.forEach { m ->
-                Box(Modifier.weight(1f)) { Chip(m.label, scaleMode == m, fill = true) { scaleMode = m; openIdx = -1 } }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-
-        // key chips
-        NOTE_NAMES.chunked(6).forEach { rowNotes ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowNotes.forEach { n ->
-                    Box(Modifier.weight(1f)) { Chip(n, keyRoot == n, fill = true) { keyRoot = n; openIdx = -1 } }
-                }
-                repeat(6 - rowNotes.size) { Spacer(Modifier.weight(1f)) }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-
-        // pattern chips — the library's six patterns, labelled per scale
-        PROGRESSION_PATTERNS.indices.chunked(3).forEach { rowPatterns ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowPatterns.forEach { i ->
-                    Box(Modifier.weight(1f)) {
-                        Chip(progressionLabel(scaleMode, i), patternIdx == i, fill = true) { patternIdx = i; openIdx = -1 }
-                    }
-                }
-                repeat(3 - rowPatterns.size) { Spacer(Modifier.weight(1f)) }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-
-        if (prog == null) {
-            Text(
-                "Diagram data missing for this progression on ${chordInstrument(instId).label}.",
-                style = TextStyle(fontSize = 12.sp, color = scColors().mutedFg),
-                modifier = Modifier.padding(vertical = 24.dp),
-            )
-        } else {
-            // progression chord cards — tap to hear, tap again to expand
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                prog.forEachIndexed { i, ch ->
-                    ProgCard(instId, ch, expanded = openIdx == i, onTap = {
-                        if (openIdx == i) openIdx = -1 else {
-                            openIdx = i
-                            strum(ch)
-                        }
-                    })
-                }
-            }
-
-            // expanded chord — the exact diagram, tap to strum again
-            openIdx.takeIf { it in prog.indices }?.let { oi ->
-                val ch = prog[oi]
-                val data = remember(instId, ch.root, ch.quality) { ChordLibrary.load(instId, ch.root, ch.quality) }
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        ch.root,
-                        style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = scColors().foreground),
-                    )
-                    Text(
-                        qualitySuffix(ch.quality),
-                        style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = scColors().foreground),
-                        modifier = Modifier.padding(bottom = 3.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        ch.numeral,
-                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg),
-                        modifier = Modifier.padding(bottom = 5.dp),
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { strum(ch) }) {
-                    when (data) {
-                        is FrettedChordData -> ScFretboardDiagram(data.voicings[0], instId)
-                        is PianoChordData -> ScPianoDiagram(data.voicings[0])
-                        else -> {}
-                    }
-                }
             }
         }
     }
 }
 
+/** The mini diagram inside a progression card (fits its 120 x 130 box). */
 @Composable
-private fun ProgCard(instId: String, ch: ProgChord, expanded: Boolean, onTap: () -> Unit) {
-    val data = remember(instId, ch.root, ch.quality) { ChordLibrary.load(instId, ch.root, ch.quality) }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .then(if (expanded) Modifier.background(scColors().primary.copy(alpha = 0.14f)) else Modifier)
-            .clickable { onTap() }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-    ) {
-        Box(Modifier.size(width = 104.dp, height = 112.dp), contentAlignment = Alignment.Center) {
-            when (data) {
-                is FrettedChordData -> ScFretboardDiagram(data.voicings[0], instId, scale = if (instId == "guitar") 0.36f else 0.42f)
-                is PianoChordData -> ScPianoDiagram(data.voicings[0], displayW = 96f)
-                else -> {}
-            }
+private fun MiniDiagram(instrument: ChordInstrumentId, voicing: ChordVoicing, flat: Boolean, lh: Boolean) {
+    if (voicing is PianoVoicing) {
+        val m = pianoModel(voicing, flat)
+        val w = (130.dp * m.width / m.height).coerceAtMost(120.dp)
+        val h = w * m.height / m.width
+        Box(Modifier.width(w).height(h)) {
+            PianoDiagram(voicing = voicing, flat = flat, modifier = Modifier.fillMaxSize())
         }
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                ch.root,
-                style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = scColors().foreground),
-            )
-            Text(
-                qualitySuffix(ch.quality),
-                style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = scColors().foreground),
-                modifier = Modifier.padding(bottom = 1.dp),
+    } else {
+        val w = (130.dp * FretGeo.VIEW_W / FretGeo.VIEW_H).coerceAtMost(120.dp)
+        val h = w * FretGeo.VIEW_H / FretGeo.VIEW_W
+        Box(Modifier.width(w).height(h)) {
+            ChordFretboardDiagram(
+                voicing = voicing as FretboardVoicing,
+                strings = FRET_CONFIG.getValue(instrument).strings,
+                strokePx = FRET_CONFIG.getValue(instrument).strokePx,
+                lh = lh, showNumbers = false,
+                modifier = Modifier.fillMaxSize(),
             )
         }
-        Text(ch.numeral, style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = scColors().mutedFg))
     }
 }
 
+/* ── icons.tsx ────────────────────────────────────────────────────────────── */
+
 @Composable
-private fun Chip(text: String, active: Boolean, fill: Boolean = false, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .let { if (fill) it.fillMaxWidth() else it }
-            .clip(RoundedCornerShape(50))
-            .background(if (active) scColors().primary else scColors().muted.copy(alpha = 0.5f))
-            .clickable { onClick() }
-            .padding(horizontal = 13.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text,
-            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) scColors().primaryFg else scColors().mutedFg),
-        )
+private fun SpeakerIcon() {
+    Canvas(Modifier.size(38.dp)) {
+        val s = size.width / 24f
+        val white = Color(0xFFFFFFFF)
+        // horn
+        val horn = Path().apply {
+            moveTo(3f * s, 9f * s); lineTo(3f * s, 15f * s); lineTo(7f * s, 15f * s)
+            lineTo(12f * s, 19f * s); lineTo(12f * s, 5f * s); lineTo(7f * s, 9f * s); close()
+        }
+        drawPath(horn, white)
+        // two sound arcs (SVG arcs rendered exactly)
+        val stroke = Stroke(width = 2f * s, cap = StrokeCap.Round)
+        drawArc(white, startAngle = -44.4f, sweepAngle = 88.8f, useCenter = false,
+            topLeft = Offset((11.93f - 5f) * s, (12f - 5f) * s), size = Size(10f * s, 10f * s), style = stroke)
+        drawArc(white, startAngle = -44.9f, sweepAngle = 89.8f, useCenter = false,
+            topLeft = Offset((11.98f - 8.5f) * s, (12f - 8.5f) * s), size = Size(17f * s, 17f * s), style = stroke)
+    }
+}
+
+/** Hand with coloured fingertips (same colours as the finger dots). */
+@Composable
+private fun HandIcon() {
+    Canvas(Modifier.size(58.dp)) {
+        val s = size.width / 64f
+        val white = Color(0xFFFFFFFF)
+        val stroke = Stroke(width = 9f * s, cap = StrokeCap.Round)
+        fun strokePath(block: Path.() -> Unit, color: Color) {
+            drawPath(Path().apply(block), color, style = stroke)
+        }
+        // finger strokes: white base + coloured tip
+        strokePath({ moveTo(19f * s, 38f * s); lineTo(17f * s, 15f * s) }, white)
+        strokePath({ moveTo(17.7f * s, 24f * s); lineTo(17f * s, 15f * s) }, Color(0xFFFFA733))
+        strokePath({ moveTo(29f * s, 36f * s); lineTo(29f * s, 8f * s) }, white)
+        strokePath({ moveTo(29f * s, 22f * s); lineTo(29f * s, 8f * s) }, Color(0xFFD94FDC))
+        strokePath({ moveTo(39f * s, 37f * s); lineTo(41f * s, 11f * s) }, white)
+        strokePath({ moveTo(40.3f * s, 24f * s); lineTo(41f * s, 11f * s) }, Color(0xFF21AEE6))
+        strokePath({ moveTo(49f * s, 40f * s); lineTo(55f * s, 22f * s) }, white)
+        strokePath({ moveTo(52f * s, 31f * s); lineTo(55f * s, 22f * s) }, Color(0xFFFF7043))
+        strokePath({ moveTo(14f * s, 47f * s); lineTo(8f * s, 35f * s) }, white)
+        // palm
+        val palm = Path().apply {
+            moveTo(13f * s, 36f * s); lineTo(52f * s, 36f * s)
+            cubicTo(55f * s, 48f * s, 48f * s, 60f * s, 33f * s, 61f * s)
+            cubicTo(21f * s, 61f * s, 12f * s, 54f * s, 13f * s, 36f * s)
+            close()
+        }
+        drawPath(palm, white)
+        // smile
+        val smile = Path().apply {
+            moveTo(27f * s, 53f * s)
+            quadraticBezierTo(33f * s, 57f * s, 39f * s, 53f * s)
+        }
+        drawPath(smile, Color(0xFF1C1D1F), style = Stroke(width = 2.2f * s, cap = StrokeCap.Round))
     }
 }

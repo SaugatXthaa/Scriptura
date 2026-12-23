@@ -1347,8 +1347,8 @@ private fun ScPauseSolidGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color
     }
 }
 
-/* chord diagram for the popup — the EXACT chord-diagrams library data
- * (ChordLibrary + ScFretboardDiagram), same artwork as the Chord library */
+/* chord diagram for the popup — the native chord library engine (the zip
+ * port): the same guitar voicings and diagram artwork as the Chords tab */
 @Composable
 private fun ChordDiagramPopup(chord: String) {
     val parsed = parseChordSymbol(chord)
@@ -1362,10 +1362,13 @@ private fun ChordDiagramPopup(chord: String) {
         return
     }
     val (root, quality) = parsed
-    val chordData = remember(chord) {
-        com.scriptura.metropulse.chords.ChordLibrary.load("guitar", root, quality) as? com.scriptura.metropulse.chords.FrettedChordData
+    val rootPc = com.scriptura.metropulse.chords.SHARP.indexOf(root)
+    val voicings = if (rootPc < 0) emptyList() else remember(chord) {
+        com.scriptura.metropulse.chords.getChord(
+            com.scriptura.metropulse.chords.ChordInstrumentId.GUITAR, rootPc, quality,
+        ).voicings.filterIsInstance<com.scriptura.metropulse.chords.FretboardVoicing>()
     }
-    if (chordData == null) {
+    if (voicings.isEmpty()) {
         Text(
             "No guitar diagram available for this chord",
             fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg,
@@ -1374,16 +1377,19 @@ private fun ChordDiagramPopup(chord: String) {
         )
         return
     }
-    val voicings = chordData.voicings
     var idx by remember(chord) { mutableIntStateOf(0) }
     val v = voicings[idx.coerceIn(0, voicings.size - 1)]
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         Text(
-            com.scriptura.metropulse.chords.voicingLabel(v),
+            v.label,
             fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg,
         )
         Spacer(Modifier.height(8.dp))
-        ScFretboardDiagram(voicing = v, instId = "guitar", scale = 0.68f)
+        val w = 200.dp
+        val h = w * 780f / 600f
+        Box(Modifier.width(w).height(h)) {
+            ChordLibraryDiagram(voicing = v, modifier = Modifier.fillMaxSize())
+        }
         if (voicings.size > 1) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1426,6 +1432,18 @@ private fun parseChordSymbol(chord: String): Pair<String, String>? {
     val suffix = m.groupValues[2].trim()
     val quality = SUFFIX_TO_QUALITY[suffix] ?: return null
     return root to quality
+}
+
+/** The Chords tab's fretboard diagram, reused inside the song popup. */
+@Composable
+private fun ChordLibraryDiagram(voicing: com.scriptura.metropulse.chords.FretboardVoicing, modifier: Modifier = Modifier) {
+    ChordFretboardDiagram(
+        voicing = voicing,
+        strings = com.scriptura.metropulse.chords.FRET_CONFIG.getValue(com.scriptura.metropulse.chords.ChordInstrumentId.GUITAR).strings,
+        strokePx = com.scriptura.metropulse.chords.FRET_CONFIG.getValue(com.scriptura.metropulse.chords.ChordInstrumentId.GUITAR).strokePx,
+        lh = false, showNumbers = false,
+        modifier = modifier,
+    )
 }
 
 /* ── chord-above-lyric rendering ─────────────────────────────────────────
