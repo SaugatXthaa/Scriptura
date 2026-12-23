@@ -25,6 +25,11 @@ import platform.Foundation.NSError
  * (fresh nodes overlap, so taps and loops layer exactly like the reference
  * audio graph); the node is detached after the buffer has played out.
  *
+ * K/N constraint: kotlin.synchronized is JVM-only — the node list is guarded
+ * by a kotlinx Mutex instead (this was the one file that failed the whole
+ * iOS CI job: the framework build could not resolve `synchronized`).
+ * scheduleBuffer's options is a ULong cinterop (NSUInteger), not UInt.
+ *
  * Session routing FIXED: the player used to configure its OWN raw
  * AVAudioSession as PlayAndRecord — which (a) opened the microphone for
  * pure chord playback, (b) fought the shared IosAudioSession ref-counting
@@ -38,6 +43,7 @@ actual class ChordVoicePlayer actual constructor() {
     private val crashGuard = CoroutineExceptionHandler { _, _ -> }
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob() + crashGuard)
     private val mutex = Mutex()
+    private val nodesMutex = Mutex()
     private val engine = AVAudioEngine()
     private val format = AVAudioFormat(
         commonFormat = AVAudioPCMFormatFloat32,
@@ -50,9 +56,14 @@ actual class ChordVoicePlayer actual constructor() {
 
     private fun ensureEngine(): Boolean {
         audioPreparePlayback()
-        memScoped {
-            val err = alloc<ObjCObjectVar<NSError?>>()
-            if (!engineRunning && engine.startAndReturnError(err.ptr)) engineRunning = true
+        /* Key off the ENGINE's real running state, not a cached flag: iOS stops
+         * the engine behind our back on every route change (EarPods/BT plug or
+         * unplug). A cached true silenced every strum until the app restarted. */
+        if (!engine.running) {
+            memScoped {
+                val err = alloc<ObjCObjectVar<NSError?>>()
+                engineRunning = try { engine.startAndReturnError(err.ptr) } catch (_: Exception) { false }
+            }
         }
         return engineRunning
     }
@@ -72,12 +83,12 @@ actual class ChordVoicePlayer actual constructor() {
                 engine.connect(player, engine.mainMixerNode, format)
                 player.play()
                 try {
-                    player.scheduleBuffer(buf, atTime = null, options = 0u, completionHandler = null)
+                    player.scheduleBuffer(buf, atTime = null, options = 0uL, completionHandler = null)
                 } catch (_: Exception) {}
-                synchronized(nodes) { nodes.add(player) }
+                nodesMutex.withLock { nodes.add(player) }
                 scope.launch {
                     delay((pcm.frames * 1000L / pcm.sampleRate).coerceAtLeast(0) + 500)
-                    synchronized(nodes) { nodes.remove(player) }
+                    nodesMutex.withLock { nodes.remove(player) }
                     try { player.stop(); engine.detachNode(player) } catch (_: Exception) {}
                 }
             }
@@ -87,7 +98,7 @@ actual class ChordVoicePlayer actual constructor() {
     actual fun stop() {
         scope.launch {
             mutex.withLock {
-                val snapshot = synchronized(nodes) { val s = nodes.toList(); nodes.clear(); s }
+                val snapshot = nodesMutex.withLock { val s = nodes.toList(); nodes.clear(); s }
                 snapshot.forEach { p -> try { p.stop(); engine.detachNode(p) } catch (_: Exception) {} }
             }
         }
