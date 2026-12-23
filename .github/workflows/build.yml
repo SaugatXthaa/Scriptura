@@ -120,7 +120,23 @@ jobs:
         # the native compile runs in the Kotlin daemon with its OWN generous
         # heap (the stock 4g Gradle daemon heap OOMed once the app grew past
         # v1.20); parallelTasks=false keeps the peak single-compile memory low
-        run: gradle :composeApp:linkReleaseFrameworkIosArm64 -Pkotlin.native.execution.strategy=daemon -Pkotlin.daemon.jvmargs=-Xmx4g -Pkotlin.native.parallelTasks=false --stacktrace
+        run: |
+          set -o pipefail
+          gradle :composeApp:linkReleaseFrameworkIosArm64 -Pkotlin.native.execution.strategy=daemon -Pkotlin.daemon.jvmargs=-Xmx4g -Pkotlin.native.parallelTasks=false --stacktrace 2>&1 | tee /tmp/kn-framework.log
+          status=${PIPESTATUS[0]}
+          if [ $status -ne 0 ]; then
+            {
+              echo '### Kotlin/Native framework compile errors'
+              echo '```'
+              grep -E '^e: |error: ' /tmp/kn-framework.log | head -60
+              echo '```'
+              echo '### last 40 log lines'
+              echo '```'
+              tail -40 /tmp/kn-framework.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $status
 
       # ── Fully signed IPA ────────────────────────────────────────────────
       # Set these repository secrets to get MetroPulse-<version>-signed.ipa that
@@ -322,3 +338,48 @@ jobs:
             download/*.apk
             download/*.ipa
           generate_release_notes: true
+
+  # Publish the PROPER (non-prerelease) release for the current version straight
+  # from main: when VERSION_NAME is bumped but no tag was pushed, this job creates
+  # the v<version> tag at this commit and uploads BOTH artifacts (APK + IPA) to a
+  # real GitHub release — so a version never stays unpublished just because a
+  # tag push from a dev machine was missed. Skips when the release already exists
+  # (e.g. created by the tag-triggered `release` job above).
+  publish-release:
+    if: github.ref == 'refs/heads/main'
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: download
+          merge-multiple: true
+
+      - name: Create the v<version> release (tag + APK + IPA) when missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.android.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists - nothing to publish"
+            exit 0
+          fi
+          BUILD_ID="dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
+          NOTES=$(cat <<NOTE
+          MetroPulse v${VERSION} - the full app for Android and iOS.
+
+          **Android** - download MetroPulse-${VERSION}.apk and open it (allow "install unknown apps" if asked). Signed with the app's stable release key; the in-app updater (Settings -> App Updates) works with this build. If Play Protect flags the sideload, tap "Install anyway" - the app only needs the microphone (tuner), internet, and permission to hand update APKs to the system installer.
+
+          **iOS** - MetroPulse-${VERSION}-kt.ipa is the framework-free single-binary build (re-sign with your usual tool, or install with your own free Apple ID: ./iosApp/install-with-xtool.sh MetroPulse-${VERSION}-kt.ipa). MetroPulse-${VERSION}-unsigned.ipa sideloads via AltStore/Sideloadly/Xcode. MetroPulse-${VERSION}-signed.ipa appears when the Apple signing secrets are configured.
+
+          After the first install the app offers newer builds in-app (Settings -> App Updates).
+
+          Build ID: ${BUILD_ID}
+          Version: ${VERSION} (build ${GITHUB_RUN_NUMBER})
+          NOTE
+          )
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "MetroPulse v$VERSION" \
+            --notes "$NOTES" \
+            download/*.apk download/*.ipa
