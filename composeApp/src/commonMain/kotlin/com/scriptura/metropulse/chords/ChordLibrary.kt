@@ -20,7 +20,7 @@ fun getChord(instrument: ChordInstrumentId, rootPc: Int, quality: String, cap: I
     return entry
 }
 
-/* ── progressions ─────────────────────────────────────────────────────────── */
+/* ── progressions ───────────────────────────────────────────────── */
 
 class Pattern(val id: String, val label: String, val steps: List<Pair<Int, String>>) // (semitones above the key, quality)
 
@@ -49,9 +49,12 @@ fun buildProgression(instrument: ChordInstrumentId, keyPc: Int, patternId: Strin
     val pat = PATTERNS.first { p -> p.id == patternId }
     return ProgressionEntry(
         instrument = instrument, key = ROOT_NAMES[keyPc], keyPitchClass = keyPc, pattern = pat.id, label = pat.label,
-        chords = pat.steps.mapIndexed { i, (semi, q) ->
+        chords = pat.steps.mapIndexedNotNull { i, (semi, q) ->
             val rootPc = (keyPc + semi) % 12
             val c = getChord(instrument, rootPc, q)
+            // a solver can legitimately return zero voicings (an exotic
+            // chord no fingering fits); skipping it beats a % 0 crash
+            if (c.voicings.isEmpty()) return@mapIndexedNotNull null
             val vi = (indices.getOrNull(i) ?: 0) % c.voicings.size
             ProgressionChord(c.root, rootPc, q, c.displayName, vi, c.voicings.size, c.voicings[vi])
         },

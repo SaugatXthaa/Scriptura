@@ -3,6 +3,7 @@ package com.scriptura.metropulse.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -10,10 +11,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /* Android chord player — a fresh stereo AudioTrack per strum so taps overlap
- * naturally, released a moment after the buffer has played out. */
+ * naturally, released a moment after the buffer has played out.
+ *
+ * Crash hardening: AudioTrack.Builder().build() can return an
+ * UNINITIALIZED track (audio device denied/dead), and play() on such a
+ * track throws IllegalStateException straight out of scope.launch — which
+ * kills the whole app. The track state is checked first and every native
+ * touch stays guarded; the scope also carries a CoroutineExceptionHandler
+ * so no strum can ever take the app down. */
 actual class ChordVoicePlayer actual constructor() {
 
-    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val crashGuard = CoroutineExceptionHandler { _, _ -> }
+    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob() + crashGuard)
     private val tracks = mutableListOf<AudioTrack>()
 
     private fun toInterleaved(pcm: StereoPcm): ShortArray {
@@ -29,36 +38,46 @@ actual class ChordVoicePlayer actual constructor() {
     }
 
     actual fun play(pcm: StereoPcm) {
-        val inter = toInterleaved(pcm)
-        val minBuf = AudioTrack.getMinBufferSize(
-            pcm.sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT,
-        ).coerceAtLeast(8192)
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setSampleRate(pcm.sampleRate)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                    .build()
-            )
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(maxOf(minBuf * 2, inter.size * 2))
-            .build()
-        synchronized(tracks) { tracks.add(track) }
-        track.play()
         scope.launch {
-            try { track.write(inter, 0, inter.size) } catch (_: Exception) {}
-        }
-        scope.launch {
-            delay((pcm.frames * 1000L / pcm.sampleRate).coerceAtLeast(0) + 600)
-            synchronized(tracks) { tracks.remove(track) }
-            try { track.release() } catch (_: Exception) {}
+            try {
+                val inter = toInterleaved(pcm)
+                val minBuf = AudioTrack.getMinBufferSize(
+                    pcm.sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT,
+                ).coerceAtLeast(8192)
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(pcm.sampleRate)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                            .build()
+                    )
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(maxOf(minBuf * 2, inter.size * 2))
+                    .build()
+                if (track.state != AudioTrack.STATE_INITIALIZED) {
+                    try { track.release() } catch (_: Exception) {}
+                    return@launch
+                }
+                synchronized(tracks) { tracks.add(track) }
+                track.play()
+                scope.launch {
+                    try { track.write(inter, 0, inter.size) } catch (_: Exception) {}
+                }
+                scope.launch {
+                    delay((pcm.frames * 1000L / pcm.sampleRate).coerceAtLeast(0) + 600)
+                    synchronized(tracks) { tracks.remove(track) }
+                    try { track.release() } catch (_: Exception) {}
+                }
+            } catch (_: Exception) {
+                // a dead audio route must never crash the app mid-strum
+            }
         }
     }
 

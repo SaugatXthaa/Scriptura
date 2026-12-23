@@ -6,6 +6,7 @@ import kotlinx.cinterop.alloc
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,19 +19,24 @@ import platform.AVFAudio.AVAudioFormat
 import platform.AVFAudio.AVAudioPCMBuffer
 import platform.AVFAudio.AVAudioPCMFormatFloat32
 import platform.AVFAudio.AVAudioPlayerNode
-import platform.AVFAudio.AVAudioSession
-import platform.AVFAudio.AVAudioSessionCategoryOptionDefaultToSpeaker
-import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
-import platform.AVFAudio.setActive
 import platform.Foundation.NSError
 
 /* iOS chord player — AVAudioEngine with a fresh AVAudioPlayerNode per strum
  * (fresh nodes overlap, so taps and loops layer exactly like the reference
- * audio graph); the node is detached after the buffer has played out. */
+ * audio graph); the node is detached after the buffer has played out.
+ *
+ * Session routing FIXED: the player used to configure its OWN raw
+ * AVAudioSession as PlayAndRecord — which (a) opened the microphone for
+ * pure chord playback, (b) fought the shared IosAudioSession ref-counting
+ * used by the tuner and metronome, and (c) churned the app-wide category
+ * every time the tuner released the mic. It now activates through the SAME
+ * shared audioPreparePlayback() helper the metronome and the audio-bible
+ * streamer use — playback-only, Bluetooth-aware, dedupe-safe. */
 @OptIn(ExperimentalForeignApi::class)
 actual class ChordVoicePlayer actual constructor() {
 
-    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val crashGuard = CoroutineExceptionHandler { _, _ -> }
+    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob() + crashGuard)
     private val mutex = Mutex()
     private val engine = AVAudioEngine()
     private val format = AVAudioFormat(
@@ -39,30 +45,11 @@ actual class ChordVoicePlayer actual constructor() {
         channels = 2u,
         interleaved = false,
     )!!
-    private var sessionReady = false
     private var engineRunning = false
     private val nodes = mutableListOf<AVAudioPlayerNode>()
 
-    private fun activateSession() {
-        if (sessionReady) return
-        try {
-            memScoped {
-                val err = alloc<ObjCObjectVar<NSError?>>()
-                val session = AVAudioSession.sharedInstance()
-                session.setCategory(
-                    AVAudioSessionCategoryPlayAndRecord,
-                    withOptions = AVAudioSessionCategoryOptionDefaultToSpeaker,
-                    error = err.ptr,
-                )
-                session.setActive(true, error = err.ptr)
-            }
-            sessionReady = true
-        } catch (_: Exception) {
-        }
-    }
-
     private fun ensureEngine(): Boolean {
-        activateSession()
+        audioPreparePlayback()
         memScoped {
             val err = alloc<ObjCObjectVar<NSError?>>()
             if (!engineRunning && engine.startAndReturnError(err.ptr)) engineRunning = true

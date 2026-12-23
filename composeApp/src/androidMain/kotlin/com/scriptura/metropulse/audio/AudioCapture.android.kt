@@ -65,8 +65,10 @@ actual class AudioCapture actual constructor() : AudioChunkSource {
 
     actual override fun start() {
         // interface entry point: failures surface through the onError hook
+        // (synchronized like start(onError) — a UI-thread stop can never
+        // interleave with this start)
         val hook = onError
-        startLocked(hook ?: { })
+        synchronized(lock) { startLocked(hook ?: { }) }
     }
 
     private fun inputDeviceChanged(devices: Array<out AudioDeviceInfo>?) {
@@ -164,7 +166,14 @@ actual class AudioCapture actual constructor() : AudioChunkSource {
             val pcm = ShortArray(READ_CHUNK)
             while (!stopped) {
                 val n = try { rec.read(pcm, 0, READ_CHUNK) } catch (_: Exception) { break }
-                if (n <= 0) continue
+                if (n < 0) {
+                    // read error (dead route / released record): back off a
+                    // beat — retrying raw is a tight spin that burns CPU
+                    // until stop() lands
+                    try { Thread.sleep(20) } catch (_: InterruptedException) {}
+                    continue
+                }
+                if (n == 0) continue
                 queue.offer(pcm.copyOf(n))
             }
         }.also { reader = it }
