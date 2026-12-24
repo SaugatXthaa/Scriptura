@@ -2,15 +2,15 @@ package com.scriptura.metropulse.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,19 +35,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -59,10 +57,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -96,8 +90,10 @@ import com.scriptura.metropulse.chords.pianoModel
 import com.scriptura.metropulse.chords.qualityLabel
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
+import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /* Chord library — full native port of the chord library zip's UI (App.tsx,
  * ChordPicker.tsx, Strip.tsx, the four diagrams, ProgressionView.tsx and
@@ -365,143 +361,108 @@ private fun voicingLabel(v: ChordVoicing): String = when (v) {
     else -> ""
 }
 
-/* ── Strip.tsx — horizontal selector: the active item is centred; drag or swipe ── */
+/* ── Strip.tsx — horizontal selector: the active item is centred; drag or swipe
+ * to slide, tap to pick. Built on a LazyRow so the slide IS the platform scroll
+ * gesture (always responsive, no custom pointer math that can strand the track
+ * mid-list) and the entry state is deterministic: the strip opens centred on
+ * the active item — root C, type Major — exactly like the reference app. ── */
 
 @Composable
 private fun Strip(items: List<String>, active: Int, root: Boolean, label: String, onSelect: (Int) -> Unit) {
-    var bounds by remember(items) { mutableStateOf<List<Pair<Float, Float>>?>(null) }
-    val baseAnim = remember(items) { Animatable(0f) }
+    val listState = rememberLazyListState()
     var placed by remember(items) { mutableStateOf(false) }
-    var drag by remember { mutableFloatStateOf(0f) }
-    var dragging by remember { mutableStateOf(false) }
-    var offsetAtDown by remember { mutableFloatStateOf(0f) }
+    val last = items.lastIndex.coerceAtLeast(0)
+    val activeSafe = active.coerceIn(0, last)
+    val activeRef = rememberUpdatedState(activeSafe)
+    val selectRef = rememberUpdatedState(onSelect)
     val density = androidx.compose.ui.platform.LocalDensity.current
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val itemW = if (root) (maxWidth * 0.2f).coerceAtMost(96.dp) else androidx.compose.ui.unit.Dp.Unspecified
-        val halfW = with(density) { maxWidth.toPx() } / 2f
-        val baseTarget = bounds?.let { b ->
-            if (active < b.size) halfW - (b[active].first + b[active].second) / 2f else 0f
-        } ?: 0f
-        LaunchedEffect(bounds, active) {
-            if (bounds != null) {
-                if (!placed) { baseAnim.snapTo(baseTarget); placed = true }
-                else baseAnim.animateTo(baseTarget, tween(250, easing = EaseCss))
+        val viewportPx = with(density) { maxWidth.toPx() }
+
+        // scroll offset that centres item [index] in the viewport
+        suspend fun centerOffset(index: Int): Int {
+            val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+            val w = info?.size?.toFloat()
+                ?: with(density) { (if (itemW == androidx.compose.ui.unit.Dp.Unspecified) 96.dp else itemW).toPx() }
+            return ((viewportPx - w) / 2f).roundToInt()
+        }
+
+        var programmatic by remember { mutableStateOf(false) }
+
+        // entry: jump (no animation) so the strip OPENS centred on the active item
+        LaunchedEffect(items) {
+            if (!placed) {
+                snapshotFlow { listState.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
+                listState.scrollToItem(activeSafe, centerOffset(activeSafe))
+                placed = true
             }
         }
-        Box(
-            Modifier
+        // active item changed (tap or drag settle): glide it to the centre — .strip .track transition .25s ease
+        LaunchedEffect(placed, activeSafe) {
+            if (placed) {
+                programmatic = true
+                try {
+                    listState.animateScrollToItem(activeSafe, centerOffset(activeSafe))
+                    // the item may have entered the viewport with an estimated width — settle exactly
+                    val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeSafe }
+                    if (info != null) {
+                        val delta = info.offset - ((viewportPx - info.size) / 2f).roundToInt()
+                        if (abs(delta) > 1) listState.animateScrollBy(delta.toFloat(), tween(250, easing = EaseCss))
+                    }
+                } finally {
+                    programmatic = false
+                }
+            }
+        }
+        // drag settle: pick the item nearest the centre — Strip.tsx pointerup handler
+        LaunchedEffect(items) {
+            snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+                if (!scrolling && placed && !programmatic) {
+                    val mid = viewportPx / 2f
+                    val best = listState.layoutInfo.visibleItemsInfo
+                        .minByOrNull { abs((it.offset + it.size / 2f) - mid) }?.index
+                    if (best != null && best != activeRef.value) selectRef.value(best)
+                }
+            }
+        }
+
+        LazyRow(
+            state = listState,
+            modifier = Modifier
                 .fillMaxWidth()
                 .height(if (root) 68.dp else 62.dp)
-                .border(1.dp, ChordLine, RectangleShape)
-                .clipToBounds()
-                .pointerInput(items) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        offsetAtDown = baseAnim.value
-                        var dragTotal = 0f
-                        var moved = false
-                        drag = 0f
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull() ?: break
-                            if (change.pressed) {
-                                dragTotal += change.positionChange().x
-                                if (abs(dragTotal) > 6.dp.toPx()) moved = true
-                                if (moved) {
-                                    dragging = true
-                                    drag = dragTotal
-                                    change.consume()
-                                }
-                            }
-                            if (!change.pressed) break
-                        }
-                        val b = bounds
-                        if (!moved) {
-                            if (b != null) {
-                                val trackX = down.position.x - offsetAtDown
-                                val hit = b.indexOfFirst { p -> trackX >= p.first && trackX < p.second }
-                                if (hit >= 0) onSelect(hit)
-                            }
-                        } else if (b != null) {
-                            val finalOffset = baseAnim.value + drag
-                            var best = active; var bd = Float.MAX_VALUE
-                            b.forEachIndexed { i, p ->
-                                val d = abs((p.first + p.second) / 2f + finalOffset - size.width / 2f)
-                                if (d < bd) { bd = d; best = i }
-                            }
-                            onSelect(best)
-                        }
-                        drag = 0f
-                        dragging = false
-                    }
-                },
+                .border(1.dp, ChordLine, RectangleShape),
         ) {
-            // the track: all items in one row, translated by base + drag
-            Layout(
-                content = {
-                    items.forEachIndexed { i, t ->
-                        val on = i == active
-                        Box(
-                            Modifier
-                                .height((if (root) 67 else 61).dp)
-                                .then(if (root && itemW != androidx.compose.ui.unit.Dp.Unspecified) Modifier.width(itemW) else Modifier)
-                                .then(if (!root) Modifier.padding(horizontal = 22.dp) else Modifier),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                t,
-                                fontFamily = ScBody,
-                                fontSize = (if (root) 32 else 24).sp,
-                                fontWeight = when {
-                                    root && on -> FontWeight.Bold
-                                    root -> FontWeight.Medium
-                                    on -> FontWeight.Medium
-                                    else -> FontWeight.Normal
-                                },
-                                color = if (on) ChordFg else ChordDim,
-                            )
-                        }
-                    }
-                },
-                modifier = Modifier.graphicsLayerX(baseAnim.value + (if (dragging) drag else 0f)),
-            ) { measurables, constraints ->
-                val placeables = measurables.map { m ->
-                    if (root && itemW != androidx.compose.ui.unit.Dp.Unspecified) {
-                        m.measure(constraints.copy(minWidth = itemW.roundToPx(), maxWidth = itemW.roundToPx()))
-                    } else m.measure(constraints)
+            items(items.size) { i ->
+                val on = i == activeSafe
+                Box(
+                    Modifier
+                        .height((if (root) 67 else 61).dp)
+                        .then(if (root) Modifier.width(itemW) else Modifier.padding(horizontal = 22.dp))
+                        .clickable { onSelect(i) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        items[i],
+                        fontFamily = ScBody,
+                        fontSize = (if (root) 24 else 18).sp,
+                        fontWeight = when {
+                            root && on -> FontWeight.Bold
+                            root -> FontWeight.Medium
+                            on -> FontWeight.Medium
+                            else -> FontWeight.Normal
+                        },
+                        color = if (on) ChordFg else ChordDim,
+                    )
                 }
-                val total = placeables.sumOf { it.width }
-                val bs = mutableListOf<Pair<Float, Float>>()
-                var x = 0
-                placeables.forEach { p ->
-                    bs.add(x.toFloat() to (x + p.width).toFloat())
-                    x += p.width
-                }
-                val result = layout(total, constraints.maxHeight) {
-                    var px = 0
-                    placeables.forEach { p ->
-                        p.placeRelative(px, 0)
-                        px += p.width
-                    }
-                }
-                if (bounds != bs) bounds = bs
-                result
             }
         }
     }
 }
 
-private fun Modifier.graphicsLayerX(x: Float): Modifier = graphicsLayer { translationX = x }
-
 /* ── FretboardDiagram.tsx + render/fretboardModel.ts ─────────────────────── */
-
-private class DotSlot {
-    val x = Animatable(0f)
-    val y = Animatable(0f)
-    val scale = Animatable(1f)
-    val alpha = Animatable(0f)
-}
 
 @Composable
 internal fun ChordFretboardDiagram(
@@ -514,75 +475,45 @@ internal fun ChordFretboardDiagram(
 ) {
     val measurer = rememberTextMeasurer()
     val m = remember(voicing.id, lh, strings, voicing.frets, voicing.position) { fretModel(voicing, strings, lh) }
-    val slots = remember { List(6) { DotSlot() } }
-    var slotsPlaced by remember { mutableStateOf(false) }
-    val stringAlpha = remember { List(6) { Animatable(1f) } }
-    val mutedAlpha = remember { List(6) { Animatable(0f) } }
-    val nutAlpha = remember { Animatable(0f) }
-    val barreX = remember { Animatable(0f) }
-    val barreY = remember { Animatable(0f) }
-    val barreAlpha = remember { Animatable(0f) }
-
+    /* Stateless motion — the CSS-transition model from styles.css rendered
+     * deterministically: the canvas ALWAYS draws the current model; a single
+     * 0→1 progress interpolates from the previous model (dots glide with
+     * cubic-bezier(.3,.8,.25,1) over .34s, nut/strings/muted/barre fade over
+     * .22s). There is no persistent per-dot state, so a cancelled, missed or
+     * out-of-order animation can never leave dots invisible, frozen, or drawn
+     * at stale coordinates outside the board (the old slots bug). */
+    val prev = remember { mutableStateOf<FretModel?>(null) }
+    val glide = remember { Animatable(1f) }
+    val fade = remember { Animatable(1f) }
     LaunchedEffect(m, lh) {
-        for (k in 0..5) {
-            val d = m.dots.getOrNull(k)
-            val s = slots[k]
-            if (d != null) {
-                if (!slotsPlaced) {
-                    s.x.snapTo(d.x); s.y.snapTo(d.y); s.scale.snapTo(1f); s.alpha.snapTo(1f)
-                } else {
-                    launch { s.x.animateTo(d.x, tween(340, easing = GlideEase)) }
-                    launch { s.y.animateTo(d.y, tween(340, easing = GlideEase)) }
-                    launch { s.scale.animateTo(1f, tween(240, easing = EaseCss)) }
-                    launch { s.alpha.animateTo(1f, tween(240, easing = EaseCss)) }
-                }
-            } else {
-                launch { s.scale.animateTo(0.3f, tween(240, easing = EaseCss)) }
-                launch { s.alpha.animateTo(0f, tween(240, easing = EaseCss)) }
-            }
-        }
-        slotsPlaced = true
-        // strings + muted markers fade with the chord
-        m.strings.forEach { st ->
-            launch { stringAlpha[st.index].animateTo(if (st.muted) 0f else 1f, tween(220)) }
-            launch { mutedAlpha[st.index].animateTo(if (st.muted) 0.6f else 0f, tween(220)) }
-        }
-        launch { nutAlpha.animateTo(if (m.nut) 1f else 0f, tween(220)) }
-        // barre pill glides like the dots
-        val b = m.barre
-        if (b != null) {
-            if (barreAlpha.value < 0.05f) { barreX.snapTo(b.x); barreY.snapTo(b.y); barreAlpha.snapTo(1f) }
-            else {
-                launch { barreX.animateTo(b.x, tween(340, easing = GlideEase)) }
-                launch { barreY.animateTo(b.y, tween(340, easing = GlideEase)) }
-                launch { barreAlpha.animateTo(1f, tween(240)) }
-            }
+        val p = prev.value
+        if (p == null || p === m) {
+            glide.snapTo(1f); fade.snapTo(1f); prev.value = m
         } else {
-            launch { barreAlpha.animateTo(0f, tween(240)) }
+            glide.snapTo(0f); fade.snapTo(0f)
+            launch { fade.animateTo(1f, tween(220)) }
+            glide.animateTo(1f, tween(340, easing = GlideEase))
+            prev.value = m
         }
     }
-
     Canvas(modifier) {
         val s = size.width / FretGeo.VIEW_W
-        drawFretboard(
-            m, voicing, strokePx, showNumbers, slots,
-            stringAlpha, mutedAlpha, nutAlpha, barreX, barreY, barreAlpha, s, measurer,
-        )
+        // SVG viewBox overflow is hidden — clip the same way
+        clipRect(0f, 0f, size.width, size.height) {
+            drawFretboard(m, prev.value, glide.value, fade.value, strokePx, showNumbers, s, measurer)
+        }
     }
 }
 
+private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
 private fun DrawScope.drawFretboard(
     m: FretModel,
-    voicing: FretboardVoicing,
+    p: FretModel?,
+    g: Float,
+    f: Float,
     strokePx: Int,
     showNumbers: Boolean,
-    slots: List<DotSlot>,
-    stringAlpha: List<Animatable<Float, androidx.compose.animation.core.AnimationVector1D>>,
-    mutedAlpha: List<Animatable<Float, androidx.compose.animation.core.AnimationVector1D>>,
-    nutAlpha: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
-    barreX: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
-    barreY: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
-    barreAlpha: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
     s: Float,
     measurer: androidx.compose.ui.text.TextMeasurer,
 ) {
@@ -601,9 +532,12 @@ private fun DrawScope.drawFretboard(
             4f * s,
         )
     }
-    // strings + muted markers + names + x/o
+    // strings + muted markers + names + x/o — .st/.mu fade opacity .22s
     m.strings.forEach { st ->
-        val a = stringAlpha[st.index].value
+        val old = p?.strings?.getOrNull(st.index)
+        val newLine = if (st.muted) 0f else 1f
+        val oldLine = if (old != null) (if (old.muted) 0f else 1f) else newLine
+        val a = lerp(oldLine, newLine, f)
         if (a > 0.01f) {
             drawLine(
                 Color(0xFFB5B5B5).copy(alpha = a),
@@ -611,7 +545,9 @@ private fun DrawScope.drawFretboard(
                 strokePx * s,
             )
         }
-        val ma = mutedAlpha[st.index].value
+        val newMu = if (st.muted) 0.6f else 0f
+        val oldMu = if (old != null) (if (old.muted) 0.6f else 0f) else newMu
+        val ma = lerp(oldMu, newMu, f)
         if (ma > 0.01f) {
             drawRect(
                 Color(0xFFA52A2A).copy(alpha = ma),
@@ -623,49 +559,74 @@ private fun DrawScope.drawFretboard(
         val marker = if (st.muted) "x" else if (st.open) "o" else ""
         if (marker.isNotEmpty()) drawTextC(measurer, marker, st.x * s, 98f * s, 34f * s, FontWeight.Normal, ChordFg, center = true)
     }
-    // nut
-    if (nutAlpha.value > 0.01f) {
+    // nut — .nut fade opacity .22s
+    val nutA = lerp(if (p?.nut == true) 1f else 0f, if (m.nut) 1f else 0f, f)
+    if (nutA > 0.01f) {
         drawRoundRect(
-            ChordFg.copy(alpha = nutAlpha.value),
+            ChordFg.copy(alpha = nutA),
             topLeft = Offset((FretGeo.L + 14f) * s, FretGeo.T * s),
             size = Size((FretGeo.W - 28f) * s, 30f * s),
             cornerRadius = CornerRadius(8f * s, 8f * s),
         )
     }
-    // barre pill
+    // barre pill — glides between chords like the dots, fades in/out
     val b = m.barre
-    if (b != null && barreAlpha.value > 0.01f) {
-        translate(barreX.value * s, barreY.value * s) {
-            drawRoundRect(
-                ChordFingerColors[1].copy(alpha = barreAlpha.value),
-                topLeft = Offset(0f, -23f * s),
-                size = Size(b.w * s, 46f * s),
-                cornerRadius = CornerRadius(23f * s, 23f * s),
-            )
-            if (showNumbers) drawTextC(measurer, "1", (b.w / 2f) * s, 10f * s, 30f * s, FontWeight.Bold, Color(0xFF1C1D1F), center = true)
+    val ob = p?.barre
+    if (b != null || ob != null) {
+        val from = ob ?: b
+        val to = b ?: ob
+        val x = lerp(from!!.x, to!!.x, g)
+        val y = lerp(from.y, to.y, g)
+        val w = lerp(from.w, to.w, g)
+        val a = if (b != null) lerp(if (ob != null) 1f else 0f, 1f, g) else lerp(1f, 0f, g)
+        if (a > 0.01f) {
+            translate(x * s, y * s) {
+                drawRoundRect(
+                    ChordFingerColors[1].copy(alpha = a),
+                    topLeft = Offset(0f, -23f * s),
+                    size = Size(w * s, 46f * s),
+                    cornerRadius = CornerRadius(23f * s, 23f * s),
+                )
+                if (showNumbers && b != null) drawTextC(measurer, "1", (w / 2f) * s, 10f * s, 30f * s, FontWeight.Bold, Color(0xFF1C1D1F), center = true)
+            }
         }
     }
-    // six persistent dot slots — dots glide between chords
+    // six persistent dot slots — dots glide between chords; every dot that
+    // exists in the CURRENT model is always drawn (alpha never drops below the
+    // glide progress), so chords can never render half-empty
     for (k in 0..5) {
-        val slot = slots[k]
-        val alpha = slot.alpha.value
-        if (alpha > 0.01f) {
-            val d = m.dots.getOrNull(k)
-            val color = if (d != null && d.finger in 1..4) ChordFingerColors[d.finger - 1] else Color(0xFF888888)
-            translate(slot.x.value * s, slot.y.value * s) {
-                val sc = slot.scale.value
-                scale(sc, sc, pivot = Offset.Zero) {
-                    drawCircle(color.copy(alpha = alpha), FretGeo.DOT_R * s)
-                    if (showNumbers && d != null) {
-                        drawTextC(measurer, d.finger.toString(), 0f, 10f * s, 30f * s, FontWeight.Bold, Color(0xFF1C1D1F), center = true)
-                    }
+        val c = m.dots.getOrNull(k)
+        val o = p?.dots?.getOrNull(k)
+        if (c == null && o == null) continue
+        val from = o ?: c
+        val to = c ?: o
+        val x = lerp(from!!.x, to!!.x, g)
+        val y = lerp(from.y, to.y, g)
+        val a = when {
+            c != null && o == null -> g          // appearing: fade/scale in
+            c == null -> 1f - g                  // gone from the new chord: fade/scale out
+            else -> 1f                           // gliding between chords
+        }
+        if (a <= 0.01f) continue
+        val sc = when {
+            c != null && o == null -> 0.3f + 0.7f * g
+            c == null -> 1f - 0.7f * g
+            else -> 1f
+        }
+        val finger = to.finger
+        val color = if (finger in 1..4) ChordFingerColors[finger - 1] else Color(0xFF888888)
+        translate(x * s, y * s) {
+            scale(sc, sc, pivot = Offset.Zero) {
+                drawCircle(color.copy(alpha = a), FretGeo.DOT_R * s)
+                if (showNumbers && c != null) {
+                    drawTextC(measurer, c.finger.toString(), 0f, 10f * s, 30f * s, FontWeight.Bold, Color(0xFF1C1D1F), center = true)
                 }
             }
         }
     }
-    // fret numbers (left-anchored, like the SVG)
-    m.fretNumbers.forEach { f ->
-        drawTextC(measurer, f.text.toString(), 62f * s, f.y * s, 40f * s, FontWeight.Normal, Color(0xFF9A9A9A), center = false)
+    // fret numbers (left-anchored, like the SVG — instant, no transition)
+    m.fretNumbers.forEach { fn ->
+        drawTextC(measurer, fn.text.toString(), 62f * s, fn.y * s, 40f * s, FontWeight.Normal, Color(0xFF9A9A9A), center = false)
     }
 }
 
@@ -921,6 +882,8 @@ private fun ProgressionView(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             prog.chords.forEachIndexed { k, c ->
+                // key: the card's state follows ITS chord + voicing, not its slot position
+                key(c.displayName, c.voicingIndex) {
                 Box(
                     Modifier.width(136.dp).clip(RoundedCornerShape(14.dp))
                         .background(ChordCardBg)
@@ -946,6 +909,7 @@ private fun ProgressionView(
                     ) {
                         Text("⇄", fontFamily = ScBody, fontSize = 16.sp, color = ChordFg)
                     }
+                }
                 }
             }
         }
