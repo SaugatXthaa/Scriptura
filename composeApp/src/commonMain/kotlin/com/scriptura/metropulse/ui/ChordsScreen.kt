@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -88,6 +89,7 @@ import com.scriptura.metropulse.chords.fretModel
 import com.scriptura.metropulse.chords.getChord
 import com.scriptura.metropulse.chords.notesToPlay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import com.scriptura.metropulse.chords.pianoModel
 import com.scriptura.metropulse.chords.qualityLabel
 import com.scriptura.metropulse.core.ScBody
@@ -133,6 +135,11 @@ fun ChordsScreen(engine: com.scriptura.metropulse.audio.MetronomeEngine, full: B
     var lh by remember { mutableStateOf(false) }
     var nums by remember { mutableStateOf(false) }
     val sound = remember { ChordSound() }
+    /* Leaving the library (tab switch, view change) must release the audio
+     * deterministically — the player owns an AVAudioEngine / AudioTracks and
+     * a GC-collected-but-still-running engine fights the new one for the
+     * output route, which is heard as glitches on the next strums. */
+    DisposableEffect(Unit) { onDispose { sound.stop() } }
 
     Column(
         Modifier.fillMaxSize().background(ChordBg)
@@ -478,12 +485,21 @@ internal fun ChordFretboardDiagram(
     val measurer = rememberTextMeasurer()
     val m = remember(voicing.id, lh, strings, voicing.frets, voicing.position) { fretModel(voicing, strings, lh) }
     /* Stateless motion — the CSS-transition model from styles.css rendered
-     * deterministically: the canvas ALWAYS draws the current model; a single
-     * 0→1 progress interpolates from the previous model (dots glide with
-     * cubic-bezier(.3,.8,.25,1) over .34s, nut/strings/muted/barre fade over
-     * .22s). There is no persistent per-dot state, so a cancelled, missed or
-     * out-of-order animation can never leave dots invisible, frozen, or drawn
-     * at stale coordinates outside the board (the old slots bug). */
+     * deterministically. THE SETTLE GUARANTEE (the recordings' real bug):
+     * the glide/fade animations await the UI frame clock; when the clock is
+     * blocked or the effect is cancelled mid-flight, the old code left the
+     * progress stuck near 0 and the NEW chord's dots stayed invisible
+     * forever ('chords not showing' on every instrument). Two hard
+     * guarantees close that hole:
+     *   1. withTimeoutOrNull + snapTo(1f): a stalled frame clock can delay
+     *      the tween forever, but delay()-based timers are independent of
+     *      the clock, so after ≤700 ms the progress is forced to 1 and the
+     *      model snaps to its final state (the finally also runs on
+     *      cancellation — a superseded animation settles instantly).
+     *   2. drawFretboard paints every dot that exists in the CURRENT model
+     *      at alpha 1 — visibility is never a function of animation
+     *      progress. Worst case the dots pop instead of gliding; they can
+     *      never be invisible, misplaced-forever or half-painted. */
     val prev = remember { mutableStateOf<FretModel?>(null) }
     val glide = remember { Animatable(1f) }
     val fade = remember { Animatable(1f) }
@@ -493,9 +509,15 @@ internal fun ChordFretboardDiagram(
             glide.snapTo(1f); fade.snapTo(1f); prev.value = m
         } else {
             glide.snapTo(0f); fade.snapTo(0f)
-            launch { fade.animateTo(1f, tween(220)) }
-            glide.animateTo(1f, tween(340, easing = GlideEase))
-            prev.value = m
+            try {
+                launch {
+                    withTimeoutOrNull(500) { fade.animateTo(1f, tween(220)) }
+                    fade.snapTo(1f)
+                }
+                withTimeoutOrNull(700) { glide.animateTo(1f, tween(340, easing = GlideEase)) }
+            } finally {
+                glide.snapTo(1f); fade.snapTo(1f); prev.value = m
+            }
         }
     }
     Canvas(modifier) {
@@ -571,7 +593,8 @@ private fun DrawScope.drawFretboard(
             cornerRadius = CornerRadius(8f * s, 8f * s),
         )
     }
-    // barre pill — glides between chords like the dots, fades in/out
+    // barre pill — glides between chords like the dots; the CURRENT barre is
+    // always painted at alpha 1 (visibility never depends on the animation)
     val b = m.barre
     val ob = p?.barre
     if (b != null || ob != null) {
@@ -580,7 +603,7 @@ private fun DrawScope.drawFretboard(
         val x = lerp(from!!.x, to!!.x, g)
         val y = lerp(from.y, to.y, g)
         val w = lerp(from.w, to.w, g)
-        val a = if (b != null) lerp(if (ob != null) 1f else 0f, 1f, g) else lerp(1f, 0f, g)
+        val a = if (b != null) 1f else 1f - g
         if (a > 0.01f) {
             translate(x * s, y * s) {
                 drawRoundRect(
@@ -596,9 +619,12 @@ private fun DrawScope.drawFretboard(
             }
         }
     }
-    // six persistent dot slots — dots glide between chords; every dot that
-    // exists in the CURRENT model is always drawn (alpha never drops below the
-    // glide progress), so chords can never render half-empty
+    // six persistent dot slots — dots glide between chords like the reference's
+    // CSS transform transition. Visibility is NOT animated: every dot of the
+    // CURRENT model is painted at alpha 1 at all times (a mid-flight stall or
+    // a cancelled animation can then only snap positions — never hide chords).
+    // A dot that existed only in the previous model is drawn as a ghost that
+    // fades out with the glide progress — purely cosmetic.
     for (k in 0..5) {
         val c = m.dots.getOrNull(k)
         val o = p?.dots?.getOrNull(k)
@@ -607,15 +633,12 @@ private fun DrawScope.drawFretboard(
         val to = c ?: o
         val x = lerp(from!!.x, to!!.x, g)
         val y = lerp(from.y, to.y, g)
-        val a = when {
-            c != null && o == null -> g          // appearing: fade/scale in
-            c == null -> 1f - g                  // gone from the new chord: fade/scale out
-            else -> 1f                           // gliding between chords
-        }
+        val current = c != null
+        val a = if (current) 1f else 1f - g
         if (a <= 0.01f) continue
         val sc = when {
-            c != null && o == null -> 0.3f + 0.7f * g
-            c == null -> 1f - 0.7f * g
+            current && o == null -> 0.6f + 0.4f * g   // appearing: quick pop-in, never faint
+            !current -> 1f - 0.7f * g                 // leaving: shrink as the ghost fades
             else -> 1f
         }
         val finger = to.finger
@@ -629,9 +652,9 @@ private fun DrawScope.drawFretboard(
             }
         }
     }
-    // fret numbers (left-anchored, like the SVG — instant, no transition)
+    // fret numbers (centred on x=62, like the SVG's textAnchor=middle — instant, no transition)
     m.fretNumbers.forEach { fn ->
-        drawTextC(measurer, fn.text.toString(), 62f * s, fn.y * s, 40f * s, FontWeight.Normal, Color(0xFF9A9A9A), center = false)
+        drawTextC(measurer, fn.text.toString(), 62f * s, fn.y * s, 40f * s, FontWeight.Normal, Color(0xFF9A9A9A), center = true)
     }
 }
 
@@ -672,15 +695,24 @@ private fun PianoDiagram(voicing: PianoVoicing, flat: Boolean, modifier: Modifie
     val prev = remember { mutableStateOf<PianoModel?>(null) }
     val tint = remember { Animatable(1f) }
     val badge = remember { Animatable(1f) }
+    /* Same settle guarantee as the fretboard: a stalled or cancelled
+     * animation can never leave the keyboard between two states — the
+     * finally snaps the transition to its end and repaints. */
     LaunchedEffect(m) {
         val p0 = prev.value
         if (p0 == null || p0 === m) {
             tint.snapTo(1f); badge.snapTo(1f); prev.value = m
         } else {
             tint.snapTo(0f); badge.snapTo(0f)
-            launch { badge.animateTo(1f, tween(220, easing = EaseCss)) }
-            tint.animateTo(1f, tween(250, easing = EaseCss))
-            prev.value = m
+            try {
+                launch {
+                    withTimeoutOrNull(500) { badge.animateTo(1f, tween(220, easing = EaseCss)) }
+                    badge.snapTo(1f)
+                }
+                withTimeoutOrNull(600) { tint.animateTo(1f, tween(250, easing = EaseCss)) }
+            } finally {
+                tint.snapTo(1f); badge.snapTo(1f); prev.value = m
+            }
         }
     }
     Canvas(modifier) {
