@@ -51,6 +51,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -73,6 +74,7 @@ import com.scriptura.metropulse.chords.FretboardVoicing
 import com.scriptura.metropulse.chords.FRET_LINES
 import com.scriptura.metropulse.chords.INSTRUMENTS
 import com.scriptura.metropulse.chords.PianoFinger
+import com.scriptura.metropulse.chords.PianoKeyModel
 import com.scriptura.metropulse.chords.PK
 import com.scriptura.metropulse.chords.PATTERNS
 import com.scriptura.metropulse.chords.PianoModel
@@ -655,6 +657,29 @@ private fun DrawScope.drawTextC(
 private fun PianoDiagram(voicing: PianoVoicing, flat: Boolean, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
     val m = remember(voicing.id, flat) { pianoModel(voicing, flat) }
+    /* Stateless motion for the keyboard — styles.css svg.pk transitions:
+     * rect/text fill+stroke glide over .25s ease and the .bd finger badge
+     * fades over .22s on every chord PROP change (a user tap on the strips,
+     * a voicing cycle, an instrument/key switch). The reference never moves
+     * the keys on its own — and neither do we: only these user-driven model
+     * changes animate. Same stateless model as the fretboard above: the
+     * canvas always draws the CURRENT model and interpolates the colours
+     * from the previous one, so a cancelled or missed animation can never
+     * leave a key stuck in the wrong colour. */
+    val prev = remember { mutableStateOf<PianoModel?>(null) }
+    val tint = remember { Animatable(1f) }
+    val badge = remember { Animatable(1f) }
+    LaunchedEffect(m) {
+        val p0 = prev.value
+        if (p0 == null || p0 === m) {
+            tint.snapTo(1f); badge.snapTo(1f); prev.value = m
+        } else {
+            tint.snapTo(0f); badge.snapTo(0f)
+            launch { badge.animateTo(1f, tween(220, easing = EaseCss)) }
+            tint.animateTo(1f, tween(250, easing = EaseCss))
+            prev.value = m
+        }
+    }
     Canvas(modifier) {
         val s = min(size.width / m.width, size.height / m.height)
         val w = m.width * s
@@ -663,34 +688,42 @@ private fun PianoDiagram(voicing: PianoVoicing, flat: Boolean, modifier: Modifie
         val oy = (size.height - h) / 2f
         translate(ox, oy) {
             clipRect(0f, 0f, w, h) {
-                drawPiano(m, s, measurer)
+                drawPiano(m, prev.value, tint.value, badge.value, s, measurer)
             }
         }
     }
 }
 
-/* The keyboard artwork, 1:1 from PianoDiagram.tsx (viewBox units × s). */
+/* The keyboard artwork, 1:1 from PianoDiagram.tsx (viewBox units × s). The
+ * pressed-key colours and the .bd finger badge interpolate from the previous
+ * model — p == null (first draw) means "no previous chord, draw final state
+ * immediately", exactly like the web where the first mount has no transition. */
 private fun DrawScope.drawPiano(
     m: PianoModel,
+    p: PianoModel?,
+    t: Float,
+    b: Float,
     s: Float,
     measurer: androidx.compose.ui.text.TextMeasurer,
 ) {
     val blue = Color(0xFF3293DC)
     val blueStroke = Color(0xFF2B7FC0)
     val whiteStroke = Color(0xFFCFCFCF)
+    val wasPressed = HashMap<Int, Boolean>()
+    p?.keys?.forEach { k -> wasPressed[k.midi] = k.pressed }
+    fun was(k: PianoKeyModel): Boolean = if (p == null) k.pressed else (wasPressed[k.midi] ?: false)
     fun fingerText(f: PianoFinger?, cx: Float, y: Float, sizePx: Float, color: Color) {
-        val t = when (f) {
+        val txt = when (f) {
             is PianoFinger.L -> "L"
             is PianoFinger.F -> f.n.toString()
             else -> return
         }
-        drawTextC(measurer, t, cx * s, y * s, sizePx * s, FontWeight.Bold, color, center = true)
+        drawTextC(measurer, txt, cx * s, y * s, sizePx * s, FontWeight.Bold, color, center = true)
     }
     m.keys.forEach { k ->
         if (k.white) {
-            val pressed = k.pressed
-            val fill = if (pressed) blue else Color(0xFFFFFFFF)
-            val stroke = if (pressed) blueStroke else whiteStroke
+            val fill = lerp(if (was(k)) blue else Color(0xFFFFFFFF), if (k.pressed) blue else Color(0xFFFFFFFF), t)
+            val stroke = lerp(if (was(k)) blueStroke else whiteStroke, if (k.pressed) blueStroke else whiteStroke, t)
             drawRoundRect(
                 fill,
                 topLeft = Offset((k.x + 1.5f) * s, -14f * s),
@@ -704,20 +737,21 @@ private fun DrawScope.drawPiano(
                 cornerRadius = CornerRadius(10f * s, 10f * s),
                 style = Stroke(3f * s),
             )
-            if (pressed) {
+            // .bd finger badge — opacity .22s
+            val ba = lerp(if (was(k)) 1f else 0f, if (k.pressed) 1f else 0f, b)
+            if (ba > 0.01f) {
                 drawRoundRect(
-                    Color(0xFF0E1A27),
+                    Color(0xFF0E1A27).copy(alpha = ba),
                     topLeft = Offset((k.cx - 25f) * s, (PK.WH - 112f) * s),
                     size = Size(50f * s, 40f * s),
                     cornerRadius = CornerRadius(9f * s, 9f * s),
                 )
-                fingerText(k.finger, k.cx, PK.WH - 83f, 26f, ChordFg)
+                fingerText(k.finger, k.cx, PK.WH - 83f, 26f, ChordFg.copy(alpha = ba))
             }
-            drawTextC(measurer, k.label, k.cx * s, (PK.WH - 26f) * s, 28f * s, FontWeight.Bold, if (pressed) ChordFg else Color(0xFF333333), center = true)
+            drawTextC(measurer, k.label, k.cx * s, (PK.WH - 26f) * s, 28f * s, FontWeight.Bold, lerp(if (was(k)) ChordFg else Color(0xFF333333), if (k.pressed) ChordFg else Color(0xFF333333), t), center = true)
         } else {
-            val pressed = k.pressed
             drawRoundRect(
-                if (pressed) blue else Color(0xFF141414),
+                lerp(if (was(k)) blue else Color(0xFF141414), if (k.pressed) blue else Color(0xFF141414), t),
                 topLeft = Offset(k.x * s, -10f * s),
                 size = Size(PK.BW * s, (PK.BH + 10f) * s),
                 cornerRadius = CornerRadius(8f * s, 8f * s),
@@ -729,14 +763,16 @@ private fun DrawScope.drawPiano(
                 cornerRadius = CornerRadius(8f * s, 8f * s),
                 style = Stroke(3f * s),
             )
-            if (pressed) {
+            // .bd finger badge — opacity .22s
+            val ba = lerp(if (was(k)) 1f else 0f, if (k.pressed) 1f else 0f, b)
+            if (ba > 0.01f) {
                 drawRoundRect(
-                    Color(0xFFF1F3F5),
+                    Color(0xFFF1F3F5).copy(alpha = ba),
                     topLeft = Offset((k.cx - 22f) * s, (PK.BH - 104f) * s),
                     size = Size(44f * s, 36f * s),
                     cornerRadius = CornerRadius(8f * s, 8f * s),
                 )
-                fingerText(k.finger, k.cx, PK.BH - 77f, 24f, Color(0xFF111111))
+                fingerText(k.finger, k.cx, PK.BH - 77f, 24f, Color(0xFF111111).copy(alpha = ba))
             }
             drawTextC(measurer, k.label, k.cx * s, (PK.BH - 30f) * s, 22f * s, FontWeight.Bold, ChordFg, center = true)
         }
@@ -882,8 +918,12 @@ private fun ProgressionView(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             prog.chords.forEachIndexed { k, c ->
-                // key: the card's state follows ITS chord + voicing, not its slot position
-                key(c.displayName, c.voicingIndex) {
+                // web keys the cards by SLOT (key={k}) — a voicing cycle or a
+                // key/pattern/instrument switch re-renders the card IN PLACE
+                // so the mini diagram GLIDES to the new shape like the
+                // reference; keying by chord+voicing remounts the card, which
+                // kills the animation (dots snap instead of gliding)
+                key(k) {
                 Box(
                     Modifier.width(136.dp).clip(RoundedCornerShape(14.dp))
                         .background(ChordCardBg)
