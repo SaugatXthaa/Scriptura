@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
@@ -425,14 +426,31 @@ private fun Strip(items: List<String>, active: Int, root: Boolean, label: String
                 }
             }
         }
-        // drag settle: pick the item nearest the centre — Strip.tsx pointerup handler
+        // drag settle: pick the item nearest the centre ONLY when a real USER
+        // drag ends — Strip.tsx pointerup handler, 1:1. LazyListState reports
+        // DragInteraction for finger drags only; the entry jump and the
+        // active-item glide are PROGRAMMATIC scrolls and emit nothing, so they
+        // can never leak a phantom select and flip the chord on their own (the
+        // "it changes chords by itself when I open the section" bug: the old
+        // isScrollInProgress collector also fired after programmatic glides,
+        // and with an estimated-width first jump it picked the NEIGHBOUR item
+        // and switched the chord with no touch at all). A fling keeps moving
+        // after the finger lifts, so the pick waits for the scroll to settle
+        // before choosing the item nearest the centre — the same moment the
+        // web reference commits its pointerup choice. Taps keep going through
+        // the item onClick; nothing selects itself, ever.
         LaunchedEffect(items) {
-            snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-                if (!scrolling && placed && !programmatic) {
-                    val mid = viewportPx / 2f
-                    val best = listState.layoutInfo.visibleItemsInfo
-                        .minByOrNull { abs((it.offset + it.size / 2f) - mid) }?.index
-                    if (best != null && best != activeRef.value) selectRef.value(best)
+            listState.interactionSource.interactions.collect { interaction ->
+                if (interaction is DragInteraction.Stop) {
+                    if (listState.isScrollInProgress) {
+                        snapshotFlow { listState.isScrollInProgress }.first { !it }
+                    }
+                    if (placed && !programmatic) {
+                        val mid = viewportPx / 2f
+                        val best = listState.layoutInfo.visibleItemsInfo
+                            .minByOrNull { abs((it.offset + it.size / 2f) - mid) }?.index
+                        if (best != null && best != activeRef.value) selectRef.value(best)
+                    }
                 }
             }
         }
