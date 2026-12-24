@@ -20,15 +20,18 @@ import kotlinx.coroutines.sync.withLock
 
 class ChordSound {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /* Renders run on a SINGLE LANE of the Default pool. One offline strum is
+     * heavy DSP (a few hundred ms of FFT convolution + synthesis on a phone);
+     * letting every chord flip land its render on all worker cores starved
+     * the UI frame clock — Compose animations (the diagram glide!) froze
+     * mid-flight and strums audibly lagged and glitched. One lane keeps the
+     * renders FIFO-ordered and serialised, and leaves every other core free
+     * for the main thread, so the diagram always animates and audio always
+     * plays back smoothly no matter how fast the user flips chords. */
+    private val renderLane = @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class) Dispatchers.Default.limitedParallelism(1)
     private val audio = ChordAudioEngine()
     private val player = ChordVoicePlayer()
     private val mutex = Mutex()
-    /* the engine's pluck LRU and render state are NOT thread-safe: two
-     * renders racing (a preload landing while the user taps another chord)
-     * corrupt the shared LinkedHashMap. Renders are CPU-bound offline work
-     * of a few hundred ms, so serialising them is safe and the per-chord
-     * cache keeps repeat taps instant. */
-    private val renderMutex = Mutex()
     private val cache = LinkedHashMap<String, Deferred<StereoPcm>>()
 
     private fun key(instrument: String, notes: List<Int>) = "$instrument|${notes.joinToString(",")}"
@@ -39,7 +42,7 @@ class ChordSound {
         scope.launch {
             mutex.withLock {
                 if (cache.containsKey(k)) return@withLock
-                cache[k] = scope.async { renderMutex.withLock { audio.render(instrument, notes) } }
+                cache[k] = scope.async(renderLane) { audio.render(instrument, notes) }
                 while (cache.size > 8) { val first = cache.keys.first(); cache.remove(first) }
             }
         }
@@ -50,7 +53,7 @@ class ChordSound {
         scope.launch {
             val pcm = mutex.withLock {
                 cache[k]?.let { return@withLock it }
-                val d = scope.async { renderMutex.withLock { audio.render(instrument, notes) } }
+                val d = scope.async(renderLane) { audio.render(instrument, notes) }
                 cache[k] = d
                 while (cache.size > 8) { val first = cache.keys.first(); cache.remove(first) }
                 d

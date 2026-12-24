@@ -584,7 +584,10 @@ private fun DrawScope.drawFretboard(
         if (a > 0.01f) {
             translate(x * s, y * s) {
                 drawRoundRect(
-                    ChordFingerColors[1].copy(alpha = a),
+                    /* FINGER_COLORS[1] — the zip keys colours by FINGER NUMBER,
+                     * so finger 1 = #ffa733 orange; our list is finger-1-zero-
+                     * based, hence [0] (using [1] painted the barre magenta) */
+                    ChordFingerColors[0].copy(alpha = a),
                     topLeft = Offset(0f, -23f * s),
                     size = Size(w * s, 46f * s),
                     cornerRadius = CornerRadius(23f * s, 23f * s),

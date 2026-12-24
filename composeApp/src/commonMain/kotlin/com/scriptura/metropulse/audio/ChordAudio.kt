@@ -215,7 +215,7 @@ internal class Fft(private val n: Int) {
     }
 }
 
-internal class FftConvolver(private val ir: FloatArray, private val fftSize: Int = 4096) {
+internal class FftConvolver(private val ir: FloatArray, private val fftSize: Int = 8192) {
     private val hop = fftSize / 2
     private val nIrBlocks = ((ir.size + hop - 1) / hop).coerceAtLeast(1)
     private val fft = Fft(fftSize)
