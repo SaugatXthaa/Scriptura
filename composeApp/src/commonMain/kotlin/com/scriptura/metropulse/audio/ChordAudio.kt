@@ -238,7 +238,20 @@ internal class FftConvolver(private val ir: FloatArray, private val fftSize: Int
      *  for each of them — nOut x nIrBlocks forward 4096-pt FFTs per strum.
      *  Measured on the JVM bench: guitar 1131 -> 222 ms, piano 1432 -> 397 ms
      *  (phones were worse — strums audibly lagged behind taps). Identical
-     *  arithmetic, identical audio. */
+     *  arithmetic, identical audio.
+     *
+     *  v1.43.0 — THE RECORDINGS' AUDIO GLITCH, root-caused: the output
+     *  blocks were ASSIGNED (out[i] = acc[i]), not overlap-ADDED. Input
+     *  blocks advance by hop (4096) but each block's inverse FFT spans the
+     *  full fftSize (8192) — its second half lands in the NEXT block's
+     *  span, so the assignment OVERWROTE the previous block's tail with the
+     *  next block's head: every 4096 samples (~10.8 Hz) the reverb signal
+     *  lost the whole convolution history of the preceding input blocks and
+     *  jumped. That periodic discontinuity rode under every strum of every
+     *  instrument on BOTH platforms (commonMain) — the "static / crackle on
+     *  every chord" of the recordings. The classic overlap-add += is the
+     *  textbook fix; verified against a direct naive convolution to 1e-3
+     *  (ChordAudioConvolverTest). */
     fun process(input: FloatArray): FloatArray {
         val outLen = input.size + ir.size
         val out = FloatArray(outLen)
@@ -269,7 +282,9 @@ internal class FftConvolver(private val ir: FloatArray, private val fftSize: Int
             }
             fft.transform(accRe, accIm, inverse = true)
             val copy = min(fftSize, outLen - oStart)
-            for (i in 0 until copy) out[oStart + i] = accRe[i].toFloat()
+            // overlap-ADD: consecutive output spans overlap by fftSize-hop;
+            // the previous block's second half must accumulate, never overwrite
+            for (i in 0 until copy) out[oStart + i] += accRe[i].toFloat()
         }
         return out
     }
@@ -533,6 +548,43 @@ class ChordAudioEngine(private val sr: Int = SAMPLE_RATE) {
         val right = FloatArray(node.size)
         for (i in node.indices) { left[i] = node[i] + wetL[i]; right[i] = node[i] + wetR[i] }
         Compressor().process(left, right)
+
+        /* v1.43.0 glitch fixes, applied to the finished stereo mix:
+         *
+         * 1. PEAK GUARD — the summed strums (six plucks at 40 ms spacing +
+         *    sub oscillators + the room send) reach |peak| > 1.0 on full
+         *    chords. iOS Float32 buffers go to the DAC unguarded: samples
+         *    beyond ±1.0 hard-clip on the device output and every chord
+         *    attack is heard as crackle/distortion. Normalising the few
+         *    chords that peak above 0.95 is inaudible as a loudness change
+         *    but makes clipping impossible (Android's float→16-bit clamp
+         *    stops flat-topping for the same reason).
+         * 2. MASTER TAIL FADE — the render ends at bus length (last pluck +
+         *    1200 ms), where the room tail is still a hair above zero; the
+         *    buffer then ends (or is recycled by the player) and that last
+         *    non-zero sample steps to silence. A 240 ms linear fade to an
+         *    exact zero ends EVERY rendered strum on true silence, so every
+         *    buffer boundary — natural end, voice recycle, stop() — is
+         *    click-free by construction. */
+        var peak = 0.0f
+        for (i in left.indices) {
+            val a = if (abs(left[i]) > abs(right[i])) abs(left[i]) else abs(right[i])
+            if (a > peak) peak = a
+        }
+        if (peak > 0.95f) {
+            val k = 0.95f / peak
+            for (i in left.indices) { left[i] = (left[i] * k); right[i] = (right[i] * k) }
+        }
+        val tailN = min(left.size, (sr * 0.24).toInt())
+        if (tailN > 1) {
+            val s0 = left.size - tailN
+            for (i in 0 until tailN) {
+                // linear 1 → 0 INCLUSIVE: the very last sample is an exact 0,
+                // so no buffer boundary can ever step from non-zero to silence
+                val g = (tailN - 1 - i).toFloat() / (tailN - 1).toFloat()
+                left[s0 + i] *= g; right[s0 + i] *= g
+            }
+        }
         return StereoPcm(left, right, sr)
     }
 }

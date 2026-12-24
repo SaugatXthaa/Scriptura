@@ -21,6 +21,7 @@ import platform.AVFAudio.AVAudioPCMFormatFloat32
 import platform.AVFAudio.AVAudioPlayerNode
 import platform.Foundation.NSError
 import kotlin.concurrent.Volatile
+import kotlin.time.TimeSource
 
 /* iOS chord player — AVAudioEngine + a PERSISTENT POOL of AVAudioPlayerNodes.
  * One player instance is shared by every instrument (guitar / bass / ukulele /
@@ -44,13 +45,26 @@ import kotlin.concurrent.Volatile
  * it again ~500 ms later — each attach/connect/detach on a RUNNING engine
  * reconfigures the mixer mid-render and that churn is heard as clicks, and
  * it also meant a session of strums grew and shrank the graph hundreds of
- * times. The pool does the opposite: six voices are wired ONCE (they double
- * as the silent anchor that keeps the graph non-empty for the engine's whole
- * life), and a strum only STOPs its voice (cutting that voice's own previous
- * ring, never the other voices — so taps and Play Loop strums still layer
- * exactly like the reference audio graph), play()s it and scheduleBuffer()s
- * the new PCM. Six voices = six simultaneously ringing strums before the
- * oldest is recycled, matching the layering of the reference implementation.
+ * times. The pool does the opposite: sixteen voices are wired ONCE (they
+ * double as the silent anchor that keeps the graph non-empty for the
+ * engine's whole life).
+ *
+ * v1.43.0 — the recordings still glitched with the 6-voice pool because a
+ * recycled voice was STOP()ed mid-ring: stop() truncates the waveform at
+ * an arbitrary sample and that discontinuity IS a click. With only six
+ * voices and 2.0-3.2 s strum buffers, any strumming faster than one chord
+ * per ~2 seconds recycled a STILL-RINGING voice, so nearly every Play Loop
+ * chord and every quick tap cut one voice hard. The fix mirrors the web
+ * reference (strum.ts never stops a ringing source — each buffer simply
+ * rings to its baked-in fade-out): a strum takes a FREE voice whenever one
+ * exists (sixteen voices ≈ 50 s of layered strums — the reference's own
+ * ceiling is far lower) and only when ALL voices are ringing does it
+ * recycle the one that finishes FIRST (already inside its baked fade-out,
+ * the cut is near-silent). The new buffer is also scheduled BEFORE play()
+ * (stop → schedule → play), so the node never renders a silent gap between
+ * play() and the first sample. Each strum's PCM additionally ends in an
+ * exact-zero master fade (ChordAudio), so every buffer boundary — natural
+ * end, recycle cut, route switch — lands on silence.
  *
  * Engine lifecycle mirrors the metronome engine (working on devices since
  * v1.32.0): the engine object, the format and the pool are created LAZILY on
@@ -86,13 +100,19 @@ actual class ChordVoicePlayer actual constructor() {
         )!!
     }
 
-    /* Six strum voices, wired once and reused round-robin for the player's
-     * whole life. Wiring the pool BEFORE the first start keeps the engine
-     * graph permanently non-empty — the voices are the crash anchor. */
-    private val voiceCount = 6
+    /* Sixteen strum voices, wired once and reused for the player's whole
+     * life. Wiring the pool BEFORE the first start keeps the engine graph
+     * permanently non-empty — the voices are the crash anchor. Sixteen
+     * ringing strums ≈ 50 s of layering before the oldest (fade-out tail)
+     * voice is ever recycled. */
+    private val voiceCount = 16
     private val voices: List<AVAudioPlayerNode> by lazy { List(voiceCount) { AVAudioPlayerNode() } }
     private val wired = BooleanArray(voiceCount)
-    private var nextVoice = 0
+    /* Monotonic deadline (seconds) at which each voice's scheduled buffer
+     * finishes — a voice is FREE once now ≥ busyUntil[i]. */
+    private val busyUntil = DoubleArray(voiceCount)
+    private val bootMark = TimeSource.Monotonic.markNow()
+    private fun nowSec(): Double = bootMark.elapsedNow().inWholeMilliseconds / 1000.0
     @Volatile private var graphReady = false
 
     /* attach → connect (→ mainMixerNode, which also materialises the
@@ -158,14 +178,32 @@ actual class ChordVoicePlayer actual constructor() {
                 val l = channels[0] ?: return@withLock
                 val r = channels[1] ?: return@withLock
                 for (i in 0 until pcm.frames) { l[i] = pcm.left[i]; r[i] = pcm.right[i] }
-                /* round-robin the voices: stop() cuts only THIS voice's
-                 * previous ring, the other five keep ringing — strums layer */
-                val v = voices[nextVoice]
-                nextVoice = (nextVoice + 1) % voiceCount
+                /* Voice selection — the anti-click rule: a RINGING voice is
+                 * never stopped while a free voice exists (stop() cuts the
+                 * waveform mid-sample and that discontinuity is heard as a
+                 * click; the web reference never stops a ringing source
+                 * either). Only when every voice is ringing do we recycle
+                 * the one that finishes first — it is already inside its
+                 * baked-in fade-out tail, so the cut lands on near-silence. */
+                val now = nowSec()
+                var pick = -1
+                for (i in 0 until voiceCount) {
+                    if (busyUntil[i] <= now) { pick = i; break }
+                }
+                if (pick < 0) {
+                    var oldest = 0
+                    for (i in 1 until voiceCount) if (busyUntil[i] < busyUntil[oldest]) oldest = i
+                    pick = oldest
+                }
+                busyUntil[pick] = now + pcm.frames / SAMPLE_RATE.toDouble()
+                val v = voices[pick]
                 try {
+                    /* stop → schedule → play: scheduleBuffer BEFORE play so
+                     * the node's first rendered sample is the buffer's first
+                     * sample (play-then-schedule left a short silent gap). */
                     v.stop()
-                    v.play()
                     v.scheduleBuffer(buf, atTime = null, options = 0uL, completionHandler = null)
+                    v.play()
                 } catch (_: Exception) {}
             }
         }
@@ -174,7 +212,10 @@ actual class ChordVoicePlayer actual constructor() {
     actual fun stop() {
         scope.launch {
             mutex.withLock {
-                voices.forEach { v -> try { v.stop() } catch (_: Exception) {} }
+                voices.forEachIndexed { i, v ->
+                    try { v.stop() } catch (_: Exception) {}
+                    busyUntil[i] = 0.0
+                }
                 if (graphReady) { try { engine.stop() } catch (_: Exception) {} }
             }
         }
