@@ -48,7 +48,7 @@ class ChordAudioConvolverTest {
         assertMatchesNaive(x2, h2, 256, 1e-4f)
         // single sample IR tail beyond the last full block
         val x3 = FloatArray(1025) { r.nextFloat() - 0.5f }
-        val h3 = FloatArray(129) { (r.nextFloat() - 0.5f) * 0.2f }
+        val h3 = FloatArray(129) { r.nextFloat() - 0.5f }
         assertMatchesNaive(x3, h3, 512, 1e-3f)
     }
 
