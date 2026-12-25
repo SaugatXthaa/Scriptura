@@ -1347,8 +1347,9 @@ private fun ScPauseSolidGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color
     }
 }
 
-/* chord diagram for the popup — the native chord library engine (the zip
- * port): the same guitar voicings and diagram artwork as the Chords tab */
+/* chord diagram for the popup — the chord library engine from the uploaded
+ * chord-library-kmp zip (package com.chordlib): the same guitar voicings and
+ * diagram artwork the Chords section renders, in its upright orientation. */
 @Composable
 private fun ChordDiagramPopup(chord: String) {
     val parsed = parseChordSymbol(chord)
@@ -1362,11 +1363,17 @@ private fun ChordDiagramPopup(chord: String) {
         return
     }
     val (root, quality) = parsed
-    val rootPc = com.scriptura.metropulse.chords.SHARP.indexOf(root)
-    val voicings = if (rootPc < 0) emptyList() else remember(chord) {
-        com.scriptura.metropulse.chords.getChord(
-            com.scriptura.metropulse.chords.ChordInstrumentId.GUITAR, rootPc, quality,
-        ).voicings.filterIsInstance<com.scriptura.metropulse.chords.FretboardVoicing>()
+    val rootPc = com.chordlib.model.MusicTheory.SHARP.indexOf(root)
+    val library by androidx.compose.runtime.produceState<com.chordlib.data.ChordLibrary?>(null) {
+        value = com.chordlib.data.ChordLibCache.get()
+    }
+    val voicings = remember(rootPc, quality, library) {
+        if (rootPc < 0 || library == null) emptyList()
+        else runCatching {
+            library!!.chord(
+                com.chordlib.model.Instrument.GUITAR, rootPc, quality,
+            ).voicings.filterIsInstance<com.chordlib.model.FretboardVoicing>()
+        }.getOrDefault(emptyList())
     }
     if (voicings.isEmpty()) {
         Text(
@@ -1388,7 +1395,20 @@ private fun ChordDiagramPopup(chord: String) {
         val w = 200.dp
         val h = w * 780f / 600f
         Box(Modifier.width(w).height(h)) {
-            ChordLibraryDiagram(voicing = v, modifier = Modifier.fillMaxSize())
+            // the diagram's own dark artwork, upright — tap feedback is off
+            // (no onStrum/onPluck callbacks) so the popup stays read-only
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.chordlib.ui.LocalChordColors provides com.chordlib.ui.ChordColors(),
+                com.chordlib.ui.LocalSideways provides false,
+            ) {
+                com.chordlib.ui.FretboardDiagram(
+                    instrument = com.chordlib.model.Instrument.GUITAR,
+                    voicing = v,
+                    leftHanded = false,
+                    showNumbers = false,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         if (voicings.size > 1) {
             Spacer(Modifier.height(8.dp))
@@ -1432,18 +1452,6 @@ private fun parseChordSymbol(chord: String): Pair<String, String>? {
     val suffix = m.groupValues[2].trim()
     val quality = SUFFIX_TO_QUALITY[suffix] ?: return null
     return root to quality
-}
-
-/** The Chords tab's fretboard diagram, reused inside the song popup. */
-@Composable
-private fun ChordLibraryDiagram(voicing: com.scriptura.metropulse.chords.FretboardVoicing, modifier: Modifier = Modifier) {
-    ChordFretboardDiagram(
-        voicing = voicing,
-        strings = com.scriptura.metropulse.chords.FRET_CONFIG.getValue(com.scriptura.metropulse.chords.ChordInstrumentId.GUITAR).strings,
-        strokePx = com.scriptura.metropulse.chords.FRET_CONFIG.getValue(com.scriptura.metropulse.chords.ChordInstrumentId.GUITAR).strokePx,
-        lh = false, showNumbers = false,
-        modifier = modifier,
-    )
 }
 
 /* ── chord-above-lyric rendering ─────────────────────────────────────────

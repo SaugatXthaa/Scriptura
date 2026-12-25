@@ -1,0 +1,216 @@
+package com.chordlib.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.chordlib.audio.ChordAudioEngine
+import com.chordlib.data.ChordLibrary
+import com.chordlib.model.Instrument
+import com.chordlib.model.MusicTheory
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ChordPickerScreen(
+    library: ChordLibrary,
+    engine: ChordAudioEngine,
+    instrument: Instrument,
+    onInstrument: (Instrument) -> Unit,
+    flat: Boolean,
+    onFlat: () -> Unit,
+    leftHanded: Boolean,
+    onLeftHanded: () -> Unit,
+    showNumbers: Boolean,
+    onNumbers: () -> Unit,
+) {
+    val colors = LocalChordColors.current
+    var root by remember { mutableIntStateOf(0) }
+    var qualityKey by remember { mutableStateOf("maj") }
+    var voicingIndex by remember { mutableIntStateOf(0) }
+
+    val qualities = remember(instrument) { MusicTheory.qualityKeys(instrument) }
+    val quality = if (qualityKey in qualities) qualityKey else "maj"
+    val voicings = library.chord(instrument, root, quality).voicings
+    val count = voicings.size
+    val index = voicingIndex.coerceAtMost(count - 1).coerceAtLeast(0)
+    val voicing = voicings.getOrNull(index)
+
+    val go by rememberUpdatedState { d: Int ->
+        if (count > 0) {
+            voicingIndex = (index + d + count) % count
+        }
+        Unit
+    }
+    val play = { if (voicing != null) engine.strum(instrument, voicing.playOrder) }
+
+    LaunchedEffect(instrument, voicing) { if (voicing != null) engine.prewarm(instrument, voicing.playOrder) }
+
+    BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight()) {
+        val contentHeight = maxOf(maxHeight, 592.dp)
+        val rootWidth = minOf(maxWidth * 0.2f, 96.dp)
+        Column(Modifier.verticalScroll(rememberScrollState()).height(contentHeight)) {
+            Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(72.dp).height(44.dp)) {
+                    if (instrument != Instrument.PIANO) {
+                        GlyphButton(
+                            if (leftHanded) "LH" else "RH", "Left or right handed", 17.sp, colors.dim, onLeftHanded,
+                            Modifier.size(72.dp, 44.dp).padding(start = 22.dp), Alignment.CenterStart,
+                        )
+                    }
+                }
+                Label("Chord library", 20.sp, colors.foreground, Modifier.weight(1f), FontWeight.Medium)
+                GlyphButton(
+                    if (flat) "♯" else "♭", "Switch sharps and flats", 26.sp, colors.foreground, onFlat,
+                    Modifier.size(72.dp, 44.dp).padding(end = 22.dp), Alignment.CenterEnd,
+                )
+            }
+            InstrumentTabs(instrument) {
+                onInstrument(it)
+                voicingIndex = 0
+            }
+
+            val roots = (if (flat) MusicTheory.FLAT else MusicTheory.SHARP).map(MusicTheory::prettyNote)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+            ChordStrip(roots, root, { root = it; voicingIndex = 0 }, "Root note", 67) { i ->
+                val on = i == root
+                Label(
+                    roots[i], 32.sp, if (on) colors.foreground else colors.dim, Modifier.width(rootWidth),
+                    if (on) FontWeight.Bold else FontWeight.Medium,
+                )
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+            val labels = remember(qualities) { qualities.map(MusicTheory::qualityLabel) }
+            ChordStrip(labels, qualities.indexOf(quality), { qualityKey = qualities[it]; voicingIndex = 0 }, "Chord type", 61) { i ->
+                val on = qualities[i] == quality
+                Label(
+                    labels[i], 24.sp, if (on) colors.foreground else colors.dim, Modifier.padding(horizontal = 22.dp),
+                    if (on) FontWeight.Medium else FontWeight.Normal,
+                )
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+
+            // Stage: swipe left or right to change voicing.
+            Box(
+                Modifier.fillMaxWidth().weight(1f).heightIn(min = 260.dp).pointerInput(Unit) {
+                    var total = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { total = 0f },
+                        onDragEnd = { if (kotlin.math.abs(total) > 45.dp.toPx()) go(if (total < 0) 1 else -1) },
+                    ) { change, amount ->
+                        total += amount
+                        change.consume()
+                    }
+                }
+            ) {
+                Column(Modifier.fillMaxWidth().fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        if (voicing == null) {
+                            Label("No playable shape for this chord.", 18.sp, colors.dim, Modifier.padding(40.dp))
+                        } else {
+                            val size = if (instrument == Instrument.PIANO) {
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                            } else {
+                                Modifier.fillMaxWidth(0.88f).wrapContentWidth().widthIn(max = 360.dp)
+                            }
+                            ChordDiagram(
+                                instrument, voicing, flat, leftHanded, showNumbers, size,
+                                onStrum = play, onPluck = { engine.pluck(instrument, it) },
+                            )
+                        }
+                    }
+                    if (voicing != null) {
+                        val names = if (flat) MusicTheory.FLAT else MusicTheory.SHARP
+                        val chordQuality = MusicTheory.quality(quality)
+                        val have = voicing.midiNotes.map { it % 12 }.toSet()
+                        val gone = chordQuality.names.filterIndexed { i, _ -> (root + chordQuality.intervals[i]) % 12 !in have }
+                        Label(
+                            "Notes: " + voicing.playOrder.joinToString(" ") { names[it % 12] } +
+                                if (gone.isEmpty()) "" else " · leaves out " + gone.joinToString(), 15.sp, colors.dim,
+                        )
+                    }
+                    Label(
+                        voicing?.let { "${it.label} • ${index + 1} of $count" }.orEmpty(), 15.sp, colors.dim,
+                        Modifier.heightIn(min = 22.dp).padding(bottom = 6.dp), align = TextAlign.Center,
+                    )
+                }
+                if (count > 1) {
+                    GlyphButton("‹", "Previous voicing", 34.sp, colors.dim, { go(-1) }, Modifier.align(Alignment.BottomStart).size(60.dp, 34.dp))
+                    GlyphButton("›", "Next voicing", 34.sp, colors.dim, { go(1) }, Modifier.align(Alignment.BottomEnd).size(60.dp, 34.dp))
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(76.dp)) {
+                    Box(
+                        Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(colors.button)
+                            .clickable(onClick = play).semantics { contentDescription = "Play chord" },
+                        contentAlignment = Alignment.Center,
+                    ) { SpeakerIcon() }
+                }
+                val dot = if (count > 9) 12.dp else 18.dp
+                FlowRow(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    repeat(count) { i ->
+                        Box(
+                            Modifier.size(dot).clip(CircleShape)
+                                .background(if (i == index) colors.foreground else colors.inactiveDot)
+                                .clickable { voicingIndex = i }
+                                .semantics { contentDescription = "Voicing ${i + 1}" }
+                        )
+                    }
+                }
+                Box(Modifier.width(76.dp), contentAlignment = Alignment.CenterEnd) {
+                    Box(
+                        Modifier.size(62.dp).clip(RoundedCornerShape(18.dp))
+                            .background(if (showNumbers) colors.handOn else colors.background)
+                            .clickable(onClick = onNumbers).semantics { contentDescription = "Show finger numbers" },
+                        contentAlignment = Alignment.Center,
+                    ) { HandIcon() }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,113 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
+package com.chordlib.audio
+
+import com.scriptura.metropulse.audio.audioPreparePlayback
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCObjectVar
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.get
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.set
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import platform.AVFAudio.AVAudioEngine
+import platform.AVFAudio.AVAudioFormat
+import platform.AVFAudio.AVAudioPCMBuffer
+import platform.AVFAudio.AVAudioPCMFormatFloat32
+import platform.AVFAudio.AVAudioPlayerNode
+import platform.Foundation.NSError
+import kotlin.time.TimeSource
+
+/* iOS actual of the chord player: AVAudioEngine + a persistent pool of eight
+ * AVAudioPlayerNodes wired ONCE in init (attach → connect → mainMixerNode)
+ * BEFORE the engine's first start — the graph is never empty and never
+ * mutated afterwards, so no strum can hit the empty-graph ObjC exception and
+ * no attach/detach churn can click (the same discipline as the metronome and
+ * the old chord player).
+ *
+ * Every call shape here is byte-for-byte the shape the app's proven iOS audio
+ * code uses (ChordVoicePlayer.ios.kt / AudioRouting.ios.kt — compiled and
+ * device-verified in v1.41..v1.43): positional connect, commonFormat AVAudioFormat,
+ * memScoped NSError handling for startAndReturnError / session activation through
+ * the shared audioPreparePlayback() helper (Bluetooth-aware, never opens the mic),
+ * stop → schedule → play ordering, options as a ULong cinterop.
+ * options = 1uL is AVAudioPlayerNodeBufferInterrupts (0x1): a reused node's new
+ * buffer replaces its queued one; the 8-node rotation only reuses a node after
+ * its whole pool cycle. */
+actual class PcmAudioPlayer actual constructor() {
+    private val engine = AVAudioEngine()
+    // the mixer wants float samples: 44100 Hz mono float32, non-interleaved
+    private val format = AVAudioFormat(
+        commonFormat = AVAudioPCMFormatFloat32,
+        sampleRate = SAMPLE_RATE.toDouble(),
+        channels = 1u,
+        interleaved = false,
+    )!!
+    private val nodes = List(8) { AVAudioPlayerNode() }
+    private val mutex = Mutex()
+
+    /* Anti-click voice selection (the app's proven chord-player discipline):
+     * a RINGING voice is never stopped while a free voice exists — stop()
+     * cuts the waveform mid-sample and that discontinuity is heard as a
+     * click. Only when every voice rings do we recycle the one that finishes
+     * first (already inside the mix's baked-in sustain tail). */
+    private val bootMark = TimeSource.Monotonic.markNow()
+    private val busyUntil = DoubleArray(nodes.size)
+    private fun nowSec(): Double = bootMark.elapsedNow().inWholeMilliseconds / 1000.0
+
+    private fun pickVoice(durationSec: Double): Int {
+        for (i in nodes.indices) if (busyUntil[i] <= nowSec()) return i.also { busyUntil[it] = nowSec() + durationSec }
+        var oldest = 0
+        for (i in 1 until nodes.size) if (busyUntil[i] < busyUntil[oldest]) oldest = i
+        busyUntil[oldest] = nowSec() + durationSec
+        return oldest
+    }
+
+    init {
+        for (node in nodes) {
+            engine.attachNode(node)
+            engine.connect(node, engine.mainMixerNode, format)
+        }
+    }
+
+    private fun startEngine(): Boolean = memScoped {
+        val err = alloc<ObjCObjectVar<NSError?>>()
+        try { engine.startAndReturnError(err.ptr) } catch (_: Exception) { false }
+    }
+
+    actual fun prepare() {
+        // the app's shared playback session activation (category + active,
+        // route watchers) — the exact helper the metronome and audio-bible
+        // streamer use; safe to call repeatedly
+        audioPreparePlayback()
+        if (engine.running) return
+        try {
+            if (!startEngine()) engine.stop()
+        } catch (_: Exception) {}
+    }
+
+    actual fun play(pcm: ShortArray, sampleRate: Int) = mutex.withLock {
+        prepare()
+        if (!engine.running || pcm.isEmpty()) return@withLock
+        // a zero-length buffer would raise an ObjC exception inside AVAudioPCMBuffer
+        val buffer = AVAudioPCMBuffer(format, pcm.size.toUInt()) ?: return@withLock
+        buffer.frameLength = pcm.size.toUInt()
+        val samples = buffer.floatChannelData?.get(0) ?: return@withLock
+        for (i in pcm.indices) samples[i] = pcm[i] / 32768f
+        val node = nodes[pickVoice(pcm.size / SAMPLE_RATE.toDouble())]
+        try {
+            node.stop()
+            node.scheduleBuffer(buffer, atTime = null, options = 1uL, completionHandler = null)
+            node.play()
+        } catch (_: Exception) {}
+    }
+
+    actual fun stopAll() = nodes.forEach { try { it.stop() } catch (_: Exception) {} }
+
+    actual fun release() {
+        stopAll()
+        try { engine.stop() } catch (_: Exception) {}
+    }
+}
