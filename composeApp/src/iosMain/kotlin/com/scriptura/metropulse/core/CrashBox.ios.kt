@@ -38,8 +38,17 @@ private val FOREGROUND_STAGES = setOf("boot", "boot-ui", "compose", "active", "u
  * memory. None of those are app faults, and the old verdict falsely blamed
  * the re-sign on every single launch. Only an EARLY silent death is
  * diagnostic (signature page-hash enforcement / launch failure): the session
- * must have been alive shorter than this to earn the full forensic banner. */
-private const val EARLY_DEATH_MS = 15_000L
+ * must have been alive shorter than this to earn the full forensic banner.
+ *
+ * v1.48.0: 15 s → 60 s. The online codesigning kill lands "within 20 s of
+ * reconnecting to the internet" (the airplane-mode experiment's own wording)
+ * — the 15 s window swallowed the kills that happened at 15-20 s+ and the
+ * user saw the app die with NO report at all, reading as "it just crashes".
+ * A foreground kill with healthy memory and no exception/signal stays an
+ * external kill at ANY uptime in this window; a user swipe-away is not
+ * affected (backgrounding writes the "suspended" stage first, which exits
+ * this branch), and LiveContainer guests are filtered above. */
+private const val EARLY_DEATH_MS = 60_000L
 
 @OptIn(ExperimentalNativeApi::class)
 actual object CrashBox {

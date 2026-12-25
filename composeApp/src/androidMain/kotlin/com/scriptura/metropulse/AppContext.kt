@@ -42,5 +42,8 @@ class MetroApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppContext.init(this)
+        // crash black box BEFORE any UI — uncaught-exception capture + the
+        // 1 Hz heartbeat that makes every process death explainable in-app
+        com.scriptura.metropulse.core.CrashBox.install()
     }
 }
