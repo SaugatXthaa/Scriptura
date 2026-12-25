@@ -1,17 +1,13 @@
 package com.chordlib.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -24,28 +20,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.chordlib.audio.ChordAudioEngine
 import com.chordlib.data.ChordLibrary
 import com.chordlib.model.Instrument
+import com.scriptura.metropulse.core.ScBackHandler
 
-/** Entry point for every platform. */
+/* Entry point for every platform.
+ *
+ * Theme (user request): the chord library NO LONGER carries its own
+ * Light/Dark toggle — it follows the App Theme selected in the Themes
+ * section: [dark] comes from the app root (the same state the Settings
+ * "Light/Dark" chips write, persisted in `sc_theme`), so light mode styles
+ * the whole library AND the diagrams, and dark mode does the same.
+ *
+ * The bottom footer (Light · Sideways · Chords · Progressions) is REMOVED:
+ * Progressions now lives in the top tab row after Piano (LibraryTabs) and
+ * the diagram orientation (Sideways/Vertical) moved beside the ♯/♭ button
+ * in the chords header. A ScBackHandler walks Progressions back to the
+ * chords view via the system back gesture / iOS edge swipe, matching the
+ * in-app back icon. */
 @Composable
-fun ChordLibraryApp(modifier: Modifier = Modifier) {
-    val systemDark = isSystemInDarkTheme()
-    var dark by remember { mutableStateOf(systemDark) }
+fun ChordLibraryApp(modifier: Modifier = Modifier, dark: Boolean) {
     val colors = if (dark) ChordColors() else LightChordColors
     var sideways by remember { mutableStateOf(true) }
     CompositionLocalProvider(LocalChordColors provides colors, LocalSideways provides sideways) {
-        ChordLibraryContent(modifier, dark, { dark = !dark }) { sideways = !sideways }
+        ChordLibraryContent(modifier, sideways) { sideways = !sideways }
     }
 }
 
 @Composable
-private fun ChordLibraryContent(modifier: Modifier, dark: Boolean, onToggleTheme: () -> Unit, onToggleLayout: () -> Unit) {
-    val colors = LocalChordColors.current
+private fun ChordLibraryContent(modifier: Modifier, sideways: Boolean, onToggleLayout: () -> Unit) {
     val library by produceState<ChordLibrary?>(null) { value = ChordLibrary.load() }
     val engine = remember { ChordAudioEngine() }
     DisposableEffect(engine) { onDispose { engine.release() } }
@@ -56,8 +61,14 @@ private fun ChordLibraryContent(modifier: Modifier, dark: Boolean, onToggleTheme
     var leftHanded by remember { mutableStateOf(false) }
     var showNumbers by remember { mutableStateOf(false) }
 
+    // side back gesture / system back: Progressions → chords section, the
+    // same walk the in-app back icon performs (registered DEEPER than the
+    // host screen's handler, so it pops first)
+    ScBackHandler(enabled = !chordsView) { chordsView = true }
+
     Box(
-        modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.safeDrawing),
+        modifier.fillMaxSize().background(LocalChordColors.current.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.TopCenter,
     ) {
         val loaded = library ?: return@Box
@@ -68,34 +79,15 @@ private fun ChordLibraryContent(modifier: Modifier, dark: Boolean, onToggleTheme
                         loaded, engine, instrument, { instrument = it },
                         flat, { flat = !flat }, leftHanded, { leftHanded = !leftHanded },
                         showNumbers, { showNumbers = !showNumbers },
+                        sideways, onToggleLayout,
+                        onOpenProgressions = { chordsView = false },
                     )
                 } else {
-                    ProgressionScreen(loaded, engine, instrument, { instrument = it }, flat, leftHanded, showNumbers)
-                }
-            }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
-            Row(Modifier.fillMaxWidth().height(52.dp)) {
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().clickable(onClick = onToggleTheme),
-                    contentAlignment = Alignment.Center,
-                ) { Label(if (dark) "☀ Light" else "☾ Dark", 16.sp, colors.dim) }
-                if (instrument != Instrument.PIANO) {
-                    Box(
-                        Modifier.weight(1f).fillMaxHeight().clickable(onClick = onToggleLayout),
-                        contentAlignment = Alignment.Center,
-                    ) { Label(if (LocalSideways.current) "↕ Upright" else "↔ Sideways", 16.sp, colors.dim) }
-                }
-                listOf("Chords" to true, "Progressions" to false).forEach { (title, isChords) ->
-                    val on = chordsView == isChords
-                    Box(
-                        Modifier.weight(1f).fillMaxHeight().clickable { chordsView = isChords },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Label(
-                            title, 16.sp, if (on) colors.accent else colors.dim,
-                            weight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                        )
-                    }
+                    ProgressionScreen(
+                        loaded, engine, instrument, { instrument = it },
+                        flat, leftHanded, showNumbers,
+                        onBackToChords = { chordsView = true },
+                    )
                 }
             }
         }

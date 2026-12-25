@@ -385,7 +385,7 @@ fun App() {
                                         )
                                     }
                                     AppTab.SONGS -> SongsScreen(store, dark)
-                                    AppTab.GUITAR -> GuitarScreen(guitarView, tunerController, engine, settings)
+                                    AppTab.GUITAR -> GuitarScreen(guitarView, tunerController, engine, settings, dark)
                                 }
                             }
                         }

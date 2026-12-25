@@ -59,6 +59,9 @@ fun ChordPickerScreen(
     onLeftHanded: () -> Unit,
     showNumbers: Boolean,
     onNumbers: () -> Unit,
+    sideways: Boolean,
+    onToggleSideways: () -> Unit,
+    onOpenProgressions: () -> Unit,
 ) {
     val colors = LocalChordColors.current
     var root by remember { mutableIntStateOf(0) }
@@ -86,8 +89,11 @@ fun ChordPickerScreen(
         val contentHeight = maxOf(maxHeight, 592.dp)
         val rootWidth = minOf(maxWidth * 0.2f, 96.dp)
         Column(Modifier.verticalScroll(rememberScrollState()).height(contentHeight)) {
-            Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(72.dp).height(44.dp)) {
+            // Header (user request): the diagram orientation toggle moved from
+            // the removed bottom footer to sit right beside the ♯/♭ switcher —
+            // and "Upright" is renamed "Vertical". LH/RH stays on the left.
+            Box(Modifier.fillMaxWidth().height(56.dp)) {
+                Box(Modifier.width(72.dp).height(44.dp).align(Alignment.CenterStart)) {
                     if (instrument != Instrument.PIANO) {
                         GlyphButton(
                             if (leftHanded) "LH" else "RH", "Left or right handed", 17.sp, colors.dim, onLeftHanded,
@@ -95,15 +101,33 @@ fun ChordPickerScreen(
                         )
                     }
                 }
-                Label("Chord library", 20.sp, colors.foreground, Modifier.weight(1f), FontWeight.Medium)
-                GlyphButton(
-                    if (flat) "♯" else "♭", "Switch sharps and flats", 26.sp, colors.foreground, onFlat,
-                    Modifier.size(72.dp, 44.dp).padding(end = 22.dp), Alignment.CenterEnd,
-                )
+                Label("Chord library", 20.sp, colors.foreground, Modifier.align(Alignment.Center), FontWeight.Medium)
+                Row(
+                    Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (instrument != Instrument.PIANO) {
+                        GlyphButton(
+                            if (sideways) "↕ Vertical" else "↔ Sideways", "Vertical or sideways diagrams",
+                            15.sp, colors.dim, onToggleSideways,
+                            Modifier.size(width = 104.dp, height = 44.dp),
+                        )
+                    }
+                    GlyphButton(
+                        if (flat) "♯" else "♭", "Switch sharps and flats", 26.sp, colors.foreground, onFlat,
+                        Modifier.size(72.dp, 44.dp).padding(end = 8.dp), Alignment.CenterEnd,
+                    )
+                }
             }
-            InstrumentTabs(instrument) {
-                onInstrument(it)
-                voicingIndex = 0
+            // Top tab row: Guitar · Bass · Ukulele · Piano · Progressions — the
+            // same sliding behaviour as the chord-note strips (LibraryTabs).
+            LibraryTabs(instrument, chordsView = true) { i ->
+                if (i < 4) {
+                    onInstrument(Instrument.entries[i])
+                    voicingIndex = 0
+                } else {
+                    onOpenProgressions()
+                }
             }
 
             val roots = (if (flat) MusicTheory.FLAT else MusicTheory.SHARP).map(MusicTheory::prettyNote)
@@ -140,7 +164,8 @@ fun ChordPickerScreen(
                 }
             ) {
                 Column(Modifier.fillMaxWidth().fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    // the diagram sits a little lower inside the stage (user request)
+                    Box(Modifier.fillMaxWidth().weight(1f).padding(top = 24.dp), contentAlignment = Alignment.Center) {
                         if (voicing == null) {
                             Label("No playable shape for this chord.", 18.sp, colors.dim, Modifier.padding(40.dp))
                         } else {

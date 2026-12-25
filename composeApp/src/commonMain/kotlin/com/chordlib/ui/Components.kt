@@ -2,15 +2,13 @@ package com.chordlib.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,23 +51,27 @@ internal fun GlyphButton(
     contentAlignment = alignment,
 ) { Label(text, size, color) }
 
+/* The library's top tab row: the four instruments followed by Progressions
+ * (user: "move this progression in top after piano same sliding like chords
+ * notes"). Rendered with the same sliding strip mechanics as the root-note
+ * and chord-type strips — drag to slide, tap to pick, the active tab is
+ * centred — so Progressions slides exactly like the chord notes do. */
 @Composable
-fun InstrumentTabs(instrument: Instrument, onInstrument: (Instrument) -> Unit) {
+internal fun LibraryTabs(instrument: Instrument, chordsView: Boolean, onPick: (Int) -> Unit) {
     val colors = LocalChordColors.current
-    Row(
-        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Instrument.entries.forEach {
-            val on = it == instrument
-            Pill(
-                it.label,
-                background = if (on) colors.accent else colors.pill,
-                color = if (on) colors.onAccent else colors.dim,
-                onClick = { onInstrument(it) },
-                modifier = Modifier.weight(1f),
+    val items = remember { Instrument.entries.map { it.label } + "Progressions" }
+    val active = if (chordsView) Instrument.entries.indexOf(instrument) else items.lastIndex
+    ChordStrip(items, active, onPick, "Instrument", 48) { i ->
+        val on = i == active
+        Box(
+            Modifier.padding(horizontal = 2.dp).height(40.dp).clip(RoundedCornerShape(20.dp))
+                .background(if (on) colors.accent else colors.pill)
+                .padding(horizontal = 18.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Label(
+                items[i], 15.sp, if (on) colors.onAccent else colors.dim,
                 weight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                horizontal = 0,
             )
         }
     }

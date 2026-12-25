@@ -35,13 +35,25 @@ actual class PcmAudioPlayer actual constructor() {
             track.release()
             return
         }
+        /* ONE-SHOT GUARANTEE (user: "make it play only once, it's playing in
+         * loop"): a MODE_STATIC AudioTrack loops its buffer on some OS
+         * versions / OEM builds when the head reaches the end while still
+         * PLAYING, unless looping is explicitly disabled. loopCount = 0
+         * pins the documented play-exactly-once semantics for every strum,
+         * pluck and sound-icon press on every device, for all instruments. */
+        runCatching { track.setLoopPoints(0, pcm.size, 0) }
         synchronized(lock) {
             while (active.size >= MAX_TRACKS) active.removeAt(0).release()
             active.add(track)
             track.play()
         }
         handler.postDelayed({
-            synchronized(lock) { if (active.remove(track)) track.release() }
+            synchronized(lock) {
+                if (active.remove(track)) {
+                    runCatching { track.stop() } // belt and braces: never leave a track playing
+                    track.release()
+                }
+            }
         }, pcm.size * 1000L / sampleRate + 100)
     }
 

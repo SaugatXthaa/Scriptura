@@ -53,6 +53,7 @@ fun ProgressionScreen(
     flat: Boolean,
     leftHanded: Boolean,
     showNumbers: Boolean,
+    onBackToChords: () -> Unit,
 ) {
     val colors = LocalChordColors.current
     var keyPitchClass by remember { mutableIntStateOf(0) }
@@ -78,10 +79,21 @@ fun ProgressionScreen(
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
-            Label("Progressions", 20.sp, colors.foreground, weight = FontWeight.Medium)
+        // Header: back icon in the top-left corner returns to the chords
+        // section (user request) — the same walk the side back gesture does
+        // (ScBackHandler in ChordLibraryContent).
+        Box(Modifier.fillMaxWidth().height(56.dp)) {
+            GlyphButton(
+                "‹", "Back to chords", 34.sp, colors.foreground, onBackToChords,
+                Modifier.size(72.dp, 44.dp).padding(start = 22.dp), Alignment.CenterStart,
+            )
+            Label("Progressions", 20.sp, colors.foreground, Modifier.align(Alignment.Center), FontWeight.Medium)
         }
-        InstrumentTabs(instrument, onInstrument)
+        // Top tab row shared with the chords view; Progressions stays selected
+        // here and an instrument tap switches the progression's instrument.
+        LibraryTabs(instrument, chordsView = false) { i ->
+            if (i < 4) onInstrument(Instrument.entries[i])
+        }
         val names = if (flat) MusicTheory.FLAT else MusicTheory.SHARP
         ChipRow(names.map(MusicTheory::prettyNote), keyPitchClass) { keyPitchClass = it }
         ChipRow(Progressions.PATTERNS.map { it.label }, Progressions.PATTERNS.indexOf(pattern)) {

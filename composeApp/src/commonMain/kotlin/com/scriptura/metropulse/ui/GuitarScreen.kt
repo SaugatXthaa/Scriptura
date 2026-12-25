@@ -36,6 +36,7 @@ fun GuitarScreen(
     tunerController: TunerController,
     engine: MetronomeEngine,
     settings: SettingsStore,
+    dark: Boolean,
 ) {
     // NO scripturaTheme(true) here anymore — the Guitar tab (tuner, chords,
     // metronome) follows the App Theme selected in Settings like every other
@@ -73,7 +74,7 @@ fun GuitarScreen(
                 "chords" -> Box(
                     Modifier.fillMaxSize().navigationBarsPadding()
                         .then(if (full) Modifier else Modifier.padding(bottom = 68.dp)),
-                ) { ChordsScreen(engine = engine, full = full, onToggleFull = { full = !full }) }
+                ) { ChordsScreen(engine = engine, full = full, onToggleFull = { full = !full }, dark = dark) }
                 "metronome" -> MetronomeScreen(engine, settings, full = full, onToggleFull = { full = !full })
                 else -> TunerScreen(tunerController, engine, settings)
             }

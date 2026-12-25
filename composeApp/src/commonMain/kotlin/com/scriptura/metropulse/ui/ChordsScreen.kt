@@ -27,9 +27,17 @@ import com.chordlib.ui.ChordLibraryApp
  * audio. The old native chord implementation (metropulse.chords +
  * ChordAudio/ChordVoicePlayer + ChordsScreen) was removed completely. */
 @Composable
-fun ChordsScreen(engine: com.scriptura.metropulse.audio.MetronomeEngine, full: Boolean = false, onToggleFull: () -> Unit = {}) {
+fun ChordsScreen(
+    engine: com.scriptura.metropulse.audio.MetronomeEngine,
+    full: Boolean = false,
+    onToggleFull: () -> Unit = {},
+    dark: Boolean = true,
+) {
+    // dark flows from the App root (the Themes section's state, persisted in
+    // `sc_theme`) — the library no longer carries its own Light/Dark toggle
     ChordLibraryApp(
-        Modifier.fillMaxSize()
+        dark = dark,
+        modifier = Modifier.fillMaxSize()
             .then(if (full) Modifier.padding(bottom = 100.dp) else Modifier),
     )
 }
