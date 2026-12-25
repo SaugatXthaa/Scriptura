@@ -10,6 +10,11 @@ import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.set
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import platform.AVFAudio.AVAudioEngine
@@ -47,6 +52,11 @@ actual class PcmAudioPlayer actual constructor() {
     )!!
     private val nodes = List(8) { AVAudioPlayerNode() }
     private val mutex = Mutex()
+    /* strums are scheduled asynchronously on this scope (the exact shape of
+     * the app's proven iOS chord player) — the non-suspend play() entry hands
+     * the work to a coroutine where the suspending Mutex.withLock is legal */
+    private val crashGuard = CoroutineExceptionHandler { _, _ -> }
+    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob() + crashGuard)
 
     /* Anti-click voice selection (the app's proven chord-player discipline):
      * a RINGING voice is never stopped while a free voice exists — stop()
@@ -88,20 +98,27 @@ actual class PcmAudioPlayer actual constructor() {
         } catch (_: Exception) {}
     }
 
-    actual fun play(pcm: ShortArray, sampleRate: Int) = mutex.withLock {
-        prepare()
-        if (!engine.running || pcm.isEmpty()) return@withLock
-        // a zero-length buffer would raise an ObjC exception inside AVAudioPCMBuffer
-        val buffer = AVAudioPCMBuffer(format, pcm.size.toUInt()) ?: return@withLock
-        buffer.frameLength = pcm.size.toUInt()
-        val samples = buffer.floatChannelData?.get(0) ?: return@withLock
-        for (i in pcm.indices) samples[i] = pcm[i] / 32768f
-        val node = nodes[pickVoice(pcm.size / SAMPLE_RATE.toDouble())]
-        try {
-            node.stop()
-            node.scheduleBuffer(buffer, atTime = null, options = 1uL, completionHandler = null)
-            node.play()
-        } catch (_: Exception) {}
+    actual fun play(pcm: ShortArray, sampleRate: Int) {
+        if (pcm.isEmpty()) return
+        scope.launch {
+            mutex.withLock {
+                prepare()
+                if (!engine.running) return@withLock
+                // a zero-length buffer would raise an ObjC exception inside AVAudioPCMBuffer
+                val buffer = AVAudioPCMBuffer(format, pcm.size.toUInt()) ?: return@withLock
+                buffer.frameLength = pcm.size.toUInt()
+                val samples = buffer.floatChannelData?.get(0) ?: return@withLock
+                for (i in pcm.indices) samples[i] = pcm[i] / 32768f
+                val node = nodes[pickVoice(pcm.size / SAMPLE_RATE.toDouble())]
+                try {
+                    /* stop → schedule → play: scheduleBuffer BEFORE play so the
+                     * node's first rendered sample is the buffer's first sample */
+                    node.stop()
+                    node.scheduleBuffer(buffer, atTime = null, options = 1uL, completionHandler = null)
+                    node.play()
+                } catch (_: Exception) {}
+            }
+        }
     }
 
     actual fun stopAll() = nodes.forEach { try { it.stop() } catch (_: Exception) {} }
