@@ -136,7 +136,7 @@ actual class PcmAudioPlayer actual constructor() {
                         buffer,
                         atTime = null,
                         options = 0uL, // plain one-shot schedule — no loop flag, nothing queued
-                        completionHandler = { _ ->
+                        completionHandler = {
                             // net 2: the instant this buffer's data has been
                             // played back, unschedule everything — nothing can
                             // replay. Skipped when a newer strum recycled the
