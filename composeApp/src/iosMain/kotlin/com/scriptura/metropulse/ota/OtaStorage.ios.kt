@@ -2,6 +2,8 @@
 
 package com.scriptura.metropulse.ota
 
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.engine.darwin.Darwin
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSData
 import platform.Foundation.NSDocumentDirectory
