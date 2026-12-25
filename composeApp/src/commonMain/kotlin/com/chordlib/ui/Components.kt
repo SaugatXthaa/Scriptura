@@ -1,10 +1,12 @@
 package com.chordlib.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -19,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,16 +54,41 @@ internal fun GlyphButton(
     contentAlignment = alignment,
 ) { Label(text, size, color) }
 
-/* The library's top tab row: the four instruments followed by Progressions
- * (user: "move this progression in top after piano same sliding like chords
- * notes"). Rendered with the same sliding strip mechanics as the root-note
- * and chord-type strips — drag to slide, tap to pick, the active tab is
- * centred — so Progressions slides exactly like the chord notes do. */
+/** Clear, always-visible header pill (user: "use a clear and visible text
+ *  for vertical/side way and also for LH/RH in top left corner"): the
+ *  handedness and diagram-orientation controls read as real buttons now —
+ *  full words, foreground colour, pill background + border — instead of the
+ *  old dim "RH"/"↕ Vertical" shorthand that merged into the title. */
 @Composable
-internal fun LibraryTabs(instrument: Instrument, chordsView: Boolean, onPick: (Int) -> Unit) {
+internal fun HeaderChip(text: String, description: String, width: Dp, onClick: () -> Unit) {
     val colors = LocalChordColors.current
-    val items = remember { Instrument.entries.map { it.label } + "Progressions" }
-    val active = if (chordsView) Instrument.entries.indexOf(instrument) else items.lastIndex
+    Box(
+        Modifier.width(width).height(36.dp).clip(RoundedCornerShape(18.dp))
+            .background(colors.pill)
+            .border(1.dp, colors.line, RoundedCornerShape(18.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) { Label(text, 13.sp, colors.foreground, weight = FontWeight.SemiBold) }
+}
+
+/* The library's top tab row (user: "move this progression in top after piano
+ * same sliding like chords notes"). In the CHORDS view the four instruments
+ * are followed by Progressions; the PROGRESSION view shows the instruments
+ * ONLY — no Progressions tab inside its own section (user request) — and the
+ * chip of the CURRENT instrument is the selected one, so opening progressions
+ * with the guitar picked highlights Guitar here too ("when user presses the
+ * guitar then select the guitar in tab also"). Rendered with the same sliding
+ * strip mechanics as the root-note and chord-type strips — drag to slide,
+ * tap to pick, the active tab is centred. */
+@Composable
+internal fun LibraryTabs(instrument: Instrument, showProgressions: Boolean, onPick: (Int) -> Unit) {
+    val colors = LocalChordColors.current
+    val items = remember(showProgressions) {
+        if (showProgressions) Instrument.entries.map { it.label } + "Progressions"
+        else Instrument.entries.map { it.label }
+    }
+    val active = Instrument.entries.indexOf(instrument)
     ChordStrip(items, active, onPick, "Instrument", 48) { i ->
         val on = i == active
         Box(

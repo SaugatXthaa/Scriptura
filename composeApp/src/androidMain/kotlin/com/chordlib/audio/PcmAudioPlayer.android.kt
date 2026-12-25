@@ -28,24 +28,33 @@ actual class PcmAudioPlayer actual constructor() {
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build()
             )
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .setBufferSizeInBytes(pcm.size * 2)
+            /* ONE-SHOT GUARANTEE, STRUCTURAL THIS TIME (user: "the strumming
+             * sound is looping for all instruments", recording 12-25 shows the
+             * strum repeating byte-identical every 1.85 s — exactly the buffer
+             * length): MODE_STATIC tracks replay their static buffer on
+             * several OS versions / OEM builds when the head reaches the end,
+             * and setLoopPoints(0, size, 0) did not stop it on the reported
+             * devices. MODE_STREAM cannot loop AT ALL: the PCM is written
+             * once, the framework renders exactly what is streamed, and when
+             * the stream drains the track renders silence until it is stopped
+             * below — there is no static buffer to wrap around. */
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .setBufferSizeInBytes(minBufferSize(sampleRate))
             .build()
-        if (track.write(pcm, 0, pcm.size) != pcm.size) {
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
             track.release()
             return
         }
-        /* ONE-SHOT GUARANTEE (user: "make it play only once, it's playing in
-         * loop"): a MODE_STATIC AudioTrack loops its buffer on some OS
-         * versions / OEM builds when the head reaches the end while still
-         * PLAYING, unless looping is explicitly disabled. loopCount = 0
-         * pins the documented play-exactly-once semantics for every strum,
-         * pluck and sound-icon press on every device, for all instruments. */
-        runCatching { track.setLoopPoints(0, pcm.size, 0) }
+        track.play()
+        val written = track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
+        if (written != pcm.size) {
+            runCatching { track.stop() }
+            track.release()
+            return
+        }
         synchronized(lock) {
             while (active.size >= MAX_TRACKS) active.removeAt(0).release()
             active.add(track)
-            track.play()
         }
         handler.postDelayed({
             synchronized(lock) {
@@ -54,8 +63,13 @@ actual class PcmAudioPlayer actual constructor() {
                     track.release()
                 }
             }
-        }, pcm.size * 1000L / sampleRate + 100)
+        }, pcm.size * 1000L / sampleRate + 250)
     }
+
+    private fun minBufferSize(sampleRate: Int): Int = maxOf(
+        4096,
+        AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT),
+    )
 
     actual fun stopAll() {
         synchronized(lock) {

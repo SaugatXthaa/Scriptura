@@ -35,7 +35,9 @@ private class StripMetrics(val width: Int, val centers: List<Float>, val widths:
     fun offsetFor(index: Int) = width / 2f - centers[index]
 }
 
-/** Horizontal selector: the active item is centred; drag to slide, tap to pick. */
+/** Horizontal selector: the active item is centred; a drag only PANS the
+ *  strip left/right (clamped to the item range, never selects — user
+ *  request), a tap picks. */
 @Composable
 fun ChordStrip(
     items: List<String>,
@@ -95,17 +97,31 @@ fun ChordStrip(
                 if (!moved) {
                     val x = down.position.x - offset.value
                     val hit = m.centers.indices.firstOrNull { abs(m.centers[it] - x) <= m.widths[it] / 2f }
-                    if (hit != null) select(hit)
+                    if (hit != null) {
+                        select(hit)
+                        // tapping the already-active item recentres it after a peek pan
+                        if (hit == currentActive) {
+                            scope.launch {
+                                offset.animateTo(m.offsetFor(hit), tween(Motion.STRIP_MS, easing = Motion.ease))
+                            }
+                        }
+                    }
                 } else {
-                    val released = offset.value + dx
-                    val best = m.centers.indices.minByOrNull { abs(m.centers[it] + released - m.width / 2f) }
-                        ?: currentActive
+                    /* SLIDING IS SLIDING ONLY (user request: "when user slide
+                     * these root notes and major/minors left and right don't
+                     * select automatically, make it only slide left and
+                     * right"): a drag pans the strip freely, clamped to the
+                     * item range, and NEVER selects — the previous behaviour
+                     * picked the item nearest the centre on release, so a mere
+                     * slide switched the root note / chord type (retargeting
+                     * the diagram and its animation) without a deliberate tap.
+                     * Selection now comes ONLY from a tap. */
+                    val released = (offset.value + dx)
+                        .coerceIn(m.offsetFor(m.centers.lastIndex), m.offsetFor(0))
                     scope.launch {
                         offset.snapTo(released)
                         drag = 0f
-                        offset.animateTo(m.offsetFor(best), tween(Motion.STRIP_MS, easing = Motion.ease))
                     }
-                    select(best)
                 }
             }
         },

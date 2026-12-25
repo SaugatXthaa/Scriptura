@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,9 +39,19 @@ import kotlin.time.TimeSource
  * memScoped NSError handling for startAndReturnError / session activation through
  * the shared audioPreparePlayback() helper (Bluetooth-aware, never opens the mic),
  * stop → schedule → play ordering, options as a ULong cinterop.
- * options = 1uL is AVAudioPlayerNodeBufferInterrupts (0x1): a reused node's new
- * buffer replaces its queued one; the 8-node rotation only reuses a node after
- * its whole pool cycle. */
+ *
+ * ONE-SHOT GUARANTEE (user: "the strumming sound is looping for all
+ * instruments"; the 12-25 recording shows every strum repeating
+ * byte-identical every 1.85 s — exactly the buffer length — with no UI
+ * activity, and repeats of different strums stacking on top of each other).
+ * The replay is killed STRUCTURALLY now, three independent nets:
+ *  1. options = 0 (plain schedule-and-play-once; the node is stopped first,
+ *     so its queue is empty and nothing can queue behind).
+ *  2. the completion handler stops the node the moment its data has been
+ *     played back — unscheduling everything, so nothing can restart it.
+ *  3. a delayed stop (buffer length + 250 ms) as the final net.
+ * The per-node generation counter keeps nets 2 and 3 from cutting a NEWER
+ * strum that recycled the same voice. */
 actual class PcmAudioPlayer actual constructor() {
     private val engine = AVAudioEngine()
     // the mixer wants float samples: 44100 Hz mono float32, non-interleaved
@@ -65,6 +76,7 @@ actual class PcmAudioPlayer actual constructor() {
      * first (already inside the mix's baked-in sustain tail). */
     private val bootMark = TimeSource.Monotonic.markNow()
     private val busyUntil = DoubleArray(nodes.size)
+    private val generation = IntArray(nodes.size)
     private fun nowSec(): Double = bootMark.elapsedNow().inWholeMilliseconds / 1000.0
 
     private fun pickVoice(durationSec: Double): Int {
@@ -94,6 +106,7 @@ actual class PcmAudioPlayer actual constructor() {
         audioPreparePlayback()
         if (engine.running) return
         try {
+            engine.prepare() // pre-build the render graph before start (the zip's proven init order)
             if (!startEngine()) engine.stop()
         } catch (_: Exception) {}
     }
@@ -101,6 +114,8 @@ actual class PcmAudioPlayer actual constructor() {
     actual fun play(pcm: ShortArray, sampleRate: Int) {
         if (pcm.isEmpty()) return
         scope.launch {
+            var voice = -1
+            var myGen = 0
             mutex.withLock {
                 prepare()
                 if (!engine.running) return@withLock
@@ -109,14 +124,36 @@ actual class PcmAudioPlayer actual constructor() {
                 buffer.frameLength = pcm.size.toUInt()
                 val samples = buffer.floatChannelData?.get(0) ?: return@withLock
                 for (i in pcm.indices) samples[i] = pcm[i] / 32768f
-                val node = nodes[pickVoice(pcm.size / SAMPLE_RATE.toDouble())]
+                val idx = pickVoice(pcm.size / SAMPLE_RATE.toDouble())
+                val node = nodes[idx]
+                myGen = ++generation[idx]
+                voice = idx
                 try {
                     /* stop → schedule → play: scheduleBuffer BEFORE play so the
                      * node's first rendered sample is the buffer's first sample */
                     node.stop()
-                    node.scheduleBuffer(buffer, atTime = null, options = 1uL, completionHandler = null)
+                    node.scheduleBuffer(
+                        buffer,
+                        atTime = null,
+                        options = 0uL, // plain one-shot schedule — no loop flag, nothing queued
+                        completionHandler = { _ ->
+                            // net 2: the instant this buffer's data has been
+                            // played back, unschedule everything — nothing can
+                            // replay. Skipped when a newer strum recycled the
+                            // voice (its own nets are live).
+                            if (generation[idx] == myGen) runCatching { node.stop() }
+                        },
+                    )
                     node.play()
                 } catch (_: Exception) {}
+            }
+            if (voice >= 0) {
+                // net 3: even if the completion handler never fires, kill the
+                // voice shortly after its buffer has fully rendered
+                val node = nodes[voice]
+                val idx = voice
+                delay(pcm.size * 1000L / SAMPLE_RATE + 250)
+                if (generation[idx] == myGen) runCatching { node.stop() }
             }
         }
     }

@@ -89,10 +89,13 @@ fun ProgressionScreen(
             )
             Label("Progressions", 20.sp, colors.foreground, Modifier.align(Alignment.Center), FontWeight.Medium)
         }
-        // Top tab row shared with the chords view; Progressions stays selected
-        // here and an instrument tap switches the progression's instrument.
-        LibraryTabs(instrument, chordsView = false) { i ->
-            if (i < 4) onInstrument(Instrument.entries[i])
+        // Top tab row: the four instruments ONLY — the Progressions tab is
+        // NOT shown inside its own section (user request) — and the chip of
+        // the CURRENT instrument is the selected one, so opening progressions
+        // with the guitar picked highlights Guitar here too. An instrument
+        // tap switches the progression's instrument.
+        LibraryTabs(instrument, showProgressions = false) { i ->
+            onInstrument(Instrument.entries[i])
         }
         val names = if (flat) MusicTheory.FLAT else MusicTheory.SHARP
         ChipRow(names.map(MusicTheory::prettyNote), keyPitchClass) { keyPitchClass = it }

@@ -89,39 +89,41 @@ fun ChordPickerScreen(
         val contentHeight = maxOf(maxHeight, 592.dp)
         val rootWidth = minOf(maxWidth * 0.2f, 96.dp)
         Column(Modifier.verticalScroll(rememberScrollState()).height(contentHeight)) {
-            // Header (user request): the diagram orientation toggle moved from
-            // the removed bottom footer to sit right beside the ♯/♭ switcher —
-            // and "Upright" is renamed "Vertical". LH/RH stays on the left.
-            Box(Modifier.fillMaxWidth().height(56.dp)) {
-                Box(Modifier.width(72.dp).height(44.dp).align(Alignment.CenterStart)) {
-                    if (instrument != Instrument.PIANO) {
-                        GlyphButton(
-                            if (leftHanded) "LH" else "RH", "Left or right handed", 17.sp, colors.dim, onLeftHanded,
-                            Modifier.size(72.dp, 44.dp).padding(start = 22.dp), Alignment.CenterStart,
-                        )
-                    }
-                }
-                Label("Chord library", 20.sp, colors.foreground, Modifier.align(Alignment.Center), FontWeight.Medium)
-                Row(
-                    Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (instrument != Instrument.PIANO) {
-                        GlyphButton(
-                            if (sideways) "↕ Vertical" else "↔ Sideways", "Vertical or sideways diagrams",
-                            15.sp, colors.dim, onToggleSideways,
-                            Modifier.size(width = 104.dp, height = 44.dp),
-                        )
-                    }
-                    GlyphButton(
-                        if (flat) "♯" else "♭", "Switch sharps and flats", 26.sp, colors.foreground, onFlat,
-                        Modifier.size(72.dp, 44.dp).padding(end = 8.dp), Alignment.CenterEnd,
+            /* Header (user request): the diagram-orientation chip sits BETWEEN
+             * the "Chord library" title and the ♯/♭ switcher — the old
+             * right-aligned 104+72 dp row could overlap the centred title on
+             * phone widths (recording 12-25: "libra⟂Vertical" merged).
+             * Layout slots, not absolute alignment, make an overlap
+             * impossible. Handedness ("Left hand"/"Right hand") and the
+             * orientation ("Vertical"/"Sideways") are clear, always-visible
+             * chips instead of dim shorthand, and the orientation chip names
+             * the layout you are LOOKING at (the old label showed the
+             * opposite of the diagram on screen). */
+            Row(
+                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (instrument != Instrument.PIANO) {
+                    HeaderChip(
+                        if (leftHanded) "Left hand" else "Right hand", "Left or right handed",
+                        width = 94.dp, onClick = onLeftHanded,
                     )
                 }
+                Label("Chord library", 19.sp, colors.foreground, Modifier.weight(1f), FontWeight.SemiBold)
+                if (instrument != Instrument.PIANO) {
+                    HeaderChip(
+                        if (sideways) "Sideways" else "Vertical", "Vertical or sideways diagrams",
+                        width = 92.dp, onClick = onToggleSideways,
+                    )
+                }
+                GlyphButton(
+                    if (flat) "♯" else "♭", "Switch sharps and flats", 24.sp, colors.foreground, onFlat,
+                    Modifier.size(44.dp, 44.dp),
+                )
             }
             // Top tab row: Guitar · Bass · Ukulele · Piano · Progressions — the
             // same sliding behaviour as the chord-note strips (LibraryTabs).
-            LibraryTabs(instrument, chordsView = true) { i ->
+            LibraryTabs(instrument, showProgressions = true) { i ->
                 if (i < 4) {
                     onInstrument(Instrument.entries[i])
                     voicingIndex = 0
