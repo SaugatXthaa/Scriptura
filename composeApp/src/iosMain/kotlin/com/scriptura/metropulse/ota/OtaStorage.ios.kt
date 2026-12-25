@@ -13,7 +13,6 @@ import platform.Foundation.NSUserDomainMask
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.create
 import platform.Foundation.dataUsingEncoding
-import platform.Foundation.fileExistsAtPath
 import platform.Foundation.writeToFile
 
 /* MetroPulse In-App OTA — iOS storage + HTTP engine.

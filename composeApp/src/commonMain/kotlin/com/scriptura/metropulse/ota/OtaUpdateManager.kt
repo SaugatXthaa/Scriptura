@@ -45,7 +45,7 @@ internal expect fun otaHttpClientEngine(): HttpClientEngine
 /** The OTA engine. One instance per app process (the App root creates it).
  *
  *  Crash & data safety rules enforced here:
- *   1. every network/disk hop runs on [Dispatchers.IO];
+ *   1. every network/disk hop runs on [Dispatchers.Default];
  *   2. an incoming payload is parsed AND [AppConfigBundle.sanitized] BEFORE
  *      any byte touches the disk — a malformed bundle is never persisted;
  *   3. the disk write itself is atomic ([OtaStorage.writeCachedBundleAtomic]);
@@ -74,7 +74,7 @@ class OtaUpdateManager(
     private val mutex = Mutex()
 
     /** Background scope for the async warm-load of the cached bundle. */
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val _otaStatus = MutableStateFlow<OtaStatus>(OtaStatus.Idle)
     val otaStatus: StateFlow<OtaStatus> = _otaStatus.asStateFlow()
@@ -90,13 +90,13 @@ class OtaUpdateManager(
         ioScope.launch {
             mutex.withLock {
                 runCatching {
-                    val cached = withContext(Dispatchers.IO) { OtaStorage.readCachedBundle() }
+                    val cached = withContext(Dispatchers.Default) { OtaStorage.readCachedBundle() }
                     if (cached.isNullOrBlank()) return@withLock
                     val parsed = runCatching {
                         OTA_JSON.decodeFromString<AppConfigBundle>(cached)
                     }.getOrNull()
                     if (parsed == null) {
-                        withContext(Dispatchers.IO) { OtaStorage.clearCache() }
+                        withContext(Dispatchers.Default) { OtaStorage.clearCache() }
                     } else {
                         _activeBundle.value = parsed.sanitized()
                     }
@@ -109,7 +109,7 @@ class OtaUpdateManager(
     private suspend fun installedVersion(): Int = maxOf(
         embeddedFallbackBundle.version,
         _activeBundle.value.version,
-        withContext(Dispatchers.IO) { OtaStorage.readSavedVersion() },
+        withContext(Dispatchers.Default) { OtaStorage.readSavedVersion() },
     )
 
     /** Checks the manifest for a newer bundle.
@@ -150,7 +150,7 @@ class OtaUpdateManager(
         mutex.withLock {
             try {
                 _otaStatus.value = OtaStatus.Downloading
-                val raw = withContext(Dispatchers.IO) { fetchBundleText(manifest.bundleUrl) }
+                val raw = withContext(Dispatchers.Default) { fetchBundleText(manifest.bundleUrl) }
                 val incoming = runCatching {
                     OTA_JSON.decodeFromString<AppConfigBundle>(raw)
                 }.getOrNull()
@@ -161,11 +161,11 @@ class OtaUpdateManager(
                     )
                 }
                 val sanitized = incoming.sanitized()
-                val persisted = withContext(Dispatchers.IO) {
+                val persisted = withContext(Dispatchers.Default) {
                     OtaStorage.writeCachedBundleAtomic(raw)
                 }
                 if (!persisted) throw IllegalStateException("Atomic write of the OTA bundle failed")
-                withContext(Dispatchers.IO) { OtaStorage.writeSavedVersion(sanitized.version) }
+                withContext(Dispatchers.Default) { OtaStorage.writeSavedVersion(sanitized.version) }
                 _activeBundle.value = sanitized
                 _otaStatus.value = OtaStatus.Applied(sanitized.version)
             } catch (t: Throwable) {
@@ -181,7 +181,7 @@ class OtaUpdateManager(
         _activeBundle.value = embeddedFallbackBundle
         _otaStatus.value = OtaStatus.Idle
         ioScope.launch {
-            runCatching { withContext(Dispatchers.IO) { OtaStorage.clearCache() } }
+            runCatching { withContext(Dispatchers.Default) { OtaStorage.clearCache() } }
         }
     }
 
@@ -198,7 +198,7 @@ class OtaUpdateManager(
     /** Manifest fetch with hard cache-busting: GitHub Raw / CDN hosts must
      *  always serve the NEWEST manifest, so every request carries
      *  `Cache-Control: no-cache` headers plus a random `?t=` query param. */
-    private suspend fun fetchManifest(): OtaManifest = withContext(Dispatchers.IO) {
+    private suspend fun fetchManifest(): OtaManifest = withContext(Dispatchers.Default) {
         val text = client.get(manifestUrl) {
             header("Cache-Control", "no-cache, no-store, must-revalidate")
             header("Pragma", "no-cache")
@@ -208,7 +208,7 @@ class OtaUpdateManager(
         OTA_JSON.decodeFromString<OtaManifest>(text)
     }
 
-    private suspend fun fetchBundleText(url: String): String = withContext(Dispatchers.IO) {
+    private suspend fun fetchBundleText(url: String): String = withContext(Dispatchers.Default) {
         client.get(url) {
             header("Cache-Control", "no-cache, no-store, must-revalidate")
             header("Pragma", "no-cache")
