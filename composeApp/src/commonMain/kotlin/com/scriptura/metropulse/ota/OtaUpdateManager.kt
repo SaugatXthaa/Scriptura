@@ -3,12 +3,10 @@ package com.scriptura.metropulse.ota
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
-import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,15 +56,31 @@ class OtaUpdateManager(
     private val manifestUrl: String = DEFAULT_OTA_MANIFEST_URL,
     val embeddedFallbackBundle: AppConfigBundle = AppConfigBundle.DEFAULT,
 ) {
-    /** HTTP client: OkHttp (Android) / Darwin (iOS), 15 s total / 10 s connect
-     *  timeouts, ContentNegotiation wired to the lenient OTA codec. */
-    private val client = HttpClient(otaHttpClientEngine()) {
-        expectSuccess = true
-        install(ContentNegotiation) { json(OTA_JSON) }
-        install(HttpTimeout) {
-            requestTimeoutMillis = 15_000L
-            connectTimeoutMillis = 10_000L
-        }
+    /* HTTP client: OkHttp (Android) / Darwin (iOS), 15 s total / 10 s connect
+     * timeouts.
+     *
+     * CRASH RULE 1 (iOS): NO ContentNegotiation — GitHub Raw serves
+     * githubusercontent.com payloads as `Content-Type: text/plain`, and with
+     * the plugin installed Ktor's response pipeline can throw an uncaught
+     * NoTransformationFoundException (SIGABRT on Kotlin/Native). Every fetch
+     * below reads the raw body with bodyAsText() and decodes with the lenient
+     * OTA_JSON codec manually — the exception class cannot exist here.
+     *
+     * CRASH RULE 2: the client is created LAZILY and GUARDED. The manager is
+     * constructed inside Compose `remember {}` on the main thread; a failing
+     * engine constructor (exotic device, OOM edge) must never throw into
+     * composition — if creation fails, every check simply lands in
+     * OtaStatus.Error instead. */
+    private val client: HttpClient? by lazy {
+        runCatching {
+            HttpClient(otaHttpClientEngine()) {
+                expectSuccess = true
+                install(HttpTimeout) {
+                    requestTimeoutMillis = 15_000L
+                    connectTimeoutMillis = 10_000L
+                }
+            }
+        }.getOrNull()
     }
 
     /** Serializes check/apply/init so two overlapping operations can never
@@ -197,9 +211,12 @@ class OtaUpdateManager(
 
     /** Manifest fetch with hard cache-busting: GitHub Raw / CDN hosts must
      *  always serve the NEWEST manifest, so every request carries
-     *  `Cache-Control: no-cache` headers plus a random `?t=` query param. */
+     *  `Cache-Control: no-cache` headers plus a random `?t=` query param.
+     *  Raw bodyAsText() + manual OTA_JSON decode — never a typed .body<T>()
+     *  through a negotiation plugin (see CRASH RULE 1 above). */
     private suspend fun fetchManifest(): OtaManifest = withContext(Dispatchers.Default) {
-        val text = client.get(manifestUrl) {
+        val http = requireClient()
+        val text = http.get(manifestUrl) {
             header("Cache-Control", "no-cache, no-store, must-revalidate")
             header("Pragma", "no-cache")
             header("User-Agent", "MetroPulse-OTA")
@@ -209,11 +226,17 @@ class OtaUpdateManager(
     }
 
     private suspend fun fetchBundleText(url: String): String = withContext(Dispatchers.Default) {
-        client.get(url) {
+        val http = requireClient()
+        http.get(url) {
             header("Cache-Control", "no-cache, no-store, must-revalidate")
             header("Pragma", "no-cache")
             header("User-Agent", "MetroPulse-OTA")
             parameter("t", Random.nextLong())
         }.bodyAsText()
     }
+
+    /** The guarded client or a descriptive failure — both check paths catch
+     *  Throwable and surface this as OtaStatus.Error, never as a crash. */
+    private fun requireClient(): HttpClient =
+        client ?: error("OTA HTTP client is unavailable on this device")
 }

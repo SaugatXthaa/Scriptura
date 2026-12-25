@@ -59,12 +59,13 @@ fun OtaUpdateBanner(
     /* MetroPulse launch policy (v1.26.2): a fresh session makes ZERO network
      * requests in the launch window — iOS validates a sideloaded profile
      * against Apple's servers while the device is online, and app traffic
-     * inside that window dragged the app into the validation. So the banner
-     * does NOT fire its check at the first frame: it waits for the first
-     * frame AND this idle delay (15 s, just past UpdateCenter's 12 s slot)
-     * before touching the network. The user-tapped Update/Retry buttons are
-     * never delayed. */
-    launchCheckDelayMs: Long = 15_000L,
+     * inside that window dragged the app into the validation. The v1.48.0
+     * forensics narrowed the online-validation kill to the first ~20 s after
+     * a network reconnect, so the banner waits for the first frame AND 30 s
+     * of idle — comfortably past every documented kill timestamp — before
+     * touching the network. The user-tapped Update/Retry buttons are never
+     * delayed. */
+    launchCheckDelayMs: Long = 30_000L,
 ) {
     val status by manager.otaStatus.collectAsState()
     val scope = rememberCoroutineScope()

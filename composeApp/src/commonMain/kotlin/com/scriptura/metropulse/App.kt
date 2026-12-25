@@ -222,18 +222,19 @@ fun App() {
      * device is online, and app traffic inside that window drags the app
      * into the validation (v1.9.x on-device evidence). A fresh session now
      * makes ZERO network requests at launch; the check runs only when the
-     * user enables "Automatic" in Settings (then still deferred 12 s past
+     * user enables "Automatic" in Settings (then still deferred 25 s past
      * the first frame) or taps CHECK NOW there.
      *   1. attach() reads the local preference only — no network;
      *   2. wait for the FIRST RENDERED FRAME, mark "ui-ready";
-     *   3. auto-check (when enabled): idle 12 s, then "ota-start" →
-     *      "ota-net" → "ota-done", capped at 20 s. */
+     *   3. auto-check (when enabled): idle 25 s — past the ~20 s online
+     *      codesigning-validation kill window the v1.48.0 forensics pinned
+     *      down — then "ota-start" → "ota-net" → "ota-done", capped at 20 s. */
     LaunchedEffect(Unit) {
         try {
             UpdateCenter.attach(settings)
             withFrameNanos { } // resume when the first frame is produced
             CrashBox.markStage("ui-ready")
-            delay(12_000)
+            delay(25_000)
             if (UpdateCenter.autoCheck) {
                 CrashBox.markStage("ota-start")
                 withTimeoutOrNull(20_000) {

@@ -24,6 +24,8 @@ import platform.AVFAudio.AVAudioPCMBuffer
 import platform.AVFAudio.AVAudioPCMFormatFloat32
 import platform.AVFAudio.AVAudioPlayerNode
 import platform.Foundation.NSError
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 import kotlin.time.TimeSource
 
 /* iOS actual of the chord player: AVAudioEngine + a persistent pool of eight
@@ -102,8 +104,10 @@ actual class PcmAudioPlayer actual constructor() {
     actual fun prepare() {
         // the app's shared playback session activation (category + active,
         // route watchers) — the exact helper the metronome and audio-bible
-        // streamer use; safe to call repeatedly
-        audioPreparePlayback()
+        // streamer use; safe to call repeatedly. Guarded: a session failure
+        // (headphone/DAC route churn, LiveContainer session quirk) must never
+        // propagate out of prepare into the caller.
+        runCatching { audioPreparePlayback() }
         if (engine.running) return
         try {
             engine.prepare() // pre-build the render graph before start (the zip's proven init order)
@@ -114,47 +118,72 @@ actual class PcmAudioPlayer actual constructor() {
     actual fun play(pcm: ShortArray, sampleRate: Int) {
         if (pcm.isEmpty()) return
         scope.launch {
-            var voice = -1
-            var myGen = 0
-            mutex.withLock {
-                prepare()
-                if (!engine.running) return@withLock
-                // a zero-length buffer would raise an ObjC exception inside AVAudioPCMBuffer
-                val buffer = AVAudioPCMBuffer(format, pcm.size.toUInt()) ?: return@withLock
-                buffer.frameLength = pcm.size.toUInt()
-                val samples = buffer.floatChannelData?.get(0) ?: return@withLock
-                for (i in pcm.indices) samples[i] = pcm[i] / 32768f
-                val idx = pickVoice(pcm.size / SAMPLE_RATE.toDouble())
-                val node = nodes[idx]
-                myGen = ++generation[idx]
-                voice = idx
-                try {
-                    /* stop → schedule → play: scheduleBuffer BEFORE play so the
-                     * node's first rendered sample is the buffer's first sample */
-                    node.stop()
-                    node.scheduleBuffer(
-                        buffer,
-                        atTime = null,
-                        options = 0uL, // plain one-shot schedule — no loop flag, nothing queued
-                        completionHandler = {
-                            // net 2: the instant this buffer's data has been
-                            // played back, unschedule everything — nothing can
-                            // replay. Skipped when a newer strum recycled the
-                            // voice (its own nets are live).
-                            if (generation[idx] == myGen) runCatching { node.stop() }
-                        },
-                    )
-                    node.play()
-                } catch (_: Exception) {}
+            try {
+                playInternal(pcm)
+            } catch (_: Throwable) {
+                // final net: ANY failure inside the scheduling path (ObjC
+                // state, buffer edge, cancellation race) can never take the
+                // process down — the next strum starts fresh
             }
-            if (voice >= 0) {
-                // net 3: even if the completion handler never fires, kill the
-                // voice shortly after its buffer has fully rendered
-                val node = nodes[voice]
-                val idx = voice
-                delay(pcm.size * 1000L / SAMPLE_RATE + 250)
-                if (generation[idx] == myGen) runCatching { node.stop() }
-            }
+        }
+    }
+
+    private suspend fun playInternal(pcm: ShortArray) {
+        var voice = -1
+        var myGen = 0
+        mutex.withLock {
+            prepare()
+            if (!engine.running) return@withLock
+            // a zero-length buffer would raise an ObjC exception inside AVAudioPCMBuffer
+            val buffer = AVAudioPCMBuffer(format, pcm.size.toUInt()) ?: return@withLock
+            buffer.frameLength = pcm.size.toUInt()
+            val samples = buffer.floatChannelData?.get(0) ?: return@withLock
+            for (i in pcm.indices) samples[i] = pcm[i] / 32768f
+            val idx = pickVoice(pcm.size / SAMPLE_RATE.toDouble())
+            val node = nodes[idx]
+            myGen = ++generation[idx]
+            voice = idx
+            try {
+                /* stop → schedule → play: scheduleBuffer BEFORE play so the
+                 * node's first rendered sample is the buffer's first sample */
+                node.stop()
+                node.scheduleBuffer(
+                    buffer,
+                    atTime = null,
+                    options = 0uL, // plain one-shot schedule — no loop flag, nothing queued
+                    completionHandler = {
+                        // net 2: the instant this buffer's data has been
+                        // played back, unschedule everything — nothing can
+                        // replay. Skipped when a newer strum recycled the
+                        // voice (its own nets are live).
+                        //
+                        // CRASH-SAFETY: this handler runs on AVFoundation's
+                        // OWN callback queue — calling stop() on the node
+                        // synchronously THERE is a documented crash pattern
+                        // (the node is mid-teardown inside its callback; on
+                        // several iOS versions it faults or aborts). The stop
+                        // is dispatched onto the MAIN queue instead, still
+                        // generation-guarded. Net 3 below covers it if the
+                        // dispatch never runs.
+                        if (generation[idx] == myGen) {
+                            dispatch_async(dispatch_get_main_queue()) {
+                                if (generation[idx] == myGen) {
+                                    runCatching { node.stop() }
+                                }
+                            }
+                        }
+                    },
+                )
+                node.play()
+            } catch (_: Exception) {}
+        }
+        if (voice >= 0) {
+            // net 3: even if the completion handler never fires, kill the
+            // voice shortly after its buffer has fully rendered
+            val node = nodes[voice]
+            val idx = voice
+            delay(pcm.size * 1000L / SAMPLE_RATE + 250)
+            if (generation[idx] == myGen) runCatching { node.stop() }
         }
     }
 

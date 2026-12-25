@@ -4,6 +4,7 @@ import com.chordlib.model.Instrument
 import com.chordlib.model.MusicTheory
 import kotlin.math.pow
 import kotlin.random.Random
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,9 +35,18 @@ object ChordAudioTuning {
     var sustainDecayScale: Double = 1.0
 }
 
-/** Schedules strums and plucks. Strum timing is written into the buffer, so it is sample accurate. */
+/** Schedules strums and plucks. Strum timing is written into the buffer, so it is sample accurate.
+ *
+ * CRASH-SAFETY: every strum/pluck/prewarm runs inside this engine's own
+ * coroutines — an unexpected failure (a platform audio error, a decode edge,
+ * anything) must never escape into the process, because an uncaught coroutine
+ * exception terminates the app on BOTH platforms. Two nets close that path:
+ *  1. a CoroutineExceptionHandler on the scope swallows anything that escapes
+ *     a launch (a no-op for the user — the next strum simply retries);
+ *  2. the render body itself is wrapped in try/catch(Throwable). */
 class ChordAudioEngine(private val player: PcmAudioPlayer = PcmAudioPlayer()) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val crashGuard = CoroutineExceptionHandler { _, _ -> }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + crashGuard)
     private val bank = SampleBank()
     private val cache = LinkedHashMap<Pair<Instrument, Int>, FloatArray>()
     private val cacheLock = Mutex()
@@ -60,14 +70,27 @@ class ChordAudioEngine(private val player: PcmAudioPlayer = PcmAudioPlayer()) {
     /** [notes] in strum order (Voicing.playOrder). */
     fun strum(instrument: Instrument, notes: List<Int>) {
         if (notes.isEmpty()) return
-        player.prepare()
+        runCatching { player.prepare() }
         prewarmJob?.cancel()
-        scope.launch { play(instrument, notes, humanize) }
+        scope.launch {
+            try {
+                play(instrument, notes, humanize)
+            } catch (_: Throwable) {
+                // a failed strum must never take the process down — the next
+                // press simply renders and plays again
+            }
+        }
     }
 
     fun pluck(instrument: Instrument, midi: Int) {
-        player.prepare()
-        scope.launch { play(instrument, listOf(midi), false) }
+        runCatching { player.prepare() }
+        scope.launch {
+            try {
+                play(instrument, listOf(midi), false)
+            } catch (_: Throwable) {
+                // same net as strum(): never fatal
+            }
+        }
     }
 
     fun stopAll() = player.stopAll()
