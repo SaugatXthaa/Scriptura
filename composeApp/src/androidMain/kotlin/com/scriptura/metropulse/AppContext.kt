@@ -42,6 +42,10 @@ class MetroApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppContext.init(this)
+        // In-app OTA content bundles: manual Context init fallback for
+        // OtaStorage — belt & braces alongside OtaContextInitializer
+        // (androidx.startup). Both are idempotent; whichever runs first wins.
+        com.scriptura.metropulse.ota.initOtaStorage(this)
         // crash black box BEFORE any UI — uncaught-exception capture + the
         // 1 Hz heartbeat that makes every process death explainable in-app
         com.scriptura.metropulse.core.CrashBox.install()

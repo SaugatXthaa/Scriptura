@@ -16,6 +16,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.yield
+import kotlin.concurrent.Volatile
+
+/** OTA hot-reload hooks for the chord audio engine. The defaults reproduce
+ *  the exact v1.48.0 sound; the In-App OTA system may retune them at runtime
+ *  (com.scriptura.metropulse.ota.applyOtaBundleToChords). */
+object ChordAudioTuning {
+    /** Global strum-gap override in ms; null = the per-instrument MusicTheory
+     *  gaps (guitar 40, bass 50, ukulele 35, piano 30). */
+    @Volatile
+    var strumGapMsOverride: Int? = null
+
+    /** Sustain-curve exponent scale; 1.0 = the exact built-in curve
+     *  (-20 dB at 0.8 s, -40 dB at 1.8 s, silent at 1.85 s). Smaller =
+     *  longer sustain, larger = faster decay. */
+    @Volatile
+    var sustainDecayScale: Double = 1.0
+}
 
 /** Schedules strums and plucks. Strum timing is written into the buffer, so it is sample accurate. */
 class ChordAudioEngine(private val player: PcmAudioPlayer = PcmAudioPlayer()) {
@@ -79,7 +96,8 @@ class ChordAudioEngine(private val player: PcmAudioPlayer = PcmAudioPlayer()) {
     private suspend fun play(instrument: Instrument, notes: List<Int>, human: Boolean) {
         val level = 0.9f / kotlin.math.sqrt(maxOf(2, notes.size).toFloat())
         val buffers = units(instrument, notes)
-        val gap = (strumGapMs ?: MusicTheory.strumGapMs(instrument)) * SAMPLE_RATE / 1000
+        val gap =
+            (strumGapMs ?: ChordAudioTuning.strumGapMsOverride ?: MusicTheory.strumGapMs(instrument)) * SAMPLE_RATE / 1000
         val count = notes.size
         val starts = IntArray(count) { k ->
             val jitter = if (human && instrument != Instrument.PIANO) (Random.nextDouble() - 0.5) * 0.004 else 0.0
@@ -95,14 +113,17 @@ class ChordAudioEngine(private val player: PcmAudioPlayer = PcmAudioPlayer()) {
         player.play(Compressor.toPcm16(if (instrument == Instrument.PIANO) mix else applySustain(mix)), SAMPLE_RATE)
     }
 
-    /** -20 dB at 0.8 s, -40 dB at 1.8 s, faded to silence at 1.85 s, for every instrument. */
+    /** -20 dB at 0.8 s, -40 dB at 1.8 s, faded to silence at 1.85 s, for every
+     *  instrument. The exponent scale (OTA-tunable) leaves the curve untouched
+     *  at its identity value 1.0. */
     private fun applySustain(mix: FloatArray): FloatArray {
+        val scale = ChordAudioTuning.sustainDecayScale
         val length = minOf(mix.size, (SAMPLE_RATE * 1.85).toInt())
         return FloatArray(length) { i ->
             val t = i.toDouble() / SAMPLE_RATE
             val gain = when {
-                t < 0.8 -> 10.0.pow(-t / 0.8)
-                t < 1.8 -> 10.0.pow(-1.0 - (t - 0.8))
+                t < 0.8 -> 10.0.pow(-t / 0.8 * scale)
+                t < 1.8 -> 10.0.pow((-1.0 - (t - 0.8)) * scale)
                 else -> 0.01 * ((1.85 - t) / 0.05).coerceAtLeast(0.0)
             }
             (mix[i] * gain).toFloat()

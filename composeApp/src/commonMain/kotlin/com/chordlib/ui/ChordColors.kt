@@ -1,8 +1,12 @@
 package com.chordlib.ui
 
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import kotlin.concurrent.Volatile
 
 /** Design tokens of the source stylesheet. Defaults are the source's dark theme; [LightChordColors] is new. */
 data class ChordColors(
@@ -71,6 +75,23 @@ val LightChordColors = ChordColors(
 )
 
 val LocalChordColors = staticCompositionLocalOf { ChordColors() }
+
+/** OTA hot-reload hooks for the chord library's look & motion. Defaults are
+ *  the exact v1.48.0 values; the In-App OTA system may retune them at runtime
+ *  (com.scriptura.metropulse.ota.applyOtaBundleToChords). */
+object ChordThemeTuning {
+    /** Master chord-change glide duration in ms (the built-in value is [Motion.GLIDE_MS] = 340). */
+    @Volatile
+    var glideMs: Int = 340
+
+    /** Accent override applied to BOTH dark & light diagrams; null = the built-in accents. */
+    var accentOverride by mutableStateOf<Color?>(null)
+}
+
+/** Replaces the built-in accent with the active OTA bundle's accent when one
+ *  is set; otherwise returns the palette untouched. */
+fun ChordColors.withOtaAccent(): ChordColors =
+    ChordThemeTuning.accentOverride?.let { copy(accent = it) } ?: this
 
 /** CSS transitions of the source. */
 object Motion {

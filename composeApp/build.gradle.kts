@@ -56,12 +56,24 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
             // chord library (com.chordlib): decodes the bundled chords_*.json
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+            // In-app OTA: hot-swappable chord/audio/theme bundles (HTTP + JSON)
+            implementation("io.ktor:ktor-client-core:3.0.1")
+            implementation("io.ktor:ktor-client-content-negotiation:3.0.1")
+            implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.1")
         }
 
         androidMain.dependencies {
             implementation("androidx.activity:activity-compose:1.9.2")
             implementation("androidx.core:core-ktx:1.13.1")
             implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
+            // In-app OTA: OkHttp HTTP engine + zero-config Context init
+            implementation("io.ktor:ktor-client-okhttp:3.0.1")
+            implementation("androidx.startup:startup-runtime:1.2.0")
+        }
+
+        iosMain.dependencies {
+            // In-app OTA: Darwin (NSURLSession) HTTP engine
+            implementation("io.ktor:ktor-client-darwin:3.0.1")
         }
 
         commonTest.dependencies {

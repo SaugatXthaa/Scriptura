@@ -42,7 +42,7 @@ import com.scriptura.metropulse.core.ScBackHandler
  * in-app back icon. */
 @Composable
 fun ChordLibraryApp(modifier: Modifier = Modifier, dark: Boolean) {
-    val colors = if (dark) ChordColors() else LightChordColors
+    val colors = (if (dark) ChordColors() else LightChordColors).withOtaAccent()
     var sideways by remember { mutableStateOf(true) }
     CompositionLocalProvider(LocalChordColors provides colors, LocalSideways provides sideways) {
         ChordLibraryContent(modifier, sideways) { sideways = !sideways }
@@ -51,7 +51,12 @@ fun ChordLibraryApp(modifier: Modifier = Modifier, dark: Boolean) {
 
 @Composable
 private fun ChordLibraryContent(modifier: Modifier, sideways: Boolean, onToggleLayout: () -> Unit) {
-    val library by produceState<ChordLibrary?>(null) { value = ChordLibrary.load() }
+    // Keyed on the OTA override payload: when an OTA bundle swaps the chord
+    // library, this producer restarts and the open screen re-resolves the
+    // library LIVE — no restart, no tab re-entry.
+    val library by produceState<ChordLibrary?>(null, com.chordlib.data.ChordLibCache.otaOverrideJson) {
+        value = com.chordlib.data.ChordLibCache.getActive()
+    }
     val engine = remember { ChordAudioEngine() }
     DisposableEffect(engine) { onDispose { engine.release() } }
 

@@ -47,6 +47,8 @@ import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.core.setKeepScreenAwake
 import com.scriptura.metropulse.core.ScBackHandler
 import com.scriptura.metropulse.update.UpdateCenter
+import com.scriptura.metropulse.ota.OtaSettingsCard
+import com.scriptura.metropulse.ota.OtaUpdateManager
 import kotlinx.coroutines.launch
 
 /* Settings — exact port of the web Settings screen (q6, opened from the
@@ -65,6 +67,7 @@ fun SettingsScreen(
     onSetPal: (String) -> Unit,
     onSetAppLang: (String?) -> Unit,
     onOpenChapter: (String, Int) -> Unit,
+    otaManager: OtaUpdateManager,
 ) {
     scripturaTheme(dark)
     val scope = rememberCoroutineScope()
@@ -287,6 +290,13 @@ SettingsDivider()
                 }
                 ScChevronRight(Modifier.size(18.dp), scColors().mutedFg)
             }
+
+            SettingsDivider()
+
+            // ── Live Content Updates (In-App OTA: chord library, voicings,
+            //    theme accent, animation timing, DSP synth parameters — hot,
+            //    no app update). Rendered straight from the manager's flows. ──
+            OtaSettingsCard(manager = otaManager)
 
         }
     }

@@ -1,0 +1,259 @@
+package com.scriptura.metropulse.ota
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.scriptura.metropulse.core.ne
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/* MetroPulse In-App OTA — UI surface.
+ *
+ * OtaUpdateBanner  — top-of-screen, auto-animating banner: checks on launch
+ *                    (deferred past the safe launch window), announces an
+ *                    available bundle, applies it on one tap, retries on
+ *                    failure and quietly collapses when done.
+ * OtaSettingsCard  — the Settings-section card: shows the active bundle
+ *                    version (Built-in vs OTA) + chord count, manual check
+ *                    and reset-to-default controls.
+ *
+ * Both render exclusively from the manager's StateFlows, so they always
+ * mirror the real OTA state and collapse the moment it changes. */
+
+@Composable
+fun OtaUpdateBanner(
+    manager: OtaUpdateManager,
+    checkOnLaunch: Boolean = true,
+    modifier: Modifier = Modifier,
+    /* MetroPulse launch policy (v1.26.2): a fresh session makes ZERO network
+     * requests in the launch window — iOS validates a sideloaded profile
+     * against Apple's servers while the device is online, and app traffic
+     * inside that window dragged the app into the validation. So the banner
+     * does NOT fire its check at the first frame: it waits for the first
+     * frame AND this idle delay (15 s, just past UpdateCenter's 12 s slot)
+     * before touching the network. The user-tapped Update/Retry buttons are
+     * never delayed. */
+    launchCheckDelayMs: Long = 15_000L,
+) {
+    val status by manager.otaStatus.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        if (checkOnLaunch) {
+            androidx.compose.runtime.withFrameNanos { } // resume when the first frame is produced
+            delay(launchCheckDelayMs)
+            manager.checkForUpdates(silent = true)
+        }
+    }
+
+    // Auto-dismiss the transient outcomes so the banner never lingers.
+    LaunchedEffect(status) {
+        when (status) {
+            is OtaStatus.Applied, is OtaStatus.Error -> {
+                delay(4500)
+                manager.acknowledgeStatus()
+            }
+            else -> Unit
+        }
+    }
+
+    val visible = when (status) {
+        is OtaStatus.UpdateAvailable, OtaStatus.Downloading, is OtaStatus.Applied, is OtaStatus.Error -> true
+        else -> false
+    }
+
+    val (title, message, accent) = when (val s = status) {
+        is OtaStatus.UpdateAvailable -> Triple(
+            ne("Update available", "अपडेट उपलब्ध छ") + " · v${s.manifest.version}",
+            s.manifest.releaseNotes,
+            Color(0xFF4F46E5),
+        )
+        OtaStatus.Downloading -> Triple(
+            ne("Downloading update…", "अपडेट डाउनलोड हुँदैछ…"),
+            ne("Applying the new content bundle live…", "नयाँ सामग्री बन्डल लागू हुँदैछ…"),
+            Color(0xFF2563EB),
+        )
+        is OtaStatus.Applied -> Triple(
+            ne("Content updated", "सामग्री अपडेट भयो") + " · v${s.version}",
+            ne("Chords, audio and theme refreshed live.", "कर्ड, अडियो र थिम लाइभ अपडेट भए।"),
+            Color(0xFF16A34A),
+        )
+        is OtaStatus.Error -> Triple(
+            ne("Content update failed", "सामग्री अपडेट असफल"),
+            s.message,
+            Color(0xFFDC2626),
+        )
+        else -> Triple("", "", Color.Transparent)
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            tonalElevation = 2.dp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        title,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent,
+                        maxLines = 1,
+                    )
+                    if (message.isNotBlank()) {
+                        Text(
+                            message,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                        )
+                    }
+                }
+                when (val s = status) {
+                    is OtaStatus.UpdateAvailable -> {
+                        TextButton(onClick = { scope.launch { manager.downloadAndApplyUpdate(s.manifest) } }) {
+                            Text(ne("Update", "अपडेट"), fontSize = 13.sp)
+                        }
+                        TextButton(onClick = { manager.acknowledgeStatus() }) {
+                            Text(ne("Later", "पछि"), fontSize = 13.sp)
+                        }
+                    }
+                    is OtaStatus.Error -> {
+                        TextButton(onClick = {
+                            val retry = s.retryableManifest
+                            scope.launch {
+                                if (retry != null) manager.downloadAndApplyUpdate(retry)
+                                else manager.checkForUpdates(silent = false)
+                            }
+                        }) {
+                            Text(ne("Retry", "फेरि प्रयास"), fontSize = 13.sp)
+                        }
+                    }
+                    OtaStatus.Downloading -> CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    else -> Unit
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun OtaSettingsCard(manager: OtaUpdateManager, modifier: Modifier = Modifier) {
+    val bundle by manager.activeBundle.collectAsState()
+    val status by manager.otaStatus.collectAsState()
+    val scope = rememberCoroutineScope()
+    val chordCount = remember(bundle) { bundle.parseChords().size }
+    val busy = status is OtaStatus.Checking || status is OtaStatus.Downloading
+
+    Card(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+        Column(
+            Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        ne("Live Content Updates", "लाइभ सामग्री अपडेटहरू"),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        ne("Bundle", "बन्डल") + " v${bundle.version} · " +
+                            if (bundle.version > manager.embeddedFallbackBundle.version) {
+                                "OTA"
+                            } else {
+                                ne("Built-in", "बिल्ट-इन")
+                            } +
+                            if (chordCount > 0) " · $chordCount " + ne("chords", "कर्ड") else "",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                when (status) {
+                    OtaStatus.Checking, OtaStatus.Downloading ->
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    else -> Unit
+                }
+            }
+            when (val s = status) {
+                is OtaStatus.UpdateAvailable -> Text(
+                    "v${s.manifest.version}: " + s.manifest.releaseNotes.ifBlank {
+                        ne("New content bundle available.", "नयाँ सामग्री बन्डल उपलब्ध छ।")
+                    },
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                is OtaStatus.Error -> Text(s.message, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                is OtaStatus.Applied -> Text(
+                    ne("Applied", "लागू भयो") + " v${s.version}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                else -> Unit
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !busy,
+                    onClick = { scope.launch { manager.checkForUpdates(silent = false) } },
+                ) {
+                    Text(ne("Check for Updates", "अपडेट जाँच"), fontSize = 12.sp)
+                }
+                Spacer(Modifier.width(4.dp))
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = { manager.resetToBuiltIn() },
+                ) {
+                    Text(ne("Reset to Default Bundle", "पूर्वनिर्धारित बन्डलमा फर्क"), fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}

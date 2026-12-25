@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 
 private const val SLOTS = 6
 
-private fun <T> glide() = tween<T>(Motion.GLIDE_MS, easing = Motion.glide)
+private fun <T> glide() = tween<T>(ChordThemeTuning.glideMs, easing = Motion.glide)
 private fun <T> ease(ms: Int) = tween<T>(ms, easing = Motion.ease)
 
 /** One of six persistent dot slots, so dots glide between chords. */

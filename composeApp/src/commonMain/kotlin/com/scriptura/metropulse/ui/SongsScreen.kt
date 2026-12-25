@@ -1364,8 +1364,11 @@ private fun ChordDiagramPopup(chord: String) {
     }
     val (root, quality) = parsed
     val rootPc = com.chordlib.model.MusicTheory.SHARP.indexOf(root)
-    val library by androidx.compose.runtime.produceState<com.chordlib.data.ChordLibrary?>(null) {
-        value = com.chordlib.data.ChordLibCache.get()
+    val library by androidx.compose.runtime.produceState<com.chordlib.data.ChordLibrary?>(
+        null,
+        com.chordlib.data.ChordLibCache.otaOverrideJson,
+    ) {
+        value = com.chordlib.data.ChordLibCache.getActive()
     }
     val voicings = remember(rootPc, quality, library) {
         if (rootPc < 0 || library == null) emptyList()

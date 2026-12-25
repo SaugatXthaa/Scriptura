@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,9 @@ import com.scriptura.metropulse.audio.MetronomeEngine
 import com.scriptura.metropulse.audio.AudioCapture
 import com.scriptura.metropulse.audio.AudioBible
 import com.scriptura.metropulse.bible.translation
+import com.scriptura.metropulse.ota.OtaUpdateBanner
+import com.scriptura.metropulse.ota.OtaUpdateManager
+import com.scriptura.metropulse.ota.applyOtaBundleToChords
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
 import com.scriptura.metropulse.core.CrashBox
 import com.scriptura.metropulse.core.epochMillis
@@ -244,6 +248,20 @@ fun App() {
         }
     }
 
+    /* ── In-App OTA: hot-swappable content bundles (chords / audio / theme) ──
+     * The manager survives on its own StateFlows; the UI only observes.
+     *  - OtaUpdateBanner (below, top of screen) checks after the safe launch
+     *    window and applies an offered bundle on one tap;
+     *  - OtaSettingsCard lives in Settings under the App Updates row;
+     *  - every activeBundle emission (launch, apply, reset) is pushed into
+     *    the chord stack live: strum timing, sustain curve, glide duration,
+     *    diagram accent and the chord library itself — no restart. */
+    val otaManager = remember { OtaUpdateManager() }
+    val otaBundle by otaManager.activeBundle.collectAsState()
+    LaunchedEffect(otaBundle) {
+        runCatching { applyOtaBundleToChords(otaBundle) }
+    }
+
     fun openChapter(bookId: String, chapter: Int) {
         bibleBookId = bookId
         bibleChapter = chapter
@@ -299,6 +317,10 @@ fun App() {
                     // align the frosted backdrop with what sits behind them
                     .onGloballyPositioned { glassBackdrop.contentOrigin = it.positionInRoot() },
             ) {
+            // In-App OTA banner: sits at the very top, animates in only when a
+            // content update is available / downloading / applied / failed and
+            // collapses back — zero layout impact otherwise.
+            OtaUpdateBanner(otaManager)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Column(Modifier.fillMaxSize()) {
                     // web: the header (logo + search + gear) shows on the Home
@@ -341,6 +363,7 @@ fun App() {
                                     onSetPal = ::setPal,
                                     onSetAppLang = ::setAppLang,
                                     onOpenChapter = ::openChapter,
+                                    otaManager = otaManager,
                                 )
                                 AppScreen.SEARCH -> SearchOverlay(
                                     store, dark,
