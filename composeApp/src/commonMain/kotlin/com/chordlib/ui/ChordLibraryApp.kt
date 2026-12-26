@@ -25,6 +25,7 @@ import com.chordlib.audio.ChordAudioEngine
 import com.chordlib.data.ChordLibrary
 import com.chordlib.model.Instrument
 import com.scriptura.metropulse.core.ScBackHandler
+import com.scriptura.metropulse.core.SettingsStore
 
 /* Entry point for every platform.
  *
@@ -39,13 +40,32 @@ import com.scriptura.metropulse.core.ScBackHandler
  * the diagram orientation (Sideways/Vertical) moved beside the ♯/♭ button
  * in the chords header. A ScBackHandler walks Progressions back to the
  * chords view via the system back gesture / iOS edge swipe, matching the
- * in-app back icon. */
+ * in-app back icon.
+ *
+ * Orientation persistence (user request): the Sideways/Vertical choice is
+ * WRITTEN to persistent storage the moment it is toggled and READ back at
+ * every composition — a sideways diagram stays sideways across app restarts
+ * until the user switches it to vertical, and a vertical one stays vertical.
+ * VERTICAL is the default layout for a fresh install (settings key
+ * `sc_chord_layout`, shared SharedPreferences/NSUserDefaults store). */
+private const val KEY_CHORD_LAYOUT = "sc_chord_layout"
+private const val LAYOUT_SIDEWAYS = "sideways"
+
 @Composable
 fun ChordLibraryApp(modifier: Modifier = Modifier, dark: Boolean) {
     val colors = (if (dark) ChordColors() else LightChordColors).withOtaAccent()
-    var sideways by remember { mutableStateOf(true) }
+    val settings = remember { SettingsStore() }
+    // Read once per composition-tree creation; every toggle writes straight
+    // through so the NEXT launch (or the next library re-entry) restores the
+    // exact layout the user left behind. Absent key → Vertical (default).
+    var sideways by remember {
+        mutableStateOf(settings.getString(KEY_CHORD_LAYOUT) == LAYOUT_SIDEWAYS)
+    }
     CompositionLocalProvider(LocalChordColors provides colors, LocalSideways provides sideways) {
-        ChordLibraryContent(modifier, sideways) { sideways = !sideways }
+        ChordLibraryContent(modifier, sideways) {
+            sideways = !sideways
+            settings.putString(KEY_CHORD_LAYOUT, if (sideways) LAYOUT_SIDEWAYS else "vertical")
+        }
     }
 }
 

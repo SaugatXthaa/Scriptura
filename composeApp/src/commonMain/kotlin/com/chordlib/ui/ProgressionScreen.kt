@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
@@ -106,30 +105,43 @@ fun ProgressionScreen(
             if (playing) "Stop" else "Play Loop", colors.accent, colors.onAccent, { playing = !playing },
             Modifier.padding(top = 2.dp, bottom = 12.dp), FontWeight.SemiBold, horizontal = 28, height = 42,
         )
+        /* Chord cards (user request): the progression's diagrams fit INSIDE
+         * the screen width and stay centred — NO horizontal sliding. Each
+         * card gets an equal share of the row (a 4-chord loop shrinks the
+         * cards, a 3-chord loop widens them), so every chord is visible at
+         * once on both phones and the 480 dp tablet cap. The diagrams draw
+         * with an aspect-ratio canvas, so they scale down cleanly inside the
+         * narrower cards. This is the PROGRESSIONS section only — the chord
+         * library keeps its full-width interactive diagram. */
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             chords.forEachIndexed { k, c ->
                 Box(
-                    Modifier.width(136.dp).clip(RoundedCornerShape(14.dp)).background(colors.card)
+                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(colors.card)
                         .border(2.dp, if (active == k) colors.accent else Color.Transparent, RoundedCornerShape(14.dp))
                         .clickable { open = if (open == k) null else k }
                 ) {
                     Column(
-                        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
+                        Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Box(Modifier.size(120.dp, 130.dp), contentAlignment = Alignment.Center) {
-                            // 130 dp tall at 600:780 gives a 100 dp wide fretboard; the piano takes the full width.
-                            val size = if (instrument == Instrument.PIANO) Modifier.width(120.dp) else Modifier.width(if (LocalSideways.current) 120.dp else 100.dp)
+                        // The canvas owns its aspect ratio: give it the full card
+                        // width (capped so 3-chord rows don't balloon) and it
+                        // sizes its own height — always centred, never cropped.
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            val size = if (instrument == Instrument.PIANO) {
+                                Modifier.fillMaxWidth()
+                            } else {
+                                Modifier.fillMaxWidth().widthIn(max = 118.dp)
+                            }
                             ChordDiagram(instrument, c.voicing, flat, leftHanded, false, size)
                         }
-                        Label(c.chord.displayName, 18.sp, colors.foreground, Modifier.padding(top = 6.dp), FontWeight.SemiBold)
+                        Label(c.chord.displayName, 15.sp, colors.foreground, Modifier.padding(top = 5.dp), FontWeight.SemiBold)
                     }
                     Box(
-                        Modifier.align(Alignment.TopEnd).padding(6.dp).size(30.dp).clip(CircleShape)
+                        Modifier.align(Alignment.TopEnd).padding(4.dp).size(28.dp).clip(CircleShape)
                             .background(colors.cycleButton)
                             .clickable {
                                 val next = MutableList(chords.size) { indices.getOrElse(it) { 0 } }
@@ -138,7 +150,7 @@ fun ProgressionScreen(
                             }
                             .semantics { contentDescription = "Next voicing for ${c.chord.displayName}" },
                         contentAlignment = Alignment.Center,
-                    ) { Label("⇄", 16.sp, colors.foreground) }
+                    ) { Label("⇄", 14.sp, colors.foreground) }
                 }
             }
         }

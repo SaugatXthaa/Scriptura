@@ -194,6 +194,18 @@ fun OtaSettingsCard(manager: OtaUpdateManager, modifier: Modifier = Modifier) {
     val chordCount = remember(bundle) { bundle.parseChords().size }
     val busy = status is OtaStatus.Checking || status is OtaStatus.Downloading
 
+    /* A manual "Check for Updates" that comes back CLEAN must SAY so —
+     * before this card, an UpToDate result rendered nothing and the button
+     * looked dead (the exact "pressing it does nothing" report). Every
+     * terminal state now shows a line of text, and UpToDate settles back
+     * to Idle a moment later, the same way Applied/Error auto-dismiss. */
+    LaunchedEffect(status) {
+        if (status == OtaStatus.UpToDate) {
+            delay(4500)
+            manager.acknowledgeStatus()
+        }
+    }
+
     Card(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
         Column(
             Modifier.padding(12.dp),
@@ -225,6 +237,22 @@ fun OtaSettingsCard(manager: OtaUpdateManager, modifier: Modifier = Modifier) {
                 }
             }
             when (val s = status) {
+                OtaStatus.Checking -> Text(
+                    ne("Checking for content updates…", "सामग्री अपडेट जाँच हुँदैछ…"),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OtaStatus.Downloading -> Text(
+                    ne("Downloading the new content bundle…", "नयाँ सामग्री बन्डल डाउनलोड हुँदैछ…"),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OtaStatus.UpToDate -> Text(
+                    ne("You're on the latest content bundle", "तपाईं सबैभन्दा नयाँ सामग्री बन्डलमा हुनुहुन्छ") +
+                        " · v${bundle.version}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
                 is OtaStatus.UpdateAvailable -> Text(
                     "v${s.manifest.version}: " + s.manifest.releaseNotes.ifBlank {
                         ne("New content bundle available.", "नयाँ सामग्री बन्डल उपलब्ध छ।")

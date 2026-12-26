@@ -24,8 +24,10 @@ import com.chordlib.model.FretboardVoicing
 import com.chordlib.model.Instrument
 import com.chordlib.model.MusicTheory
 
-/** true = horizontal fretboards (nut at the left). */
-val LocalSideways = compositionLocalOf { true }
+/** true = horizontal fretboards (nut at the left). DEFAULT = false: the
+ *  vertical diagram is the app's default layout (user request) — the real
+ *  persisted choice is supplied through ChordLibraryApp's provider. */
+val LocalSideways = compositionLocalOf { false }
 
 private const val VIEW_W = 810f
 private const val BOARD_W = 700f

@@ -7,7 +7,7 @@ app release** (no APK reinstall, no .ipa reinstall, LiveContainer guests
 included).
 
 - Manifest: `https://raw.githubusercontent.com/SaugatXthaa/Scriptura/main/ota/manifest.json`
-- Bundle:   `https://raw.githubusercontent.com/SaugatXthaa/Scriptura/main/ota/bundle_v2.json`
+- Bundle:   `https://raw.githubusercontent.com/SaugatXthaa/Scriptura/main/ota/bundle_v3.json`
 
 ## How to ship a content update
 
@@ -37,7 +37,7 @@ included).
 | `primaryAccentHex` | Chord library / diagram accent, `#RRGGBB`. | `#0FD88A` |
 | `chordsJson` | Remote chord library: an object keyed by instrument (`guitar`, `bass`, `ukulele`, `piano`), each a JSON array in the **exact same format as the bundled `chords/chords_<instrument>.json` files**. Instruments missing from the payload keep their bundled chords. `""` = bundled library stays active. | `""` |
 
-The checked-in `bundle_v2.json` ships the identity values on purpose — it
+The checked-in `bundle_v3.json` ships the identity values on purpose — it
 exercises the full download → validate → atomic-persist → hot-apply path on
 every platform while changing nothing users can see or hear. Real content
 updates only need new values in a new bundle.

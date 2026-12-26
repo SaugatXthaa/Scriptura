@@ -1,6 +1,6 @@
 {
-  "version": 2,
+  "version": 3,
   "minSupportedAppVersion": 1,
-  "releaseNotes": "Live content channel online. Hot-swappable chord library, voicings, theme accent, animation timing and DSP synthesizer parameters — no app update needed.",
-  "bundleUrl": "https://raw.githubusercontent.com/SaugatXthaa/Scriptura/main/ota/bundle_v2.json"
+  "releaseNotes": "Channel refresh: exercises the full check → download → validate → atomic-persist → hot-apply path on Android and iOS. Identity values — nothing users can see or hear changes.",
+  "bundleUrl": "https://raw.githubusercontent.com/SaugatXthaa/Scriptura/main/ota/bundle_v3.json"
 }
