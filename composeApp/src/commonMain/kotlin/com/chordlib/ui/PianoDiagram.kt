@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -29,7 +30,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.sp
 import com.chordlib.model.MusicTheory
 import com.chordlib.model.PianoFinger
 import com.chordlib.model.PianoVoicing
@@ -46,6 +46,16 @@ private class PianoKey(
 )
 
 private class PianoModel(val width: Float, val height: Float, val keys: List<PianoKey>)
+
+/* v1.55.0 — the finger digit and key-name layouts are built ONCE per model in
+ * composition instead of 20-30 times per frame inside the draw phase. The
+ * measurement is EXACTLY the one the original draw-phase svgText performed
+ * (fontSize = N px expressed with size.toSp(), softWrap = false): inside the
+ * scaled canvas every label renders at the same view-box size, colour and
+ * position as before — the names simply can no longer depend on the draw
+ * phase's layout-cache churn, so every black key paints its name on every
+ * frame. */
+private class PianoTexts(val finger: TextLayoutResult?, val label: TextLayoutResult)
 
 private fun pianoModel(v: PianoVoicing, flat: Boolean): PianoModel {
     val lowest = v.midiNotes.first()
@@ -82,13 +92,6 @@ private class KeyPaint(
     val fill: State<Color>, val edge: State<Color>, val label: State<Color>, val badge: State<Float>,
 )
 
-/* v1.53.0 — the static text of every key, laid out ONCE per model in
- * composition instead of 26+ times per frame inside the draw phase. */
-private class PianoTexts(
-    val label: TextLayoutResult,
-    val finger: TextLayoutResult?,
-)
-
 @Composable
 fun PianoDiagram(
     voicing: PianoVoicing,
@@ -113,39 +116,27 @@ fun PianoDiagram(
         }
     }
     val measurer = rememberTextMeasurer(cacheSize = 48)
-
-    /* v1.53.0 — BLACK-KEY NAME LABELS WERE INTERMITTENTLY MISSING on device:
-     * unpressed black keys showed NO name at all while pressed ones did, and
-     * which keys showed a name drifted between chords ("sometimes it shows,
-     * sometimes it doesn't"). The old code measured EVERY label inside the
-     * draw phase — 20-30 measurer.measure() calls per frame churning the
-     * layout cache — and painted each name interleaved with the key shapes.
-     * Both fragile paths are gone: every static text is measured ONCE per
-     * model here (composition, single-line, unconstrained) and ALL names are
-     * painted in a FINAL pass on top of the finished keyboard, so every
-     * black key shows its label EVERY time, exactly like the reference
-     * piano diagrams (C# D# F# G# A# always visible on both octaves). */
-    val whiteLabel = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold)
-    val blackLabel = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold)
-    val whiteFinger = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold)
-    val blackFinger = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold)
-    val texts = remember(model) {
+    val density = LocalDensity.current
+    val texts = remember(model, measurer, density) {
         model.keys.map { k ->
+            val fingerPx = if (k.white) 26f else 24f
+            val labelPx = if (k.white) 28f else 22f
             PianoTexts(
-                label = measurer.measure(
-                    k.label, if (k.white) whiteLabel else blackLabel,
-                    softWrap = false, maxLines = 1,
-                ),
-                finger = k.finger?.let {
-                    measurer.measure(
-                        it.text, if (k.white) whiteFinger else blackFinger,
-                        softWrap = false, maxLines = 1,
-                    )
+                finger = k.finger?.let { f ->
+                    val style = with(density) {
+                        TextStyle(fontSize = fingerPx.toSp(), fontWeight = FontWeight.Bold)
+                    }
+                    measurer.measure(f.text, style, softWrap = false)
+                },
+                label = run {
+                    val style = with(density) {
+                        TextStyle(fontSize = labelPx.toSp(), fontWeight = FontWeight.Bold)
+                    }
+                    measurer.measure(k.label, style, softWrap = false)
                 },
             )
         }
     }
-
     val latest by rememberUpdatedState(model)
     val strum by rememberUpdatedState(onStrum)
     val pluck by rememberUpdatedState(onPluck)
@@ -174,7 +165,6 @@ fun PianoDiagram(
     ) {
         val scale = size.width / model.width
         withTransform({ scale(scale, scale, Offset.Zero) }) {
-            // Pass 1 — every key's body, edge and finger badge.
             model.keys.forEachIndexed { i, k ->
                 val paint = paints[i]
                 val badge = paint.badge.value
@@ -187,6 +177,10 @@ fun PianoDiagram(
                         Color(0xFF0E1A27).copy(alpha = badge),
                         Offset(k.cx - 25, WHITE_H - 112), Size(50f, 40f), CornerRadius(9f),
                     )
+                    texts[i].finger?.let {
+                        drawLabel(it, k.cx, WHITE_H - 83, Color.White.copy(alpha = badge))
+                    }
+                    drawLabel(texts[i].label, k.cx, WHITE_H - 26, paint.label.value)
                 } else {
                     val topLeft = Offset(k.x, -10f)
                     val keySize = Size(BLACK_W, BLACK_H + 10)
@@ -196,32 +190,19 @@ fun PianoDiagram(
                         Color(0xFFF1F3F5).copy(alpha = badge),
                         Offset(k.cx - 22, BLACK_H - 104), Size(44f, 36f), CornerRadius(8f),
                     )
-                }
-            }
-            // Pass 2 — ALL text on top of the finished keyboard. A name can
-            // never be painted over or skipped: pressed or not, every black
-            // key carries its label (white bold, like the reference design).
-            model.keys.forEachIndexed { i, k ->
-                val paint = paints[i]
-                val badge = paint.badge.value
-                val t = texts[i]
-                t.finger?.let {
-                    val color = if (k.white) {
-                        Color.White.copy(alpha = badge)
-                    } else {
-                        Color(0xFF111111).copy(alpha = badge)
+                    texts[i].finger?.let {
+                        drawLabel(it, k.cx, BLACK_H - 77, Color(0xFF111111).copy(alpha = badge))
                     }
-                    drawCentered(it, k.cx, if (k.white) WHITE_H - 83 else BLACK_H - 77, color)
+                    drawLabel(texts[i].label, k.cx, BLACK_H - 30, Color.White)
                 }
-                val labelColor = if (k.white) paint.label.value else Color.White
-                drawCentered(t.label, k.cx, if (k.white) WHITE_H - 26 else BLACK_H - 30, labelColor)
             }
         }
     }
 }
 
-/** Draws a pre-laid-out [TextLayoutResult] horizontally centred on [x] with
- *  its baseline at [baseline], in view-box units. */
-private fun DrawScope.drawCentered(layout: TextLayoutResult, x: Float, baseline: Float, color: Color) {
+/** Paints the pre-measured [layout] horizontally centred on [x] with its
+ *  baseline at [baseline], in view-box units — the exact centre/baseline math
+ *  svgText used, minus the per-frame re-measure. */
+private fun DrawScope.drawLabel(layout: TextLayoutResult, x: Float, baseline: Float, color: Color) {
     drawText(layout, color, Offset(x - layout.size.width / 2f, baseline - layout.firstBaseline))
 }
