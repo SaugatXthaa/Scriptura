@@ -7,6 +7,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -150,40 +151,57 @@ class OtaUpdateManager(
      *  Updates") failures show in [otaStatus]. */
     suspend fun checkForUpdates(silent: Boolean = true) {
         val previous = _otaStatus.value
-        mutex.withLock {
-            try {
-                _otaStatus.value = OtaStatus.Checking
-                val manifest = fetchManifest()
-                if (manifest.minSupportedAppVersion > OTA_APP_SCHEMA_VERSION) {
-                    _otaStatus.value = OtaStatus.Error(
-                        "Bundle v${manifest.version} needs app schema ≥ ${manifest.minSupportedAppVersion}",
-                        retryableManifest = null,
-                    )
-                } else if (manifest.version > installedVersion()) {
-                    // Version is newer — but is the CONTENT actually new?
-                    // Fetch the payload and compare it against the running
-                    // bundle before promising anything to the user.
-                    val raw = withContext(Dispatchers.Default) {
-                        fetchBundleText(manifest.bundleUrl)
+        /* CRASH RULE 6 (v1.52.0): the guard wraps the WHOLE transaction —
+         * including mutex acquisition itself, not just the body. A manual
+         * check runs inside a Compose rememberCoroutineScope().launch; on
+         * Kotlin/Native ANY exception that escapes that launch aborts the
+         * whole process (the "crashes when I press Check for Updates"
+         * class). Nothing below can escape: cancellation rethrows cleanly,
+         * every other Throwable lands in [OtaStatus.Error]. */
+        try {
+            mutex.withLock {
+                try {
+                    _otaStatus.value = OtaStatus.Checking
+                    val manifest = fetchManifest()
+                    if (manifest.minSupportedAppVersion > OTA_APP_SCHEMA_VERSION) {
+                        _otaStatus.value = OtaStatus.Error(
+                            "Bundle v${manifest.version} needs app schema ≥ ${manifest.minSupportedAppVersion}",
+                            retryableManifest = null,
+                        )
+                    } else if (manifest.version > installedVersion()) {
+                        // Version is newer — but is the CONTENT actually new?
+                        // Fetch the payload and compare it against the running
+                        // bundle before promising anything to the user.
+                        val raw = withContext(Dispatchers.Default) {
+                            fetchBundleText(manifest.bundleUrl)
+                        }
+                        val incoming = runCatching {
+                            OTA_JSON.decodeFromString<AppConfigBundle>(raw)
+                        }.getOrNull()
+                        _otaStatus.value = when {
+                            incoming != null && bundleContentEqualsInstalled(incoming.sanitized()) ->
+                                // Same content, higher version number (channel
+                                // refresh / re-publish): nothing to install.
+                                OtaStatus.UpToDate
+                            else -> OtaStatus.UpdateAvailable(manifest)
+                        }
+                    } else {
+                        _otaStatus.value = OtaStatus.UpToDate
                     }
-                    val incoming = runCatching {
-                        OTA_JSON.decodeFromString<AppConfigBundle>(raw)
-                    }.getOrNull()
-                    _otaStatus.value = when {
-                        incoming != null && bundleContentEqualsInstalled(incoming.sanitized()) ->
-                            // Same content, higher version number (channel
-                            // refresh / re-publish): nothing to install.
-                            OtaStatus.UpToDate
-                        else -> OtaStatus.UpdateAvailable(manifest)
-                    }
-                } else {
-                    _otaStatus.value = OtaStatus.UpToDate
+                } catch (ce: CancellationException) {
+                    throw ce // never swallow cancellation — it is not a failure
+                } catch (t: Throwable) {
+                    _otaStatus.value =
+                        if (silent) previous
+                        else OtaStatus.Error(t.message ?: "Update check failed", retryableManifest = null)
                 }
-            } catch (t: Throwable) {
-                _otaStatus.value =
-                    if (silent) previous
-                    else OtaStatus.Error(t.message ?: "Update check failed", retryableManifest = null)
             }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // mutex acquisition itself failed (process shutting down) —
+            // restore the pre-check status; a crash here would abort the app
+            if (!silent) _otaStatus.value = previous
         }
     }
 
@@ -192,30 +210,42 @@ class OtaUpdateManager(
      *  never touched with an unvalidated payload, and the UI never sees a
      *  bundle that failed to persist. */
     suspend fun downloadAndApplyUpdate(manifest: OtaManifest) {
-        mutex.withLock {
-            try {
-                _otaStatus.value = OtaStatus.Downloading
-                val raw = withContext(Dispatchers.Default) { fetchBundleText(manifest.bundleUrl) }
-                val incoming = runCatching {
-                    OTA_JSON.decodeFromString<AppConfigBundle>(raw)
-                }.getOrNull()
-                    ?: throw SerializationException("Bundle payload is not a valid AppConfigBundle")
-                if (incoming.version < manifest.version) {
-                    throw SerializationException(
-                        "Bundle version ${incoming.version} does not match manifest version ${manifest.version}"
-                    )
+        /* Same CRASH RULE 6 shape as [checkForUpdates]: the guard covers the
+         * whole transaction including lock acquisition. The apply path is a
+         * user tap (banner Update / card Retry) — an escaping exception would
+         * abort the process; here it can only land in [OtaStatus.Error]. */
+        try {
+            mutex.withLock {
+                try {
+                    _otaStatus.value = OtaStatus.Downloading
+                    val raw = withContext(Dispatchers.Default) { fetchBundleText(manifest.bundleUrl) }
+                    val incoming = runCatching {
+                        OTA_JSON.decodeFromString<AppConfigBundle>(raw)
+                    }.getOrNull()
+                        ?: throw SerializationException("Bundle payload is not a valid AppConfigBundle")
+                    if (incoming.version < manifest.version) {
+                        throw SerializationException(
+                            "Bundle version ${incoming.version} does not match manifest version ${manifest.version}"
+                        )
+                    }
+                    val sanitized = incoming.sanitized()
+                    val persisted = withContext(Dispatchers.Default) {
+                        OtaStorage.writeCachedBundleAtomic(raw)
+                    }
+                    if (!persisted) throw IllegalStateException("Atomic write of the OTA bundle failed")
+                    withContext(Dispatchers.Default) { OtaStorage.writeSavedVersion(sanitized.version) }
+                    _activeBundle.value = sanitized
+                    _otaStatus.value = OtaStatus.Applied(sanitized.version)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    _otaStatus.value = OtaStatus.Error(t.message ?: "Download failed", manifest)
                 }
-                val sanitized = incoming.sanitized()
-                val persisted = withContext(Dispatchers.Default) {
-                    OtaStorage.writeCachedBundleAtomic(raw)
-                }
-                if (!persisted) throw IllegalStateException("Atomic write of the OTA bundle failed")
-                withContext(Dispatchers.Default) { OtaStorage.writeSavedVersion(sanitized.version) }
-                _activeBundle.value = sanitized
-                _otaStatus.value = OtaStatus.Applied(sanitized.version)
-            } catch (t: Throwable) {
-                _otaStatus.value = OtaStatus.Error(t.message ?: "Download failed", manifest)
             }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            _otaStatus.value = OtaStatus.Error("Download failed — try again", manifest)
         }
     }
 

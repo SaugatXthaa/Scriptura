@@ -1,6 +1,6 @@
 {
-  "version": 3,
+  "version": 4,
   "minSupportedAppVersion": 1,
-  "releaseNotes": "Channel refresh: exercises the full check → download → validate → atomic-persist → hot-apply path on Android and iOS. Identity values — nothing users can see or hear changes.",
-  "bundleUrl": "https://raw.githubusercontent.com/SaugatXthaa/Scriptura/main/ota/bundle_v3.json"
+  "releaseNotes": "Real changes you can see and hear: the chord-change glide is snappier (340 → 300 ms) and strings now ring ~50% longer (sustain curve 0.996 → 0.994). Applied live — no install needed.",
+  "bundleUrl": "https://raw.githubusercontent.com/SaugatXthaa/Scriptura/main/ota/bundle_v4.json"
 }

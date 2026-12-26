@@ -3,7 +3,10 @@ package com.chordlib.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -17,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -31,7 +35,12 @@ import com.chordlib.model.Instrument
 internal fun Label(
     text: String, size: TextUnit, color: Color, modifier: Modifier = Modifier,
     weight: FontWeight = FontWeight.Normal, align: TextAlign = TextAlign.Center,
-) = BasicText(text, modifier, TextStyle(color = color, fontSize = size, fontWeight = weight, textAlign = align))
+    maxLines: Int = Int.MAX_VALUE,
+) = BasicText(
+    text, modifier,
+    TextStyle(color = color, fontSize = size, fontWeight = weight, textAlign = align),
+    maxLines = maxLines,
+)
 
 /** Rounded text button with a fixed height. */
 @Composable
@@ -78,29 +87,73 @@ internal fun HeaderChip(text: String, description: String, width: Dp, onClick: (
  * ONLY — no Progressions tab inside its own section (user request) — and the
  * chip of the CURRENT instrument is the selected one, so opening progressions
  * with the guitar picked highlights Guitar here too ("when user presses the
- * guitar then select the guitar in tab also"). Rendered with the same sliding
- * strip mechanics as the root-note and chord-type strips — drag to slide,
- * tap to pick, the active tab is centred. */
+ * guitar then select the guitar in tab also").
+ *
+ * Two layouts:
+ *  - default (Chords view): the sliding strip — drag to slide, tap to pick,
+ *    the active tab is centred (five items don't fit one row);
+ *  - fitWidth = true (Progressions view, user request + reference image):
+ *    the four instrument chips sit EVENLY across the full width, all always
+ *    visible — same slot positions every time, NO sliding, NO centring.
+ *    Taps pick directly; accessibility selected-state preserved. */
 @Composable
-internal fun LibraryTabs(instrument: Instrument, showProgressions: Boolean, onPick: (Int) -> Unit) {
+internal fun LibraryTabs(
+    instrument: Instrument,
+    showProgressions: Boolean,
+    fitWidth: Boolean = false,
+    onPick: (Int) -> Unit,
+) {
     val colors = LocalChordColors.current
     val items = remember(showProgressions) {
         if (showProgressions) Instrument.entries.map { it.label } + "Progressions"
         else Instrument.entries.map { it.label }
     }
     val active = Instrument.entries.indexOf(instrument)
-    ChordStrip(items, active, onPick, "Instrument", 48) { i ->
-        val on = i == active
-        Box(
-            Modifier.padding(horizontal = 2.dp).height(40.dp).clip(RoundedCornerShape(20.dp))
-                .background(if (on) colors.accent else colors.pill)
-                .padding(horizontal = 18.dp),
-            contentAlignment = Alignment.Center,
+    if (!fitWidth) {
+        ChordStrip(items, active, onPick, "Instrument", 48) { i ->
+            val on = i == active
+            Box(
+                Modifier.padding(horizontal = 2.dp).height(40.dp).clip(RoundedCornerShape(20.dp))
+                    .background(if (on) colors.accent else colors.pill)
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Label(
+                    items[i], 15.sp, if (on) colors.onAccent else colors.dim,
+                    weight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                )
+            }
+        }
+    } else {
+        /* Same 48 dp row rhythm as the strip, chips evenly sharing the row
+         * width minus the 14 dp side padding the section's other rows use.
+         * Labels cap at one line — "Ukulele" at 14 sp fits the smallest
+         * supported phone width without ever reflowing to two lines. */
+        Row(
+            Modifier.fillMaxWidth().height(48.dp)
+                .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Label(
-                items[i], 15.sp, if (on) colors.onAccent else colors.dim,
-                weight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-            )
+            items.forEachIndexed { i, label ->
+                val on = i == active
+                Box(
+                    Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp))
+                        .background(if (on) colors.accent else colors.pill)
+                        .clickable(role = Role.Button) { onPick(i) }
+                        .semantics(mergeDescendants = true) {
+                            selected = on
+                            contentDescription = label
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Label(
+                        label, 14.sp, if (on) colors.onAccent else colors.dim,
+                        weight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

@@ -34,10 +34,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scriptura.metropulse.core.CrashBox
 import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.update.BuildInfo
 import com.scriptura.metropulse.update.UpdateCenter
 import com.scriptura.metropulse.update.UpdateStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -63,6 +68,37 @@ import kotlinx.coroutines.launch
  *
  * Both render exclusively from their managers' state, so they always mirror
  * the real update state and collapse the moment it changes. */
+
+/* CRASH RULE FOR EVERY UPDATE TAP (v1.52.0): a manual check runs inside a
+ * Compose rememberCoroutineScope().launch — on Kotlin/Native an exception
+ * that escapes that coroutine aborts the WHOLE process (the "app crashes
+ * when I press the check update" report). Every user-triggered update
+ * action therefore goes through [launchGuarded]:
+ *   1. Dispatchers.Default — no UI-thread work anywhere in the transaction;
+ *   2. a CoroutineExceptionHandler — even a throw BEFORE the first
+ *      suspension point cannot reach the process-level handler;
+ *   3. try/catch(Throwable) around the body — cancellation rethrows, every
+ *      other Throwable is swallowed (the managers surface their own Error
+ *      states, which is what the UI renders);
+ *   4. a CrashBox stage marker — if this process is EVER killed from
+ *      outside, the next launch's forensic timeline names the exact step
+ *      ("ui-app-check@+2.4s") instead of "died somewhere after launch". */
+private fun launchGuarded(scope: CoroutineScope, stage: String, block: suspend () -> Unit) {
+    val handler = CoroutineExceptionHandler { _, _ ->
+        // an update tap must never abort the process, whatever throws
+    }
+    scope.launch(Dispatchers.Default + handler) {
+        try {
+            CrashBox.markStage(stage)
+            block()
+        } catch (ce: CancellationException) {
+            throw ce // leaving the screen / scope cancelled — not a failure
+        } catch (_: Throwable) {
+            // the managers catch their own failures and surface OtaStatus /
+            // UpdateStatus errors — nothing here may escape the coroutine
+        }
+    }
+}
 
 @Composable
 fun OtaUpdateBanner(
@@ -170,7 +206,9 @@ fun OtaUpdateBanner(
                 }
                 when (val s = status) {
                     is OtaStatus.UpdateAvailable -> {
-                        TextButton(onClick = { scope.launch { manager.downloadAndApplyUpdate(s.manifest) } }) {
+                        TextButton(onClick = {
+                            launchGuarded(scope, "ui-ota-apply") { manager.downloadAndApplyUpdate(s.manifest) }
+                        }) {
                             Text(ne("Update", "अपडेट"), fontSize = 13.sp)
                         }
                         TextButton(onClick = { manager.acknowledgeStatus() }) {
@@ -180,7 +218,7 @@ fun OtaUpdateBanner(
                     is OtaStatus.Error -> {
                         TextButton(onClick = {
                             val retry = s.retryableManifest
-                            scope.launch {
+                            launchGuarded(scope, "ui-ota-retry") {
                                 if (retry != null) manager.downloadAndApplyUpdate(retry)
                                 else manager.checkForUpdates(silent = false)
                             }
@@ -270,7 +308,7 @@ fun OtaSettingsCard(manager: OtaUpdateManager, modifier: Modifier = Modifier) {
                         fontWeight = FontWeight.SemiBold,
                     )
                     TextButton(
-                        onClick = { scope.launch { UpdateCenter.install() } },
+                        onClick = { launchGuarded(scope, "ui-app-install") { UpdateCenter.install() } },
                         enabled = appStatus != UpdateStatus.Downloading,
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     ) {
@@ -350,8 +388,9 @@ fun OtaSettingsCard(manager: OtaUpdateManager, modifier: Modifier = Modifier) {
                     onClick = {
                         // ONE press checks BOTH channels in parallel: the app
                         // build (features & fixes) and the content bundle.
-                        scope.launch { UpdateCenter.check() }
-                        scope.launch { manager.checkForUpdates(silent = false) }
+                        // Both guarded — see [launchGuarded] above.
+                        launchGuarded(scope, "ui-app-check") { UpdateCenter.check() }
+                        launchGuarded(scope, "ui-content-check") { manager.checkForUpdates(silent = false) }
                     },
                 ) {
                     Text(ne("Check for Updates", "अपडेट जाँच"), fontSize = 12.sp)
@@ -359,7 +398,7 @@ fun OtaSettingsCard(manager: OtaUpdateManager, modifier: Modifier = Modifier) {
                 Spacer(Modifier.width(4.dp))
                 OutlinedButton(
                     enabled = !contentBusy,
-                    onClick = { manager.resetToBuiltIn() },
+                    onClick = { launchGuarded(scope, "ui-ota-reset") { manager.resetToBuiltIn() } },
                 ) {
                     Text(ne("Reset Content", "सामग्री रिसेट"), fontSize = 12.sp)
                 }

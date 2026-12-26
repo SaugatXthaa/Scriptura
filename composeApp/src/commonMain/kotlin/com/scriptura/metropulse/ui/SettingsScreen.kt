@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.bible.BIBLE_TRANSLATIONS
 import com.scriptura.metropulse.bible.BibleRepo
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
+import com.scriptura.metropulse.core.CrashBox
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
@@ -49,6 +50,10 @@ import com.scriptura.metropulse.core.ScBackHandler
 import com.scriptura.metropulse.update.UpdateCenter
 import com.scriptura.metropulse.ota.OtaSettingsCard
 import com.scriptura.metropulse.ota.OtaUpdateManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /* Settings — exact port of the web Settings screen (q6, opened from the
@@ -71,6 +76,22 @@ fun SettingsScreen(
 ) {
     scripturaTheme(dark)
     val scope = rememberCoroutineScope()
+
+    /* Same update-tap crash rule as the OTA card (v1.52.0): Check Now /
+     * Install run off the UI thread, exception-handler-guarded, so an
+     * escaping Throwable can never abort the process (Kotlin/Native
+     * terminates the app when an exception escapes a launch). */
+    fun launchUpdateGuarded(stage: String, block: suspend () -> Unit) {
+        scope.launch(Dispatchers.Default + CoroutineExceptionHandler { _, _ -> }) {
+            try {
+                CrashBox.markStage(stage)
+                block()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+            }
+        }
+    }
 
     var appLang by remember { mutableStateOf(store.getString("app_lang")?.takeIf { it == "en" || it == "ne" } ?: "auto") }
     var metroPal by remember { mutableStateOf(store.getString("pal") ?: "cold") }
@@ -404,7 +425,7 @@ SettingsDivider()
                             .background(scColors().primary)
                             .clickable {
                                 if (st !is com.scriptura.metropulse.update.UpdateStatus.Downloading) {
-                                    scope.launch { UpdateCenter.install(); updateTick++ }
+                                    launchUpdateGuarded("ui-app-install-sheet") { UpdateCenter.install(); updateTick++ }
                                 }
                             }
                             .padding(vertical = 13.dp),
@@ -423,7 +444,7 @@ SettingsDivider()
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .border(1.dp, scColors().border)
-                        .clickable { scope.launch { UpdateCenter.check(); updateTick++ } }
+                        .clickable { launchUpdateGuarded("ui-app-check-sheet") { UpdateCenter.check(); updateTick++ } }
                         .padding(vertical = 13.dp),
                     contentAlignment = Alignment.Center,
                 ) {

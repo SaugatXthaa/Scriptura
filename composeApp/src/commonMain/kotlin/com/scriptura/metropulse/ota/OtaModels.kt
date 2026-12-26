@@ -102,7 +102,7 @@ data class AppConfigBundle(
          *  bug (v1.50.0 report). Bump BOTH together: the channel only moves
          *  when there is real new content, and the next app build carries
          *  that same version embedded so fresh installs sit at parity. */
-        val DEFAULT = AppConfigBundle(version = 3)
+        val DEFAULT = AppConfigBundle(version = 4)
     }
 }
 

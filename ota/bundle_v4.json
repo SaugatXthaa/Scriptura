@@ -1,0 +1,8 @@
+{
+  "version": 4,
+  "strumDelayMs": 0,
+  "animationDurationMs": 300,
+  "stringDecay": 0.994,
+  "primaryAccentHex": "#0FD88A",
+  "chordsJson": ""
+}

@@ -92,8 +92,12 @@ fun ProgressionScreen(
         // NOT shown inside its own section (user request) — and the chip of
         // the CURRENT instrument is the selected one, so opening progressions
         // with the guitar picked highlights Guitar here too. An instrument
-        // tap switches the progression's instrument.
-        LibraryTabs(instrument, showProgressions = false) { i ->
+        // tap switches the progression's instrument. fitWidth = true (user
+        // request + reference image): Guitar / Bass / Ukulele / Piano share
+        // the full row width evenly — every tab in the same fixed slot,
+        // nothing slides, nothing disappears off-screen. The CHORDS view
+        // keeps its sliding strip.
+        LibraryTabs(instrument, showProgressions = false, fitWidth = true) { i ->
             onInstrument(Instrument.entries[i])
         }
         val names = if (flat) MusicTheory.FLAT else MusicTheory.SHARP
