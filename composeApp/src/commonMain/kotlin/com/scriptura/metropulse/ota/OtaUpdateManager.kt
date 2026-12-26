@@ -126,6 +126,22 @@ class OtaUpdateManager(
         withContext(Dispatchers.Default) { OtaStorage.readSavedVersion() },
     )
 
+    /** TRUE when the bundle payload's actual CONTENT (strum/animation/decay/
+     *  accent/chord library — version number excluded) is identical to the
+     *  bundle this process is already running. This is the anti-noise guard:
+     *  a re-published identity bundle (a channel refresh that exercises the
+     *  pipeline but ships no new content) must NEVER be advertised to the
+     *  user as "Update available" — an update that updates nothing is what
+     *  made the whole channel look broken. */
+    private fun bundleContentEqualsInstalled(incoming: AppConfigBundle): Boolean {
+        val active = _activeBundle.value
+        return incoming.strumDelayMs == active.strumDelayMs &&
+            incoming.animationDurationMs == active.animationDurationMs &&
+            incoming.stringDecay == active.stringDecay &&
+            incoming.primaryAccentHex.equals(active.primaryAccentHex, ignoreCase = true) &&
+            incoming.chordsJson == active.chordsJson
+    }
+
     /** Checks the manifest for a newer bundle.
      *
      *  @param silent when true (launch-time checks) a failure restores the
@@ -144,7 +160,22 @@ class OtaUpdateManager(
                         retryableManifest = null,
                     )
                 } else if (manifest.version > installedVersion()) {
-                    _otaStatus.value = OtaStatus.UpdateAvailable(manifest)
+                    // Version is newer — but is the CONTENT actually new?
+                    // Fetch the payload and compare it against the running
+                    // bundle before promising anything to the user.
+                    val raw = withContext(Dispatchers.Default) {
+                        fetchBundleText(manifest.bundleUrl)
+                    }
+                    val incoming = runCatching {
+                        OTA_JSON.decodeFromString<AppConfigBundle>(raw)
+                    }.getOrNull()
+                    _otaStatus.value = when {
+                        incoming != null && bundleContentEqualsInstalled(incoming.sanitized()) ->
+                            // Same content, higher version number (channel
+                            // refresh / re-publish): nothing to install.
+                            OtaStatus.UpToDate
+                        else -> OtaStatus.UpdateAvailable(manifest)
+                    }
                 } else {
                     _otaStatus.value = OtaStatus.UpToDate
                 }

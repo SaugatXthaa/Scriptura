@@ -35,6 +35,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.core.ne
+import com.scriptura.metropulse.update.BuildInfo
+import com.scriptura.metropulse.update.UpdateCenter
+import com.scriptura.metropulse.update.UpdateStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -42,14 +45,24 @@ import kotlinx.coroutines.launch
  *
  * OtaUpdateBanner  — top-of-screen, auto-animating banner: checks on launch
  *                    (deferred past the safe launch window), announces an
- *                    available bundle, applies it on one tap, retries on
- *                    failure and quietly collapses when done.
- * OtaSettingsCard  — the Settings-section card: shows the active bundle
- *                    version (Built-in vs OTA) + chord count, manual check
- *                    and reset-to-default controls.
+ *                    available CONTENT bundle, applies it on one tap, retries
+ *                    on failure and quietly collapses when done.
+ * OtaSettingsCard  — the ONE-STOP "App & Content Updates" card (v1.51.0):
+ *                    a single Check for Updates button queries BOTH channels
+ *                    in parallel —
+ *                      · the APP BUILD updater (UpdateCenter / GitHub
+ *                        releases): this is where NEW FEATURES and FIXES
+ *                        live; when a newer build exists it shows "includes
+ *                        new features and fixes" and installs it (Android
+ *                        downloads the APK, iOS opens the release page);
+ *                      · the CONTENT channel (this manager): chords,
+ *                        voicings, accent, animation + DSP parameters,
+ *                        hot-applied with no install.
+ *                    Previously the card checked content only, so users
+ *                    pressed it expecting features and got a no-op.
  *
- * Both render exclusively from the manager's StateFlows, so they always
- * mirror the real OTA state and collapse the moment it changes. */
+ * Both render exclusively from their managers' state, so they always mirror
+ * the real update state and collapse the moment it changes. */
 
 @Composable
 fun OtaUpdateBanner(
@@ -192,7 +205,12 @@ fun OtaSettingsCard(manager: OtaUpdateManager, modifier: Modifier = Modifier) {
     val status by manager.otaStatus.collectAsState()
     val scope = rememberCoroutineScope()
     val chordCount = remember(bundle) { bundle.parseChords().size }
-    val busy = status is OtaStatus.Checking || status is OtaStatus.Downloading
+
+    // App-build state (features & fixes) lives in UpdateCenter's compose state.
+    val appStatus = UpdateCenter.status
+    val contentBusy = status is OtaStatus.Checking || status is OtaStatus.Downloading
+    val appBusy = appStatus == UpdateStatus.Checking || appStatus == UpdateStatus.Downloading
+    val busy = contentBusy || appBusy
 
     /* A manual "Check for Updates" that comes back CLEAN must SAY so —
      * before this card, an UpToDate result rendered nothing and the button
@@ -211,21 +229,78 @@ fun OtaSettingsCard(manager: OtaUpdateManager, modifier: Modifier = Modifier) {
             Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // ── App build (NEW FEATURES & FIXES) ──
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        ne("Live Content Updates", "लाइभ सामग्री अपडेटहरू"),
+                        ne("App", "एप") + " v${BuildInfo.VERSION_NAME}",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        ne("Bundle", "बन्डल") + " v${bundle.version} · " +
+                        ne("New features and fixes install from here", "नयाँ सुविधा र सुधार यहीँबाट इन्स्टल हुन्छन्"),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                when (appStatus) {
+                    UpdateStatus.Checking, UpdateStatus.Downloading ->
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    else -> Unit
+                }
+            }
+            when (val st = appStatus) {
+                UpdateStatus.Checking -> Text(
+                    ne("Checking for newer app builds…", "नयाँ एप बिल्ड जाँच हुँदैछ…"),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                UpdateStatus.UpToDate -> Text(
+                    ne("You're on the latest app build", "तपाईं सबैभन्दा नयाँ एप बिल्डमा हुनुहुन्छ") +
+                        " · v${BuildInfo.VERSION_NAME}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                UpdateStatus.Available -> Column {
+                    Text(
+                        ne("New app build", "नयाँ एप बिल्ड") + " v${UpdateCenter.release?.version ?: "?"} — " +
+                            ne("includes new features and fixes", "नयाँ सुविधा र सुधार समावेश छ"),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    TextButton(
+                        onClick = { scope.launch { UpdateCenter.install() } },
+                        enabled = appStatus != UpdateStatus.Downloading,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(ne("Install update", "अपडेट इन्स्टल"), fontSize = 12.sp)
+                    }
+                }
+                is UpdateStatus.Failed -> Text(
+                    st.message,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                else -> Unit
+            }
+
+            // ── Content bundle (chords, voicings, accent, DSP — hot, no install) ──
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        ne("Content", "सामग्री") + " v${bundle.version} · " +
                             if (bundle.version > manager.embeddedFallbackBundle.version) {
                                 "OTA"
                             } else {
                                 ne("Built-in", "बिल्ट-इन")
                             } +
                             if (chordCount > 0) " · $chordCount " + ne("chords", "कर्ड") else "",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        ne("Chord library, sounds and tuning refresh live — no install", "कर्ड लाइब्रेरी, आवाज र ट्युनिङ लाइभ अपडेट हुन्छ — इन्स्टल बिना"),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -268,19 +343,25 @@ fun OtaSettingsCard(manager: OtaUpdateManager, modifier: Modifier = Modifier) {
                 )
                 else -> Unit
             }
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     enabled = !busy,
-                    onClick = { scope.launch { manager.checkForUpdates(silent = false) } },
+                    onClick = {
+                        // ONE press checks BOTH channels in parallel: the app
+                        // build (features & fixes) and the content bundle.
+                        scope.launch { UpdateCenter.check() }
+                        scope.launch { manager.checkForUpdates(silent = false) }
+                    },
                 ) {
                     Text(ne("Check for Updates", "अपडेट जाँच"), fontSize = 12.sp)
                 }
                 Spacer(Modifier.width(4.dp))
                 OutlinedButton(
-                    enabled = !busy,
+                    enabled = !contentBusy,
                     onClick = { manager.resetToBuiltIn() },
                 ) {
-                    Text(ne("Reset to Default Bundle", "पूर्वनिर्धारित बन्डलमा फर्क"), fontSize = 12.sp)
+                    Text(ne("Reset Content", "सामग्री रिसेट"), fontSize = 12.sp)
                 }
             }
         }

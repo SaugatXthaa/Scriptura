@@ -293,9 +293,11 @@ SettingsDivider()
 
             SettingsDivider()
 
-            // ── Live Content Updates (In-App OTA: chord library, voicings,
-            //    theme accent, animation timing, DSP synth parameters — hot,
-            //    no app update). Rendered straight from the manager's flows. ──
+            // ── App & Content Updates (v1.51.0 unified card): one "Check for
+            //    Updates" button checks BOTH channels in parallel — the app
+            //    build (new features & fixes, installs a newer build) and the
+            //    live content channel (chords/voicings/accent/DSP, hot-applied
+            //    with no install). Rendered straight from both managers' state. ──
             OtaSettingsCard(manager = otaManager)
 
         }

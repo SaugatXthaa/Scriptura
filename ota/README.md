@@ -42,6 +42,21 @@ exercises the full download → validate → atomic-persist → hot-apply path o
 every platform while changing nothing users can see or hear. Real content
 updates only need new values in a new bundle.
 
+## Update-surfacing rules (enforced in the app since v1.51.0)
+
+1. **Content parity**: `AppConfigBundle.DEFAULT` (embedded) must carry the
+   SAME version as this channel's `manifest.json`. Bump both together —
+   otherwise every fresh install announces an update that changes nothing.
+2. **Content-equality guard**: the app fetches the bundle BEFORE announcing
+   "Update available" and compares its actual content (strum delay,
+   animation, decay, accent, chord library) against the running bundle. A
+   re-published identity bundle is reported as "up to date", never nagged.
+3. **Features & fixes ship as APP BUILDS, not content**: new features and
+   bug fixes always arrive through the app-build updater (GitHub releases →
+   "App Updates" / the unified Settings card). The content channel is for
+   data only. The Settings card's single "Check for Updates" button checks
+   both channels in parallel and says exactly which one has something.
+
 ## Safety guarantees (enforced in `composeApp/src/.../ota/`)
 
 - Payloads are decoded **and sanitized before** anything touches disk.

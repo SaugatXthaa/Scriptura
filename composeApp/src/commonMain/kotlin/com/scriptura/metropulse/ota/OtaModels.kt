@@ -92,8 +92,17 @@ data class AppConfigBundle(
     companion object {
         val HEX_COLOR = Regex("^#[0-9A-Fa-f]{6}$")
 
-        /** The embedded fallback bundle — byte-for-byte the current app behavior. */
-        val DEFAULT = AppConfigBundle(version = 1)
+        /** The embedded fallback bundle — byte-for-byte the current app behavior.
+         *
+         *  VERSION PARITY RULE (v1.51.0): the embedded version must always
+         *  match the version of the checked-in ota/ channel (manifest.json).
+         *  If the app ships embedded v1 while the channel serves v3, every
+         *  fresh install announces "Update available" for content that
+         *  changes nothing — an update that updates nothing, which read as a
+         *  bug (v1.50.0 report). Bump BOTH together: the channel only moves
+         *  when there is real new content, and the next app build carries
+         *  that same version embedded so fresh installs sit at parity. */
+        val DEFAULT = AppConfigBundle(version = 3)
     }
 }
 
