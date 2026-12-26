@@ -41,7 +41,7 @@ object UpdateCenter {
      * kill reports line up with that window ("crashes when there is internet
      * connection"). iOS validates a sideloaded profile against Apple's
      * servers when the device is online, and an app network request inside
-     * that window drags the app into the validation (v1.9.x on-device
+     * that window dragged the app into the validation (v1.9.x on-device
      * evidence: the killed run's LAST request was the OTA check; the same
      * app ran flawlessly in Airplane Mode). Zero launch-time traffic is the
      * only app-side lever that removes that window entirely: updates are
@@ -179,12 +179,32 @@ object UpdateCenter {
         is UpdateStatus.Failed -> s.message
     }
 
-    /* ── release JSON parsing (kept dependency-free on purpose) ── */
+    /* ── release JSON parsing (kept dependency-free on purpose) ──
+     *
+     * v1.53.0 — CRASH FIX, the real root cause of the "Check for Updates
+     * kills the app" report. The release BODY field used to be extracted
+     * with the regex `"(?:[^"\\]|\\.)*"` over the FULL release notes — on
+     * this repo that is ~15 KB of text. Kotlin/Native's regex engine
+     * (stdlib native-wasm `GroupQuantifierSet`, shipped in every KMP app)
+     * matches a quantified non-capturing group RECURSIVELY: >=4 native
+     * frames per body character with no depth cap, so a 15 KB body needs
+     * ~60 K frames (~9 MB) and exhausts the worker thread stack — a silent
+     * SIGSEGV that `runCatching` cannot catch, no handler runs, memory is
+     * healthy — which every forensic report misread as an "external
+     * code-signing kill". Airplane Mode "confirmed" it wrongly: offline the
+     * fetch throws BEFORE the parse, so the killer never ran. The manual
+     * app-build check only reached this parser from v1.51.0 (the one-tap
+     * dual check), which is exactly when the crash started.
+     *
+     * Every JSON read below is now a linear character scan: zero regex,
+     * zero recursion, O(n), safe on any payload size. The remaining regexes
+     * in this file run on short bounded values (version tags, digit runs)
+     * and cannot recurse deep. */
 
-    private fun parseAllReleases(json: String): List<AppRelease> =
+    internal fun parseAllReleases(json: String): List<AppRelease> =
         releaseObjects(json).mapNotNull(::releaseFromObject)
 
-    private fun releaseFromObject(obj: String): AppRelease? {
+    internal fun releaseFromObject(obj: String): AppRelease? {
         val tag = jsonStringField(obj, "tag_name") ?: return null
         if (jsonStringField(obj, "draft") == "true") return null
         val body = jsonStringField(obj, "body")
@@ -197,10 +217,8 @@ object UpdateCenter {
             body?.let { Regex("Version:\\s*v?([0-9]+(\\.[0-9]+)+)").find(it)?.groupValues?.get(1) }
         }
         val buildId = body?.let { Regex("Build ID:\\s*([A-Za-z0-9._-]+)").find(it)?.groupValues?.get(1) }
-        val apkUrls = Regex("\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.apk)\"")
-            .findAll(obj).map { it.groupValues[1] }.toList()
-        val ipaUrls = Regex("\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.ipa)\"")
-            .findAll(obj).map { it.groupValues[1] }.toList()
+        val apkUrls = downloadUrls(obj, ".apk")
+        val ipaUrls = downloadUrls(obj, ".ipa")
         // Prefer the matching signed release APK for OTA (stable signature across
         // builds; the dev-build can carry stale assets from older versions).
         fun pick(urls: List<String>, signedHint: String?) =
@@ -227,18 +245,101 @@ object UpdateCenter {
         )
     }
 
-    private fun jsonStringField(json: String, key: String): String? {
-        val m = Regex("\"$key\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(json) ?: return null
-        return m.groupValues[1]
-            .replace("\\\"", "\"")
-            .replace("\\\\", "\\")
-            .replace("\\n", "\n")
+    /** LINEAR scanner for the STRING value of the first `"key":"…"` in [obj].
+     *  Skips occurrences whose value is not a string (e.g. `"draft": false`)
+     *  exactly like the old regex did. Never recurses, never backtracks. */
+    internal fun jsonStringField(obj: String, key: String): String? {
+        val needle = "\"$key\""
+        var at = obj.indexOf(needle)
+        while (at >= 0) {
+            val range = stringValueRange(obj, at + needle.length)
+            if (range != null) return decodeJsonString(obj, range.first, range.second)
+            at = obj.indexOf(needle, at + needle.length)
+        }
+        return null
+    }
+
+    /** All `"browser_download_url"` string values ending in [ext] — linear scan. */
+    internal fun downloadUrls(obj: String, ext: String): List<String> {
+        val needle = "\"browser_download_url\""
+        val out = mutableListOf<String>()
+        var at = obj.indexOf(needle)
+        while (at >= 0) {
+            val range = stringValueRange(obj, at + needle.length)
+            if (range != null) {
+                val url = decodeJsonString(obj, range.first, range.second)
+                if (url.endsWith(ext)) out.add(url)
+                at = obj.indexOf(needle, range.second)
+            } else {
+                at = obj.indexOf(needle, at + needle.length)
+            }
+        }
+        return out
+    }
+
+    /** From [i] (just past a key name), skips `:`/whitespace to a string value
+     *  and returns (first content char, closing quote index), or null when
+     *  this occurrence is not a string value. */
+    internal fun stringValueRange(obj: String, i: Int): Pair<Int, Int>? {
+        var j = i
+        while (j < obj.length && (obj[j] == ':' || obj[j].isWhitespace())) j++
+        if (j >= obj.length || obj[j] != '"') return null
+        val start = j + 1
+        j++
+        while (j < obj.length) {
+            val c = obj[j]
+            if (c == '\\') j += 2 // skip the escaped char — it cannot close the string
+            else if (c == '"') return start to j
+            else j++
+        }
+        return null
+    }
+
+    /** Decodes the JSON string content between [start] and [end] (closing
+     *  quote). Handles \n \t \r \" \\ \/ \b \f and \uXXXX — everything GitHub
+     *  emits in release notes — without touching the regex engine. */
+    internal fun decodeJsonString(obj: String, start: Int, end: Int): String {
+        val sb = StringBuilder(end - start)
+        var j = start
+        while (j < end) {
+            val c = obj[j]
+            if (c == '\\' && j + 1 < end) {
+                when (val e = obj[j + 1]) {
+                    'n' -> sb.append('\n')
+                    't' -> sb.append('\t')
+                    'r' -> sb.append('\r')
+                    'b' -> sb.append('\b')
+                    '"' -> sb.append('"')
+                    '\\' -> sb.append('\\')
+                    '/' -> sb.append('/')
+                    'f' -> sb.append('\u000C')
+                    'u' -> {
+                        val hex = obj.substring(j + 2, minOf(j + 6, end))
+                        val code = if (hex.length == 4) hex.toIntOrNull(16) else null
+                        if (code != null) {
+                            sb.append(code.toChar())
+                            j += 6
+                        } else {
+                            sb.append(e)
+                            j += 2
+                        }
+                        continue
+                    }
+                    else -> sb.append(e)
+                }
+                j += 2
+            } else {
+                sb.append(c)
+                j++
+            }
+        }
+        return sb.toString()
     }
 
     /** Slices the top-level objects out of a JSON array. String-aware: GitHub
      *  embeds literal {/...} URL templates inside strings, so a naive backward
      *  brace scan would start mid-string and slice garbage. */
-    private fun releaseObjects(json: String): List<String> {
+    internal fun releaseObjects(json: String): List<String> {
         val out = mutableListOf<String>()
         var depth = 0
         var objStart = -1
