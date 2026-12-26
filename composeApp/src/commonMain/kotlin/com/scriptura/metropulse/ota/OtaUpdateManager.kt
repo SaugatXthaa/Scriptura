@@ -100,8 +100,8 @@ class OtaUpdateManager(
     init {
         // Warm-load the persisted bundle in the background: the UI renders
         // the embedded defaults immediately, then flips to the cached bundle
-        // once disk confirms it. A corrupted cache is wiped and replaced by
-        // the embedded defaults (crash-safe fallback).
+        // once disk confirms it. A corrupted OR STALE cache is wiped and
+        // replaced by the embedded defaults (crash-safe fallback).
         ioScope.launch {
             mutex.withLock {
                 runCatching {
@@ -110,7 +110,19 @@ class OtaUpdateManager(
                     val parsed = runCatching {
                         OTA_JSON.decodeFromString<AppConfigBundle>(cached)
                     }.getOrNull()
-                    if (parsed == null) {
+                    if (parsed == null || parsed.version < embeddedFallbackBundle.version) {
+                        // STALE-CACHE RULE (v1.54.0): a cache OLDER than the
+                        // app's own built-in content is dead weight — wipe it.
+                        // Without this, a device that had cached bundle v2/v3
+                        // (the identity bundles: old 340 ms glide, fast
+                        // decay) kept running those OLD values forever after
+                        // an app update shipped newer defaults (v4+): with
+                        // installedVersion() already ≥ manifest.version the
+                        // check always answered UpToDate, so the stale cache
+                        // silently shadowed the app's improvements and the
+                        // user had no way to reach the new content short of
+                        // tapping "Reset Content". Corrupt (null) keeps the
+                        // same wipe path it always had.
                         withContext(Dispatchers.Default) { OtaStorage.clearCache() }
                     } else {
                         _activeBundle.value = parsed.sanitized()

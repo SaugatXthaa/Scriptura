@@ -59,6 +59,7 @@ import com.scriptura.metropulse.core.BackStack
 import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.PlatformBackHandler
 import com.scriptura.metropulse.core.ScL10n
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import com.scriptura.metropulse.core.ScripturaStore
@@ -597,7 +598,22 @@ fun App() {
                             .background(theme.primary)
                             .clickable {
                                 UpdateCenter.dismissPrompt()
-                                scope.launch { UpdateCenter.install() }
+                                // CRASH RULE (v1.54.0): a user tap runs in a
+                                // Compose scope launch — on Kotlin/Native an
+                                // exception escaping that coroutine aborts
+                                // the whole process. Same guard shape as the
+                                // OTA card / settings sheet actions: the
+                                // install surfaces its own Failed status.
+                                scope.launch {
+                                    try {
+                                        UpdateCenter.install()
+                                    } catch (ce: CancellationException) {
+                                        throw ce
+                                    } catch (_: Throwable) {
+                                        // install() reports through
+                                        // UpdateCenter.status — nothing escapes
+                                    }
+                                }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
