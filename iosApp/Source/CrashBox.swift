@@ -43,6 +43,12 @@ enum CrashBox {
     static var stageLen: Int = 0
     static var stagePrefix: UnsafeMutablePointer<CChar>? = nil
     static var stagePrefixLen: Int = 0
+    /* the alternate stack the signal handlers run on — must outlive install();
+     * without it a SIGSEGV from STACK OVERFLOW (the v1.53.0 root cause class:
+     * the Kotlin/Native regex engine recursing per character) cannot run the
+     * handler at all — the faulting stack has no room — and the death looks
+     * like an untraceable external kill */
+    static var altStackMem: UnsafeMutableRawPointer? = nil
     static let watchSignals: [Int32] = [SIGILL, SIGTRAP, SIGABRT, SIGBUS, SIGFPE, SIGSEGV]
 
     static func install() {
@@ -88,6 +94,20 @@ enum CrashBox {
             strcpy(p, path)
             sigPath = p
         }
+
+        /* v1.53.0: recover the PREVIOUS run's signal trace into the key the
+         * Kotlin report reads (mp_sig). The handler writes a file because
+         * UserDefaults is not async-signal-safe; without this hand-off a
+         * captured SIGSEGV/SIGABRT never reached the forensic report and the
+         * death was misclassified as an untraceable external kill. */
+        if let p = sigPath {
+            let path = String(cString: p)
+            if let data = FileManager.default.contents(atPath: path),
+               let text = String(data: data, encoding: .utf8), !text.isEmpty {
+                d.set(text, forKey: kSig)
+            }
+            try? FileManager.default.removeItem(atPath: path)
+        }
         let names: [Int32: String] = [
             SIGILL: "SIG=ILL\n", SIGTRAP: "SIG=TRAP\n", SIGABRT: "SIG=ABRT\n",
             SIGBUS: "SIG=BUS\n", SIGFPE: "SIG=FPE\n", SIGSEGV: "SIG=SEGV\n",
@@ -108,8 +128,23 @@ enum CrashBox {
         stageLen = 0
         updateStageBuffer("boot")
 
+        /* v1.53.0: alternate stack + SA_ONSTACK so the handler survives a
+         * fault on an exhausted stack (stack-overflow SIGSEGV class). */
+        let altSize = 262_144
+        let mem = UnsafeMutableRawPointer.allocate(byteCount: altSize, alignment: MemoryLayout<Int>.alignment)
+        altStackMem = mem
+        var ss = stack_t()
+        ss.ss_sp = mem
+        ss.ss_size = altSize
+        ss.ss_flags = 0
+        var oldStack = stack_t()
+        sigaltstack(&ss, &oldStack)
         for s in watchSignals {
-            signal(s, mpSignalHandler)
+            var action = sigaction()
+            action.__sigaction_u.__sa_handler = mpSignalHandler
+            action.sa_flags = SA_ONSTACK
+            var oldAction = sigaction()
+            sigaction(s, &action, &oldAction)
         }
 
         // ObjC NSExceptions (uncatchable from Kotlin) — persist and let the
