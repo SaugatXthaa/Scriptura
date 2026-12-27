@@ -31,7 +31,12 @@ import kotlin.concurrent.thread
  * back to MIC so the tuner never loses the microphone entirely. */
 actual class AudioCapture actual constructor() : AudioChunkSource {
 
-    actual override val sampleRate: Int get() = 44100
+    /* TRUE HARDWARE RATE (spec): report what AudioRecord actually opened,
+     * not a compile-time constant — some OEM paths renegotiate the requested
+     * rate, and the YIN detector must see the stream it is analyzing.
+     * Before start() (no recorder yet) the constructed default applies. */
+    actual override val sampleRate: Int
+        get() = record?.sampleRate ?: SAMPLE_RATE
     actual override val channels: Int get() = 1
 
     actual var onError: ((String) -> Unit)? = null

@@ -3,11 +3,15 @@ package com.scriptura.metropulse.tuner.yin
 /* YinConfig — search-range + threshold configuration for the YIN pitch
  * detector (tuner DSP spec).
  *
- * Detection range is fixed at 30 Hz – 500 Hz, which covers every supported
- * string and instrument:
+ * Detection range is 25 Hz – 500 Hz, which covers every supported string
+ * and instrument:
  *   - Bass low E1 at 41.2 Hz needs maxLag >= 1070 at 44100 Hz
- *     (44100 / 41.2 = 1070.4). maxLag = sampleRate / 30 = 1470 at 44100 Hz,
- *     1600 at 48000 Hz — covers E1 with margin.
+ *     (44100 / 41.2 = 1070.4). maxLag = sampleRate / 25 = 1764 at 44100 Hz,
+ *     1920 at 48000 Hz — covers E1 with margin.
+ *   - the 25 Hz floor (was 30) adds the sub-30 Hz open strings the catalog
+ *     added: bass-5 full-step-down A0 = 27.5 Hz (MIDI 21) and gives the
+ *     B0 = 30.87 Hz string real margin; the floor is what makes the 8192
+ *     buffer tier (lowest MIDI ≤ 23) meaningful.
  *   - Uke high A4 at 440 Hz needs minLag <= 100
  *     (44100 / 440 = 100.2). minLag = sampleRate / 500 = 88 at 44100 Hz,
  *     96 at 48000 Hz — covers up to 500 Hz (above uke A4).
@@ -34,7 +38,7 @@ data class YinConfig(
     companion object {
         const val DEFAULT_WINDOW = 4096
         const val ABS_THRESHOLD = 0.15
-        const val MIN_FREQ_HZ = 30.0
+        const val MIN_FREQ_HZ = 25.0
         const val MAX_FREQ_HZ = 500.0
 
         /** Lag range derived from the ACTUAL device sample rate:

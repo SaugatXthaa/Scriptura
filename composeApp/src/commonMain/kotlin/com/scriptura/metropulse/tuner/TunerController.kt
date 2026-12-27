@@ -1,6 +1,8 @@
 package com.scriptura.metropulse.tuner
 
 import com.scriptura.metropulse.audio.AudioCapture
+import com.scriptura.metropulse.core.SettingsStore
+import com.scriptura.metropulse.tuner.yin.YinConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -73,15 +75,37 @@ data class TunerState(
     val targetIdx: Int? = null,
     val inTune: Boolean = false,
     val error: String? = null,
+    // ── session selection (spec: TunerUiState extension) ──
+    /** instrument key of the active headstock ("guitar6", "bass5", …) */
+    val selectedInstrument: String = TunerController.DEFAULT_INST,
+    /** active preset: a TuningCatalog id or "custom:<id>" for a user tuning */
+    val selectedPresetId: String? = null,
+    /** global semitone transposition applied to ANY preset (−7…+7) */
+    val transposeSemitones: Int = 0,
+    /** AUTO string-matching (true) or MANUAL lock (false) */
+    val isAutoMode: Boolean = true,
+    /** MANUAL mode: the locked string index; null in AUTO */
+    val lockedStringIndex: Int? = null,
+    /** user-created tunings (Custom Tuning Builder), persisted */
+    val customTunings: List<CustomTuning> = emptyList(),
 )
 
-class TunerController(private val capture: AudioCapture) {
+class TunerController(private val capture: AudioCapture, private val store: SettingsStore? = null) {
 
     private val _state = MutableStateFlow(TunerState())
     val state: StateFlow<TunerState> = _state
 
     /** target frequencies for the current tuning, index-aligned with the pegs */
     var targetFreqs: List<Double> = emptyList()
+        set(value) {
+            if (value == field) return
+            field = value
+            rebuildEngine()
+        }
+
+    /** the SAME targets as strict MIDI integers (spec storage contract;
+     *  empty → the engine derives them from the frequencies) */
+    var targetMidis: List<Int> = emptyList()
         set(value) {
             if (value == field) return
             field = value
@@ -106,12 +130,21 @@ class TunerController(private val capture: AudioCapture) {
     /** verification hook — null in production */
     internal var trace: ((String) -> Unit)? = null
 
+    /** verification hook — the YinConfig window the engine + ring were built
+     *  for (the dynamic-buffer tier of the active preset) */
+    internal fun currentWindowForTest(): Int = builtForWindow
+
     /** the spec DSP engine; its preset mirrors the UI's target frequencies */
     private var engine: TunerEngine? = null
     private var builtForFreqs: List<Double> = emptyList()
+    private var builtForMidis: List<Int> = emptyList()
+    /** the YinConfig window the current engine + ring were built for */
+    private var builtForWindow: Int = RingBuffer.DEFAULT_SIZE
 
-    /** newest-4096 sliding window assembled from mic chunks (spec RingBuffer) */
-    private val ring = RingBuffer(RingBuffer.DEFAULT_SIZE)
+    /** newest analysis window assembled from mic chunks — sized to the
+     *  active preset's lowest note (spec: dynamic buffer); REBUILT on a
+     *  window-tier change (see rebuildEngine) */
+    private var ring = RingBuffer(RingBuffer.DEFAULT_SIZE)
 
     /* ── the gate stage's analysis buffer (REGRESSION FIX, "listening forever") ──
      * hasHarmonicPeaks()/hasStringProfile() were TUNED on the v1.29 pipeline's
@@ -178,25 +211,129 @@ class TunerController(private val capture: AudioCapture) {
         capture.onError = { msg ->
             _state.value = _state.value.copy(listening = false, error = msg)
         }
+        // restore the persisted session (instrument, preset, transpose,
+        // custom tunings) — same KV store the rest of the app uses
+        if (store != null) {
+            val customs = CustomTuningStore(store).load()
+            val inst = store.getString(PERSIST_INST)
+                ?.takeIf { TuningCatalog.forInstrument(it).isNotEmpty() } ?: DEFAULT_INST
+            val preset = store.getString(PERSIST_PRESET)
+            val tr = TuningCatalog.clampTranspose(store.getString(PERSIST_TRANSPOSE)?.toIntOrNull() ?: 0)
+            _state.value = _state.value.copy(
+                selectedInstrument = inst,
+                selectedPresetId = preset,
+                transposeSemitones = tr,
+                customTunings = customs,
+            )
+        }
     }
 
-    /* mirror the UI's target frequencies into the engine's live preset */
+    /* ── session selection mutators (state flow + persistence) ─────────── */
+
+    /** switch instrument: loads its Standard preset, resets transpose + lock */
+    fun selectInstrument(inst: String) {
+        if (_state.value.selectedInstrument == inst) return
+        val first = TuningCatalog.forInstrument(inst).firstOrNull() ?: return
+        _state.value = _state.value.copy(
+            selectedInstrument = inst,
+            selectedPresetId = first.id,
+            transposeSemitones = 0,
+            lockedStringIndex = null,
+            isAutoMode = true,
+        )
+        manualIdx = null
+        persist(PERSIST_INST, inst)
+        persist(PERSIST_PRESET, first.id)
+        persist(PERSIST_TRANSPOSE, "0")
+    }
+
+    /** apply a preset (catalog id or "custom:<id>"); transpose resets — the
+     *  picked preset is an absolute target, the stepper re-applies on top */
+    fun selectPreset(presetId: String) {
+        _state.value = _state.value.copy(selectedPresetId = presetId, transposeSemitones = 0)
+        persist(PERSIST_PRESET, presetId)
+        persist(PERSIST_TRANSPOSE, "0")
+    }
+
+    /** global semitone transposition (−7…+7, clamped), applied dynamically */
+    fun setTranspose(semis: Int) {
+        val v = TuningCatalog.clampTranspose(semis)
+        if (_state.value.transposeSemitones == v) return
+        _state.value = _state.value.copy(transposeSemitones = v)
+        persist(PERSIST_TRANSPOSE, v.toString())
+    }
+
+    /** MANUAL lock onto a string (peg tap) or back to AUTO (null) */
+    fun setLockedString(idx: Int?) {
+        manualIdx = idx
+        _state.value = _state.value.copy(lockedStringIndex = idx, isAutoMode = idx == null)
+    }
+
+    /** insert/replace a user tuning and make it active (Custom Tuning Builder) */
+    fun saveCustomTuning(t: CustomTuning) {
+        val list = _state.value.customTunings.filter { it.id != t.id } + t
+        _state.value = _state.value.copy(
+            customTunings = list,
+            selectedPresetId = CustomTuning.ID_PREFIX + t.id,
+            transposeSemitones = 0,
+        )
+        persist(PERSIST_PRESET, CustomTuning.ID_PREFIX + t.id)
+        persist(PERSIST_TRANSPOSE, "0")
+        customStore?.save(list)
+    }
+
+    /** delete a user tuning; if it was active, fall back to the instrument's
+     *  first catalog preset */
+    fun deleteCustomTuning(id: String) {
+        val list = _state.value.customTunings.filter { it.id != id }
+        var s = _state.value.copy(customTunings = list)
+        if (s.selectedPresetId == CustomTuning.ID_PREFIX + id) {
+            val fallback = TuningCatalog.forInstrument(s.selectedInstrument).firstOrNull()?.id
+            s = s.copy(selectedPresetId = fallback)
+            persist(PERSIST_PRESET, fallback ?: "")
+        }
+        _state.value = s
+        customStore?.save(list)
+    }
+
+    private val customStore: CustomTuningStore? = store?.let { CustomTuningStore(it) }
+
+    private fun persist(key: String, value: String) {
+        try { store?.putString(key, value) } catch (_: Exception) {}
+    }
+
+    /* mirror the UI's target frequencies into the engine's live preset.
+     * The analysis WINDOW is sized from the preset's lowest MIDI note (spec:
+     * dynamic buffer) — a tier change rebuilds the whole analysis chain
+     * cleanly (fresh engine at the new YinConfig window, fresh ring, gate
+     * stage re-allocates) while the mic stream itself stays up: no stale
+     * samples cross the boundary, and a full AudioRecord restart would only
+     * glitch the input for no benefit. */
     private fun rebuildEngine() {
         val freqs = targetFreqs
         if (freqs.isEmpty()) return
-        if (freqs == builtForFreqs) return
+        val midis = targetMidis.takeIf { it.size == freqs.size }
+            ?: freqs.map { NoteMath.nearestMidi(it) }
+        if (freqs == builtForFreqs && midis == builtForMidis) return
         builtForFreqs = freqs
-        // note names from the exact ET frequencies the UI computed
-        val strings = freqs.map { NoteMath.noteWithOctave(NoteMath.nearestMidi(it)) }
+        builtForMidis = midis
+        // note names from the exact target MIDI integers
+        val strings = midis.map { NoteMath.noteWithOctave(it) }
         val preset = TuningPreset(
             id = "live",
             name = "Live targets",
             instrument = inferInstrument(freqs),
             strings = strings,
         )
+        val needed = TuningCatalog.requiredWindow(TuningCatalog.lowestMidi(midis))
         val e = engine
-        if (e == null) {
-            engine = TunerEngine(preset)
+        if (e == null || builtForWindow != needed) {
+            engine = TunerEngine(preset, config = YinConfig.forSampleRate(44100, needed))
+            builtForWindow = needed
+            ring = RingBuffer(needed)
+            gateBuf = FloatArray(0)
+            gateFill = 0
+            gateRate = 0
         } else {
             e.preset = preset // mid-stream target switch — next window uses it
         }
@@ -206,7 +343,9 @@ class TunerController(private val capture: AudioCapture) {
     /* metadata only (matching runs on the actual string frequencies) */
     private fun inferInstrument(freqs: List<Double>): Instrument = when (freqs.size) {
         4 -> if (freqs.min() >= UKULELE_MIN_HZ) Instrument.UKULELE else Instrument.BASS_4
+        5 -> Instrument.BASS_5
         7 -> Instrument.GUITAR_7
+        12 -> Instrument.GUITAR_12
         else -> Instrument.GUITAR_6
     }
 
@@ -248,7 +387,10 @@ class TunerController(private val capture: AudioCapture) {
         inTuneStreak = 0
         gateFill = 0
         if (engine == null && targetFreqs.isNotEmpty()) rebuildEngine()
-        if (engine == null) engine = TunerEngine(TuningPresets.DEFAULT)
+        if (engine == null) {
+            engine = TunerEngine(TuningPresets.DEFAULT)
+            builtForWindow = YinConfig.DEFAULT_WINDOW
+        }
     }
 
     /* Rolling gate buffer = the newest ~GATE_WINDOW_MS of audio, sized to
@@ -420,5 +562,13 @@ class TunerController(private val capture: AudioCapture) {
         const val GATE_CENTS_SCALE = 0.8408964152537145
         /** 4-string tunings at or above this lowest target are ukulele */
         const val UKULELE_MIN_HZ = 260.0
+
+        /** default instrument key (the headstock the tuner opens on) */
+        const val DEFAULT_INST = "guitar6"
+
+        // persisted session keys (SettingsStore)
+        internal const val PERSIST_INST = "tuner_inst"
+        internal const val PERSIST_PRESET = "tuner_preset"
+        internal const val PERSIST_TRANSPOSE = "tuner_transpose"
     }
 }

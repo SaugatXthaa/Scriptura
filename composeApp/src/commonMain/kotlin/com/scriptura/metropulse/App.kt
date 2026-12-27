@@ -123,8 +123,10 @@ fun App() {
      * happens when the Guitar (tuner / metronome) tab actually opens. */
     val engine by remember { lazy { MetronomeEngine() } }
     val tunerCapture by remember { lazy { AudioCapture() } }
-    val tunerController = remember { TunerController(tunerCapture) }
     val settings = remember { SettingsStore() }
+    // the tuner's session store (instrument / preset / transpose / custom
+    // tunings persist through restarts via the same KV store)
+    val tunerController = remember { TunerController(tunerCapture, settings) }
     val store = remember { ScripturaStore(settings) }
     val scope = rememberCoroutineScope()
 

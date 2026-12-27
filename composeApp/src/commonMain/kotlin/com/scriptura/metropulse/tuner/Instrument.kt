@@ -18,5 +18,6 @@ enum class Instrument(
     GUITAR_7(61.7, 329.6),
     GUITAR_12(82.4, 329.6),
     BASS_4(41.2, 98.0),
+    BASS_5(30.9, 98.0),
     UKULELE(392.0, 440.0),
 }

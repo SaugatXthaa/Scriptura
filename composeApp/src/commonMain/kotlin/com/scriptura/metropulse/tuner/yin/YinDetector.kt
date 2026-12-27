@@ -34,7 +34,7 @@ package com.scriptura.metropulse.tuner.yin
  *
  *   Step 5 — frequency: freq = sampleRate / τ̂
  *
- *   Step 6 — octave correction: while freq < 30: ×2; while freq > 500: ÷2
+ *   Step 6 — octave correction: while freq < 25: ×2; while freq > 500: ÷2
  *
  *   Step 7 — confidence = 1.0 - d'(τ) at the chosen valley (0.85+ reliable)
  *
@@ -111,7 +111,7 @@ class YinDetector(private val config: YinConfig) {
         // Step 5 — frequency
         var freq = sampleRate / t0
 
-        // Step 6 — octave correction into the 30–500 Hz detection range
+        // Step 6 — octave correction into the 25–500 Hz detection range
         while (freq < YinConfig.MIN_FREQ_HZ) freq *= 2.0
         while (freq > YinConfig.MAX_FREQ_HZ) freq /= 2.0
         if (freq <= 0.0 || freq.isNaN()) return null

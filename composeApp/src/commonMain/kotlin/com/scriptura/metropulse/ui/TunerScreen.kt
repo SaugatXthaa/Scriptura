@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,42 +46,70 @@ import com.scriptura.metropulse.audio.MetronomeEngine
 import com.scriptura.metropulse.core.ScBackHandler
 import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.TUNING_FAMILIES
-import com.scriptura.metropulse.core.headDef
+import com.scriptura.metropulse.core.Tuning
+import com.scriptura.metropulse.core.HeadDef
 import com.scriptura.metropulse.core.instrument
-import com.scriptura.metropulse.core.noteToFrequency
+import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.openAppSettings
 import com.scriptura.metropulse.core.prettyNote
 import com.scriptura.metropulse.core.requestMicPermission
-import com.scriptura.metropulse.core.ne
-import com.scriptura.metropulse.ui.scColors
-import com.scriptura.metropulse.core.splitNote
 import com.scriptura.metropulse.core.tunerColors
 import com.scriptura.metropulse.core.watchAppLifecycle
+import com.scriptura.metropulse.tuner.NoteMath
 import com.scriptura.metropulse.tuner.TunerController
+import com.scriptura.metropulse.tuner.TuningCatalog
 
 /* Tuner page — the same design as TunerView.jsx / IMG_5907: title + instrument
  * pill, gauge panel, guitar heads straight on the page (no box), Manual/Auto
- * pill, full-page heads mode and the full-page instrument picker. */
+ * pill, full-page heads mode and the full-page instrument picker.
+ *
+ * v1.56 — the instrument pill now opens the instrument's TUNING LIST page
+ * (user: "when user presses to guitar open the guitar tab and list the tuning
+ * options and provide back option to get back do same for all instruments"):
+ * categorized presets from TuningCatalog, search, the global transpose
+ * stepper, the Custom Tuning Builder and the existing heads-picker. The
+ * gauge, the heads, the peg layout, the string label distances, the
+ * Manual/Auto pill and the mic-permission flow are untouched — the targets
+ * simply come from the catalog (MIDI integers + transpose) instead of the
+ * single hard-coded standard table. The scroll states of BOTH overlays are
+ * hoisted to this composable, so back-and-reopen restores the exact scrolled
+ * position (user request). */
 
 @Composable
 fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: SettingsStore) {
-    var instKey by remember { mutableStateOf("guitar6") }
-    var tuningId by remember { mutableStateOf<String?>(null) }
-    var manualIdx by remember { mutableStateOf<Int?>(null) }
-    var pickerOpen by remember { mutableStateOf(false) }
-    var headsOpen by remember { mutableStateOf(false) }
-
+    // session selection lives in the controller's StateFlow (survives tab
+    // switches and app restarts — persisted via SettingsStore)
     val tunerState by controller.state.collectAsState()
-    val head = headDef(instKey)
-    val tuning = head?.tunings?.firstOrNull { it.id == tuningId } ?: head?.tunings?.firstOrNull()
-    val targets = tuning?.notes?.map { splitNote(it) } ?: emptyList()
-    val targetNotes = targets.map { it.note }
-    val targetFreqs = targets.map { noteToFrequency(it.note, it.octave) }
+    var pickerOpen by remember { mutableStateOf(false) }
+    var tuningsOpen by remember { mutableStateOf(false) }
+    var headsOpen by remember { mutableStateOf(false) }
+    // custom editor request — kept non-null through the exit animation
+    var editorReq by remember { mutableStateOf<CustomEditorRequest?>(null) }
+    var editorVisible by remember { mutableStateOf(false) }
+
+    // HOISTED SCROLL STATES (exact scroll restore on back + reopen)
+    val pickerScroll = rememberScrollState()
+    val tuningsScrolls = remember { mutableMapOf<String, ScrollState>() }
+
+    val instKey = tunerState.selectedInstrument
+    val manualIdx = tunerState.lockedStringIndex
+    val transpose = tunerState.transposeSemitones
+
+    // targets: active catalog/custom preset + global transposition, as MIDI
+    // integers → note names (headstock labels, same rendering as always)
+    // and frequencies (DSP). Standard + 0 transpose reproduces the previous
+    // strings bit-for-bit.
+    val resolved = TuningCatalog.resolve(instKey, tunerState.selectedPresetId, tunerState.customTunings)
+    val activeMidi = TuningCatalog.transposed(resolved.midi, transpose)
+    val targets = activeMidi.map { NoteMath.noteWithOctave(it) }
+    val targetNotes = targets
+    val targetFreqs = activeMidi.map { NoteMath.midiToFreq(it) }
 
     // push targets + manual lock into the controller
     controller.targetFreqs = targetFreqs
+    controller.targetMidis = activeMidi
     controller.manualIdx = manualIdx
-    LaunchedEffect(tuningId, instKey) { controller.resetForNewTargets() }
+    LaunchedEffect(instKey, resolved.id, transpose) { controller.resetForNewTargets() }
     LaunchedEffect(Unit) { controller.start() }
     /* leaving the tuner screen MUST release the mic + the play-and-record
      * session: a live recorder after the tuner closes is what blocked
@@ -137,7 +166,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
 
     val detIdx = tunerState.targetIdx
     val showIdx = if (detIdx != null) detIdx else manualIdx
-    val stringLabel = showIdx?.let { idx -> targets.getOrNull(idx)?.let { n -> "STRING: " + prettyNote(n.note) } } ?: ""
+    val stringLabel = showIdx?.let { idx -> targets.getOrNull(idx)?.let { n -> "STRING: " + prettyNote(n) } } ?: ""
     val devIdx = detIdx ?: manualIdx
     val detected = tunerState.detectedFreq
     val centsNow = tunerState.cents
@@ -149,7 +178,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
     val statusText = when {
         !tunerState.listening -> ""
         centsNow == null ->
-            manualIdx?.let { idx -> targets.getOrNull(idx)?.let { "Play string " + prettyNote(it.note) } } ?: ne("Listening…", "सुन्दै…")
+            manualIdx?.let { idx -> targets.getOrNull(idx)?.let { "Play string " + prettyNote(it) } } ?: ne("Listening…", "सुन्दै…")
         tunerState.inTune -> ne("PERFECT", "ठीक छ")
         // reference wording: too low (flat) → tighten = PULL UP, too high
         // (sharp) → loosen = PULL DOWN (user replaced "TUNE DOWN")
@@ -159,11 +188,15 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
     val dark = scColors().isDark
     val tc = tunerColors(dark)
 
-    // system back gesture closes the full-page heads / instrument picker
-    // first (user: back should behave like the app's own back option)
-    ScBackHandler(enabled = pickerOpen || headsOpen) {
-        pickerOpen = false
-        headsOpen = false
+    // system back gesture closes the overlays first, innermost-out (user:
+    // back should behave like the app's own back option)
+    ScBackHandler(enabled = editorVisible || pickerOpen || tuningsOpen || headsOpen) {
+        when {
+            editorVisible -> editorVisible = false   // request kept for the exit animation
+            pickerOpen -> pickerOpen = false
+            tuningsOpen -> tuningsOpen = false
+            headsOpen -> headsOpen = false
+        }
     }
 
     val statusFill = when {
@@ -172,11 +205,32 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
         else -> tc.statusIdle
     }
 
+    fun onPegTap(idx: Int) {
+        if (manualIdx == idx) {
+            controller.setLockedString(null)
+        } else {
+            controller.setLockedString(idx)
+            controller.resetForNewTargets()
+            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it, refTimbre(instKey)) }
+        }
+    }
+    fun manualFromAuto() {
+        if (manualIdx == null) {
+            // Manual mode opens on the LAST string — the low "bass E" of the
+            // standard 6-string (targets are ordered low→high, so index 0) —
+            // and likewise the lowest string of every instrument (user request)
+            val idx = 0
+            controller.setLockedString(idx)
+            controller.resetForNewTargets()
+            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it, refTimbre(instKey)) }
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(tc.pageBg)) {
         // status bar is padded at the App root — do NOT pad again here
         Column(Modifier.fillMaxSize()) {
             // top bar — instrument pill only (the "Tuner" label is removed per
-            // user request; the pill still opens the instrument picker)
+            // user request; the pill opens the instrument's TUNING LIST page)
             Row(
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp).height(42.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -188,16 +242,23 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                         .clip(RoundedCornerShape(50))
                         .background(glassFillBrush(dark))
                         .border(1.dp, glassRimBrush(dark), RoundedCornerShape(50))
-                        .noRippleClickable { pickerOpen = true }
+                        .noRippleClickable { tuningsOpen = true }
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            instrument(instKey).name.replace("-string", " strings"),
-                            maxLines = 1,
-                            style = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = tc.titleInk),
-                        )
+                        Column {
+                            Text(
+                                instrument(instKey).name.replace("-string", " strings"),
+                                maxLines = 1,
+                                style = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = tc.titleInk),
+                            )
+                            Text(
+                                resolved.name + if (transpose != 0) (if (transpose > 0) " +" else " −") + kotlin.math.abs(transpose) else "",
+                                maxLines = 1,
+                                style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Medium, color = tc.titleInk.copy(alpha = 0.55f)),
+                            )
+                        }
                         Spacer(Modifier.width(6.dp))
                         ChevronDownIcon(Modifier.size(13.dp), tc.titleInk)
                     }
@@ -231,14 +292,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                     instKey = instKey,
                     targets = targetNotes,
                     showIdx = showIdx,
-                    onPegTap = { idx ->
-                        if (manualIdx == idx) manualIdx = null
-                        else {
-                            manualIdx = idx
-                            controller.resetForNewTargets()
-                            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it, refTimbre(instKey)) }
-                        }
-                    },
+                    onPegTap = { idx -> onPegTap(idx) },
                     fullPage = false,
                     onOpenFull = { headsOpen = true },
                     onBackFromFull = {},
@@ -254,18 +308,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                         .padding(bottom = 68.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    ManualAutoPill(manualIdx != null, onManual = {
-                        if (manualIdx == null) {
-                            // Manual mode opens on the LAST string — the low
-                            // "bass E" of the standard 6-string (targets are
-                            // ordered low→high, so index 0) — and likewise the
-                            // lowest string of every instrument (user request)
-                            val idx = 0
-                            manualIdx = idx
-                            controller.resetForNewTargets()
-                            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it, refTimbre(instKey)) }
-                        }
-                    }, onAuto = { manualIdx = null }, dark = dark)
+                    ManualAutoPill(manualIdx != null, onManual = { manualFromAuto() }, onAuto = { controller.setLockedString(null) }, dark = dark)
                 }
             }
         }
@@ -306,14 +349,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                     instKey = instKey,
                     targets = targetNotes,
                     showIdx = showIdx,
-                    onPegTap = { idx ->
-                        if (manualIdx == idx) manualIdx = null
-                        else {
-                            manualIdx = idx
-                            controller.resetForNewTargets()
-                            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it, refTimbre(instKey)) }
-                        }
-                    },
+                    onPegTap = { idx -> onPegTap(idx) },
                     fullPage = true,
                     onOpenFull = {},
                     onBackFromFull = { headsOpen = false },
@@ -325,36 +361,72 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                         .padding(bottom = 68.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    ManualAutoPill(manualIdx != null, onManual = {
-                        if (manualIdx == null) {
-                            // Manual mode opens on the LAST string — the low
-                            // "bass E" of the standard 6-string (targets are
-                            // ordered low→high, so index 0) — and likewise the
-                            // lowest string of every instrument (user request)
-                            val idx = 0
-                            manualIdx = idx
-                            controller.resetForNewTargets()
-                            targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it, refTimbre(instKey)) }
-                        }
-                    }, onAuto = { manualIdx = null }, dark = dark)
+                    ManualAutoPill(manualIdx != null, onManual = { manualFromAuto() }, onAuto = { controller.setLockedString(null) }, dark = dark)
                 }
             }
         }
 
-        // instrument picker — FULL PAGE
+        // per-instrument TUNING LIST page — the instrument pill's destination
+        // (its ScrollState is hoisted above, so back + reopen restores the
+        // exact scrolled position)
+        AnimatedVisibility(visible = tuningsOpen, enter = fadeIn(), exit = fadeOut()) {
+            TunerTuningsPage(
+                instKey = instKey,
+                activePresetId = tunerState.selectedPresetId,
+                transpose = transpose,
+                customTunings = tunerState.customTunings,
+                scroll = tuningsScrolls.getOrPut(instKey) { ScrollState(0) },
+                onSelectPreset = { controller.selectPreset(it) },
+                onTranspose = { controller.setTranspose(it) },
+                onNewCustom = {
+                    editorReq = CustomEditorRequest(null, resolved.midi)
+                    editorVisible = true
+                },
+                onEditCustom = { ct ->
+                    editorReq = CustomEditorRequest(ct, ct.midi)
+                    editorVisible = true
+                },
+                onSwitchInstrument = { pickerOpen = true },
+                onBack = { tuningsOpen = false },
+            )
+        }
+
+        // instrument picker — FULL PAGE (reachable from the tunings page's
+        // "Switch instrument"; picking an instrument opens ITS tunings page,
+        // the picker itself keeps its hoisted scroll position underneath)
         AnimatedVisibility(visible = pickerOpen, enter = fadeIn(), exit = fadeOut()) {
             InstrumentPicker(
                 instKey = instKey,
-                tuningId = tuningId,
-                onSelect = { hd, tn ->
-                    instKey = hd.inst
-                    tuningId = tn.id
-                    manualIdx = null
+                tuningId = null,
+                scroll = pickerScroll,
+                onSelect = { hd, _ ->
+                    controller.selectInstrument(hd.inst)
                     pickerOpen = false
-                    controller.stop(); controller.start()
+                    tuningsOpen = true
                 },
                 onClose = { pickerOpen = false },
             )
+        }
+
+        // custom tuning editor — modal over everything
+        AnimatedVisibility(visible = editorVisible, enter = fadeIn(), exit = fadeOut()) {
+            val req = editorReq
+            if (req != null) {
+                CustomTuningEditor(
+                    instKey = instKey,
+                    editing = req.editing,
+                    baseMidi = req.base,
+                    onSave = { ct ->
+                        controller.saveCustomTuning(ct)
+                        editorVisible = false
+                    },
+                    onDelete = {
+                        req.editing?.let { controller.deleteCustomTuning(it.id) }
+                        editorVisible = false
+                    },
+                    onClose = { editorVisible = false },
+                )
+            }
         }
     }
 }
@@ -380,11 +452,15 @@ private fun ManualAutoPill(manualActive: Boolean, onManual: () -> Unit, onAuto: 
 fun InstrumentPicker(
     instKey: String,
     tuningId: String?,
-    onSelect: (com.scriptura.metropulse.core.HeadDef, com.scriptura.metropulse.core.Tuning) -> Unit,
+    onSelect: (HeadDef, Tuning) -> Unit,
     onClose: () -> Unit,
+    // hoisted ScrollState (exact scroll restore on back + reopen); callers
+    // that don't pass one keep the previous self-contained behaviour
+    scroll: ScrollState? = null,
 ) {
     // the picker follows the app theme as well (dark sheet in dark, light in light)
     val tc = tunerColors(scColors().isDark)
+    val sc = scroll ?: rememberScrollState()
     Column(Modifier.fillMaxSize().background(tc.sheetBg)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -399,7 +475,7 @@ fun InstrumentPicker(
             Text("$count heads", style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = tc.sheetHead))
         }
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(sc)
                 .navigationBarsPadding()
                 .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 84.dp),
         ) {
@@ -501,4 +577,3 @@ fun refTimbre(instKey: String): String = when (instKey) {
     "guitar12" -> "guitar12"
     else -> "guitar"
 }
-
