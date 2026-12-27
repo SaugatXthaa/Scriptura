@@ -125,7 +125,7 @@ class ReleaseParserTest {
             """{"browser_download_url":"$it"}"""
         }
         val json = """[{"tag_name":"v1.58.0","draft":false,"body":${jsonQuote("Version: v1.58.0")},""" +
-            """""html_url":"https://github.com/SaugatXthaa/Scriptura/releases/tag/v1.58.0","assets":[$assets]}]"""
+            """"html_url":"https://github.com/SaugatXthaa/Scriptura/releases/tag/v1.58.0","assets":[$assets]}]"""
         val rel = UpdateCenter.parseAllReleases(json).single()
         assertEquals(apk, rel.apkUrl)
         assertEquals(kt, rel.ipaUrl)
