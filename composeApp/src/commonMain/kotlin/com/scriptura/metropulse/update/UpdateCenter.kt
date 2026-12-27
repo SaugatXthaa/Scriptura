@@ -11,8 +11,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /* In-app OTA updates: the app polls its own GitHub releases for a newer build.
- * Android installs the downloaded APK via the system installer; iOS opens the
- * release page in Safari (unsigned dev IPAs must be sideloaded). */
+ * Android downloads the APK and installs it through the system installer; iOS
+ * downloads the IPA in-app and hands it to the sideload tool via the share
+ * sheet (unsigned dev IPAs must be sideloaded). */
 
 sealed interface UpdateStatus {
     data object Idle : UpdateStatus
@@ -100,6 +101,9 @@ object UpdateCenter {
             // Throwable (not Exception): a Kotlin/Native Error subclass must
             // never escape a startup coroutine either.
             try {
+                // a fresh check invalidates any "what happened after the last
+                // Install tap" hint from a previous release
+                reportUpdateInstallHint(null)
                 // forensic marker: the exact instant the first network request
                 // of the session goes out (Android actual of markStage is a
                 // no-op)
@@ -156,11 +160,15 @@ object UpdateCenter {
     }
 
     /** Android: downloads the APK and hands it to the system installer.
-     *  iOS: opens the GitHub release page in Safari. */
+     *  iOS: downloads the IPA in-app and hands it to the sideload tool via
+     *  the share sheet (AltStore / SideStore / Save to Files). */
     suspend fun install() {
         val rel = release ?: return
+        reportUpdateInstallHint(null)
         status = UpdateStatus.Downloading
-        val error = performUpdateInstall(rel.releaseUrl, rel.apkUrl ?: rel.releaseUrl)
+        reportUpdateDownloadProgress(0.0)
+        val error = performUpdateInstall(rel.releaseUrl, rel.apkUrl, rel.ipaUrl)
+        reportUpdateDownloadProgress(null)
         status = if (error == null) UpdateStatus.Available else UpdateStatus.Failed(error)
     }
 
@@ -174,7 +182,8 @@ object UpdateCenter {
         UpdateStatus.Idle -> "Tap CHECK NOW to look for a newer build."
         UpdateStatus.Checking -> "Checking for updates…"
         UpdateStatus.UpToDate -> "You're on the latest build (v${BuildInfo.VERSION_NAME})."
-        UpdateStatus.Available -> "Version ${release?.version ?: "unknown"} is ready to install"
+        UpdateStatus.Available -> updateInstallHint
+            ?: "Version ${release?.version ?: "unknown"} is ready to install"
         UpdateStatus.Downloading -> "Downloading update…"
         is UpdateStatus.Failed -> s.message
     }
@@ -231,9 +240,15 @@ object UpdateCenter {
             ?: urls.firstOrNull { !it.contains("unsigned") && !it.contains("debug") }
             ?: urls.firstOrNull()
         val apkUrl = pick(apkUrls, null)
-        // Prefer the fully signed IPA when present.
+        // Prefer the fully signed IPA when present; then the framework-free
+        // single-binary build (-kt.ipa — no embedded framework, the variant
+        // the release notes themselves recommend for re-signing tools, and
+        // the one handed to AltStore/SideStore by the in-app share sheet);
+        // then the first version-matched signed-looking asset.
         val ipaUrl = ipaUrls.firstOrNull { u ->
             version != null && u.contains(version) && u.contains("signed") && !u.contains("unsigned")
+        } ?: ipaUrls.firstOrNull { u ->
+            version != null && u.contains(version) && u.contains("-kt.ipa")
         } ?: pick(ipaUrls, null)
         return AppRelease(
             tag = tag,
