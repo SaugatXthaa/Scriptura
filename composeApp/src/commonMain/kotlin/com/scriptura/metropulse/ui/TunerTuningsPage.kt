@@ -54,6 +54,12 @@ import kotlin.random.Random
  * design language (same sheet palette, same section headers, same pill
  * chips) — no new theme, no changed fonts.
  *
+ * v1.57 — the header's "Switch instrument" chip is REMOVED (user: "remove
+ * this switch instrument option as well"): the back arrow now opens the
+ * INSTRUMENTS LIST (the pre-v1.56 "Select instrument" page, like before),
+ * so the chip was a duplicate path. The list keeps its hoisted scroll state
+ * and its own back closes to the tuner.
+ *
  * SCROLL PRESERVATION (user: "when user scroll downs and press back option
  * then get back to exact scrolled place without getting on top again"): the
  * page's ScrollState is OWNED BY TunerScreen (hoisted above the
@@ -79,7 +85,6 @@ fun TunerTuningsPage(
     onTranspose: (Int) -> Unit,
     onNewCustom: () -> Unit,
     onEditCustom: (CustomTuning) -> Unit,
-    onSwitchInstrument: () -> Unit,
     onBack: () -> Unit,
 ) {
     val tc = tunerColors(scColors().isDark)
@@ -111,18 +116,6 @@ fun TunerTuningsPage(
                 Text(
                     ne("Tunings", "ट्यूनिङहरू"),
                     style = TextStyle(fontSize = 11.sp, color = tc.sheetSub),
-                )
-            }
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(tc.sheetHead.copy(alpha = 0.15f))
-                    .clickable { onSwitchInstrument() }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-            ) {
-                Text(
-                    ne("Switch instrument", "बाज परिवर्तन"),
-                    style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = tc.sheetSub),
                 )
             }
         }
