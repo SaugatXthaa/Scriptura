@@ -61,9 +61,7 @@ import kotlinx.coroutines.launch
  *                        releases): this is where NEW FEATURES and FIXES
  *                        live; when a newer build exists it shows "includes
  *                        new features and fixes" and installs it (Android
- *                        downloads the APK to the system installer, iOS
- *                        downloads the IPA in-app and hands it to the
- *                        sideload tool via the share sheet);
+ *                        downloads the APK, iOS opens the release page);
  *                      · the CONTENT channel (this manager): chords,
  *                        voicings, accent, animation + DSP parameters,
  *                        hot-applied with no install.
@@ -326,17 +324,6 @@ fun OtaSettingsCard(manager: OtaUpdateManager, modifier: Modifier = Modifier) {
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     ) {
                         Text(ne("Install update", "अपडेट इन्स्टल"), fontSize = 12.sp)
-                    }
-                    // what JUST happened after a successful install tap
-                    // (Android: confirm the system dialog; iOS: pick the
-                    // sideload tool in the share sheet)
-                    updateInstallHint?.let { hint ->
-                        Text(
-                            hint,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
                 is UpdateStatus.Failed -> Text(
