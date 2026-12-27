@@ -82,6 +82,15 @@ kotlin {
     }
 }
 
+// Desktop-JVM unit tests (commonTest on the android target): android.jar's
+// org.json is a THROWING STUB outside a device, so Json.android.kt's
+// parseJson would fail every codec/parser test. The real org.json on the
+// test runtime classpath restores device-identical parsing — app code is
+// untouched and release builds never see this dependency.
+dependencies {
+    testImplementation("org.json:json:20240303")
+}
+
 android {
     namespace = "com.scriptura.metropulse"
     compileSdk = 35

@@ -122,6 +122,57 @@ class TunerMatchingTest {
         assertTrue(abs(r.cents) <= 1)
     }
 
+    /* v1.57 — the FULL UI path the tunings page runs when the transpose
+     * stepper is used: resolve(inst, presetId, customs) → transposed(midi, t)
+     * → noteWithOctave LABELS (what the headstock pegs + the engine's preset
+     * strings both receive) → the engine parses the labels back to MIDI.
+     * Every catalog tuning of every instrument at EVERY legal transpose
+     * (−7…+7) must round-trip exactly — one bad label (e.g. a negative or
+     * double-digit octave) would silently retarget the whole tuner. */
+    @Test
+    fun t04b_transposedLabels_roundTrip_forEveryCatalogAndTranspose() {
+        for (t in TuningCatalog.ALL) {
+            for (tr in TuningCatalog.TRANSPOSE_MIN..TuningCatalog.TRANSPOSE_MAX) {
+                val shifted = TuningCatalog.transposed(t.midi, tr)
+                shifted.forEachIndexed { i, m ->
+                    val label = NoteMath.noteWithOctave(m)
+                    assertEquals(m, NoteMath.parseMidi(label),
+                        "$t.id transpose $tr string $i: label \"$label\" must parse back to midi $m")
+                }
+            }
+        }
+    }
+
+    /* v1.57 — NEGATIVE transposition and CUSTOM tunings follow the transpose
+     * too (the +2 catalog case is pinned above; these are the other two
+     * paths the UI stepper can reach): the tuner must match the TRANSPOSED
+     * target and cents must read against it. */
+    @Test
+    fun t04c_transposedBass_andCustomTuning_matchTheirShiftedTargets() {
+        // bass4 standard (E1 A1 D2 G2) − 7 → A0 D1 G1 C2 — the A0 27.5 Hz low string
+        val bass = TunerEngine(
+            TuningPreset("b", "b", Instrument.BASS_4,
+                TuningCatalog.transposed(TuningCatalog.byId("b4_std")!!.midi, -7).map { NoteMath.noteWithOctave(it) }),
+            config = com.scriptura.metropulse.tuner.yin.YinConfig.forSampleRate(44100, TuningCatalog.WINDOW_BASS_LOW),
+        )
+        val rb = bass.process(sine(27.5, samples = TuningCatalog.WINDOW_BASS_LOW), 44100)
+        assertEquals("A0", rb.targetNote, "bass4 standard −7: the low string is A0 (27.5 Hz)")
+        assertEquals(0, rb.stringIndex)
+
+        // a saved custom tuning + transpose +2 — same path TunerScreen runs
+        // for user tunings (resolve → transposed → labels)
+        val customMidi = TuningCatalog.byId("uke_std")!!.midi          // G4 C4 E4 A4
+        val cust = TunerEngine(
+            TuningPreset("c", "c", Instrument.UKULELE,
+                TuningCatalog.transposed(customMidi, 2).map { NoteMath.noteWithOctave(it) }),
+            config = com.scriptura.metropulse.tuner.yin.YinConfig.forSampleRate(44100, TuningCatalog.WINDOW_STANDARD),
+        )
+        val rc = cust.process(sine(NoteMath.midiToFreq(69 + 2), samples = TuningCatalog.WINDOW_STANDARD), 44100) // A4+2 = B4
+        assertEquals("B4", rc.targetNote, "custom uke tuning +2: A4 shifted to B4")
+        assertEquals(3, rc.stringIndex)
+        assertTrue(abs(rc.cents) <= 1)
+    }
+
     /* ── octave-error guardrail (low/drop presets) ── */
 
     @Test
