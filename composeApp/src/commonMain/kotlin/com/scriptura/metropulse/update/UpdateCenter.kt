@@ -160,7 +160,7 @@ object UpdateCenter {
     suspend fun install() {
         val rel = release ?: return
         status = UpdateStatus.Downloading
-        val error = performUpdateInstall(rel.releaseUrl, rel.apkUrl ?: rel.releaseUrl)
+        val error = performUpdateInstall(rel.releaseUrl, rel.apkUrl ?: rel.releaseUrl, rel.ipaUrl)
         status = if (error == null) UpdateStatus.Available else UpdateStatus.Failed(error)
     }
 

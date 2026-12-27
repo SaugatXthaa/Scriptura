@@ -50,14 +50,18 @@ actual suspend fun httpPostString(
     }.getOrNull()
 }
 
-actual suspend fun performUpdateInstall(releaseUrl: String, apkUrl: String): String? =
+actual suspend fun performUpdateInstall(releaseUrl: String, apkUrl: String?, ipaUrl: String?): String? =
     withContext(Dispatchers.IO) {
         runCatching {
+            val url = apkUrl ?: run {
+                openInBrowser(releaseUrl)
+                return@runCatching "No update package found in the release — opened the release page instead."
+            }
             val ctx = AppContext.get()
             val dir = File(ctx.filesDir, "updates").apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() } // drop previous installers
             val out = File(dir, "MetroPulse-update.apk")
-            val c = URL(apkUrl).openConnection() as HttpURLConnection
+            val c = URL(url).openConnection() as HttpURLConnection
             c.connectTimeout = 15_000
             c.readTimeout = 120_000
             c.instanceFollowRedirects = true
