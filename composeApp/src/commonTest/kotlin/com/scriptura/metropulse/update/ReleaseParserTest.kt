@@ -33,7 +33,7 @@ class ReleaseParserTest {
         val assets = assetUrls.joinToString(",") { """{"browser_download_url":"$it"}""" }
         // Field order mirrors GitHub's: tag_name/draft/body/html_url, assets last.
         return """[{"url":"https://api.github.com/repos/x/y","tag_name":"$tag","draft":false,"""" +
-            """"prerelease":false,"body":${jsonQuote(body)},"html_url":"https://github.com/SaugatXthaa/Scriptura/releases/tag/$tag","assets":[$assets]}]"""
+            """""prerelease":false,"body":${jsonQuote(body)},"html_url":"https://github.com/SaugatXthaa/Scriptura/releases/tag/$tag","assets":[$assets]}]"""
     }
 
     private fun jsonQuote(s: String): String = buildString {
@@ -109,6 +109,26 @@ class ReleaseParserTest {
         val rel = UpdateCenter.parseAllReleases(json).single()
         // the body contains "Version: v1.53.0" — the dev-build path
         assertEquals("1.53.0", rel.version)
+    }
+
+    @Test
+    fun whenNoSignedIpaTheFrameworkFreeKtIpaWins() {
+        // v1.58.0 in-app OTA: the iOS share-sheet hand-off ships the
+        // framework-free single-binary build (no embedded framework for a
+        // re-signing tool to corrupt) whenever the fully signed IPA is not
+        // published — over adhoc and unsigned.
+        val kt = "https://github.com/SaugatXthaa/Scriptura/releases/download/v1.58.0/MetroPulse-1.58.0-kt.ipa"
+        val adhoc = "https://github.com/SaugatXthaa/Scriptura/releases/download/v1.58.0/MetroPulse-1.58.0-adhoc.ipa"
+        val unsigned = "https://github.com/SaugatXthaa/Scriptura/releases/download/v1.58.0/MetroPulse-1.58.0-unsigned.ipa"
+        val apk = "https://github.com/SaugatXthaa/Scriptura/releases/download/v1.58.0/MetroPulse-1.58.0.apk"
+        val assets = listOf(apk, kt, adhoc, unsigned).joinToString(",") {
+            """{"browser_download_url":"$it"}"""
+        }
+        val json = """[{"tag_name":"v1.58.0","draft":false,"body":${jsonQuote("Version: v1.58.0")},""" +
+            """""html_url":"https://github.com/SaugatXthaa/Scriptura/releases/tag/v1.58.0","assets":[$assets]}]"""
+        val rel = UpdateCenter.parseAllReleases(json).single()
+        assertEquals(apk, rel.apkUrl)
+        assertEquals(kt, rel.ipaUrl)
     }
 
     @Test
