@@ -411,7 +411,7 @@ SettingsDivider()
                     modifier = Modifier.padding(vertical = 6.dp),
                 )
                 Text(
-                    "Android downloads and installs the update directly. iOS opens the GitHub release page — download the IPA and sideload it with YOUR OWN Apple ID (AltStore, Sideloadly or Xcode); pre-signed IPAs whose profile expires get killed by iOS the moment the device is online.",
+                    "Android downloads the update and hands it to the system installer — confirm the install in the dialog (tap \"Install anyway\" if Play Protect asks). iOS downloads the update INSIDE the app and then opens the share sheet: choose AltStore / SideStore to install it over the air, or Save to Files and sideload with your usual tool (Sideloadly / xtool / Xcode). Sideloading requires YOUR OWN Apple ID — pre-signed IPAs whose profile expires get killed by iOS the moment the device is online.",
                     fontFamily = ScBody, fontSize = 11.sp, lineHeight = 15.sp,
                     color = scColors().mutedFg.copy(alpha = 0.8f),
                     modifier = Modifier.padding(vertical = 6.dp),
@@ -432,7 +432,10 @@ SettingsDivider()
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            if (st is com.scriptura.metropulse.update.UpdateStatus.Downloading) "Downloading…" else "Install Update",
+                            if (st is com.scriptura.metropulse.update.UpdateStatus.Downloading) {
+                                val p = com.scriptura.metropulse.update.updateDownloadProgress
+                                "Downloading…" + (p?.let { " " + "%.0f".format(it * 100) + "%" } ?: "")
+                            } else "Install Update",
                             fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                             color = scColors().primaryFg,
                         )
