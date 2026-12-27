@@ -50,16 +50,9 @@ actual suspend fun httpPostString(
     }.getOrNull()
 }
 
-actual suspend fun performUpdateInstall(releaseUrl: String, apkUrl: String?, ipaUrl: String?): String? =
+actual suspend fun performUpdateInstall(releaseUrl: String, apkUrl: String): String? =
     withContext(Dispatchers.IO) {
         runCatching {
-            if (apkUrl == null) {
-                // no APK asset on the release (never happened so far — every
-                // release ships one) — degrade to the release page rather
-                // than downloading a random HTML document
-                openInBrowser(releaseUrl)
-                return@runCatching "No update package found in the release — opened the release page instead."
-            }
             val ctx = AppContext.get()
             val dir = File(ctx.filesDir, "updates").apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() } // drop previous installers
@@ -75,23 +68,7 @@ actual suspend fun performUpdateInstall(releaseUrl: String, apkUrl: String?, ipa
                 return@runCatching "Update server returned HTTP $code — try again later."
             }
             val expectedBytes = c.contentLengthLong // -1 when unknown
-            // ~50 MB over mobile networks: copy in 64 KB chunks and report
-            // live progress (the update UI shows “Downloading… 42%”).
-            val buf = ByteArray(1 shl 16)
-            var copied = 0L
-            c.inputStream.use { input ->
-                out.outputStream().use { output ->
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        output.write(buf, 0, n)
-                        copied += n
-                        if (expectedBytes > 0) {
-                            reportUpdateDownloadProgress(copied.toDouble() / expectedBytes)
-                        }
-                    }
-                }
-            }
+            c.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
             // A truncated or error-page download would fail the installer
             // cryptically; guard against the obvious cases.
             if (out.length() < 1_000_000L) {
@@ -118,10 +95,6 @@ actual suspend fun performUpdateInstall(releaseUrl: String, apkUrl: String?, ipa
                     setDataAndType(uri, "application/vnd.android.package-archive")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                 },
-            )
-            reportUpdateInstallHint(
-                "Update downloaded — confirm the install in the Android dialog " +
-                    "(tap “Install anyway” if Play Protect asks).",
             )
             null
         }.getOrElse { it.message ?: "Update download failed." }

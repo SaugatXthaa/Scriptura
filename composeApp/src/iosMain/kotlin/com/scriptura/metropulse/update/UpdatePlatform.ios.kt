@@ -23,10 +23,9 @@ import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import kotlin.coroutines.resume
 
-/* iOS OTA plumbing: HTTPS fetch + update install. The full in-app download
- * + share-sheet hand-off lives in the REAL implementation — this PROBE build
- * carries only the trivial Safari hand-off behind the new nullable
- * (apkUrl, ipaUrl) signature to isolate a CI-only iOS compile failure. */
+/* iOS OTA plumbing: HTTPS fetch + Safari hand-off. Unsigned dev IPAs cannot
+ * be installed in-app, so "install" opens the GitHub release page where the
+ * user downloads the IPA and sideloads it (AltStore / Sideloadly / xtool). */
 
 /* v1.9.5: the old implementation read NSData(contentsOfURL:) — a BLOCKING
  * call with the OS-default ~60 s timeout. The launch OTA check therefore
@@ -126,7 +125,7 @@ actual suspend fun httpPostString(
     }
 }
 
-actual suspend fun performUpdateInstall(releaseUrl: String, apkUrl: String?, ipaUrl: String?): String? {
+actual suspend fun performUpdateInstall(releaseUrl: String, apkUrl: String): String? {
     openInBrowser(releaseUrl)
     return null
 }
