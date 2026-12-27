@@ -73,7 +73,13 @@ import com.scriptura.metropulse.tuner.TuningCatalog
  * simply come from the catalog (MIDI integers + transpose) instead of the
  * single hard-coded standard table. The scroll states of BOTH overlays are
  * hoisted to this composable, so back-and-reopen restores the exact scrolled
- * position (user request). */
+ * position (user request).
+ *
+ * v1.57 — back from the tunings list opens the INSTRUMENTS LIST (the
+ * pre-v1.56 "Select instrument" page) instead of dropping straight onto the
+ * tuner, and the tunings list's "Switch instrument" chip is removed (user
+ * requests): Tuner → tunings list ⇢ instruments list ⇢ tuner, with every
+ * list keeping its exact scroll position. */
 
 @Composable
 fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: SettingsStore) {
@@ -188,13 +194,17 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
     val dark = scColors().isDark
     val tc = tunerColors(dark)
 
-    // system back gesture closes the overlays first, innermost-out (user:
-    // back should behave like the app's own back option)
+    // system back gesture walks the overlay stack innermost-out (user: back
+    // should behave like the app's own back option). v1.57: the tunings
+    // page's back lands on the INSTRUMENTS LIST (the pre-v1.56 destination,
+    // user: "when user pressed back button it directly goes to guitar tuner
+    // its not showing other instruments list like before") — and the list's
+    // own back closes to the tuner.
     ScBackHandler(enabled = editorVisible || pickerOpen || tuningsOpen || headsOpen) {
         when {
             editorVisible -> editorVisible = false   // request kept for the exit animation
-            pickerOpen -> pickerOpen = false
-            tuningsOpen -> tuningsOpen = false
+            pickerOpen -> pickerOpen = false         // instruments list → tuner
+            tuningsOpen -> { tuningsOpen = false; pickerOpen = true }   // tunings → instruments list
             headsOpen -> headsOpen = false
         }
     }
@@ -368,7 +378,10 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
 
         // per-instrument TUNING LIST page — the instrument pill's destination
         // (its ScrollState is hoisted above, so back + reopen restores the
-        // exact scrolled position)
+        // exact scrolled position). v1.57: BACK opens the instruments list
+        // (pickerOpen) — the "Select instrument" page the user had before
+        // v1.56 — and the "Switch instrument" chip is gone (user request):
+        // the list is reached with back, not a duplicate chip.
         AnimatedVisibility(visible = tuningsOpen, enter = fadeIn(), exit = fadeOut()) {
             TunerTuningsPage(
                 instKey = instKey,
@@ -386,14 +399,16 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                     editorReq = CustomEditorRequest(ct, ct.midi)
                     editorVisible = true
                 },
-                onSwitchInstrument = { pickerOpen = true },
-                onBack = { tuningsOpen = false },
+                onBack = { tuningsOpen = false; pickerOpen = true },
             )
         }
 
-        // instrument picker — FULL PAGE (reachable from the tunings page's
-        // "Switch instrument"; picking an instrument opens ITS tunings page,
-        // the picker itself keeps its hoisted scroll position underneath)
+        // instrument picker — FULL PAGE instruments list (IMG_6731). v1.57:
+        // reachable with BACK from the instrument's tunings page (the chip is
+        // removed), exactly "like before": back from the tunings list shows
+        // this list at its hoisted scroll position, picking an instrument
+        // opens ITS tunings page (preserving that instrument's scroll), and
+        // this list's back closes to the tuner
         AnimatedVisibility(visible = pickerOpen, enter = fadeIn(), exit = fadeOut()) {
             InstrumentPicker(
                 instKey = instKey,
@@ -446,7 +461,7 @@ private fun ManualAutoPill(manualActive: Boolean, onManual: () -> Unit, onAuto: 
     )
 }
 
-/* ── full-page instrument picker (heads browser) ─────────────────────── */
+/* ── full-page instrument picker (heads browser) ───────────────────── */
 
 @Composable
 fun InstrumentPicker(
