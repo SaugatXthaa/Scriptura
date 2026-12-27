@@ -305,7 +305,7 @@ fun OtaSettingsCard(manager: OtaUpdateManager, modifier: Modifier = Modifier) {
                     val p = updateDownloadProgress
                     Text(
                         ne("Downloading the update…", "अपडेट डाउनलोड हुँदैछ…") +
-                            (p?.let { " "+ "%.0f".format(it * 100) + "%" } ?: ""),
+                            (p?.let { " " + ((it * 100).toInt().toString()) + "%" } ?: ""),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
