@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import com.scriptura.metropulse.audio.AudioBible
 import com.scriptura.metropulse.audio.audioPreparePlayback
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.ne
@@ -505,8 +506,15 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
     }
     // the web calls au.play() the moment the audio bar attaches
     LaunchedEffect(media, song.id) {
+        // one audio stream at a time: a song's audio OR video must not play
+        // under the audio-bible chapter still running from the mini bar
+        if (media != null) AudioBible.pause()
         if (media == "audio" && song.audioUrl != null) {
             runCatching { player.play(song.audioUrl!!) }
+        } else {
+            // toggling the audio off, or opening the video, must not leave the
+            // song's audio streaming invisibly in the background
+            runCatching { player.pause() }
         }
     }
     // timeupdate ticker — position/duration while the bar is open

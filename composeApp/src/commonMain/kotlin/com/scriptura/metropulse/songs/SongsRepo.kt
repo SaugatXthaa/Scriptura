@@ -52,15 +52,79 @@ data class SongLyrics(val nepali: List<LyricLine>, val roman: List<LyricLine>)
 private val NOTE_NAMES = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 private val FLAT_TO_SHARP = mapOf("Db" to "C#", "Eb" to "D#", "Gb" to "F#", "Ab" to "G#", "Bb" to "A#")
 
-/** Shifts a chord symbol ([chord] like "Am7", "Bb", "F#m") by [delta] semitones. */
-fun transposeChord(chord: String, delta: Int): String {
-    if (delta == 0) return chord
+/** Shifts ONE chord fragment ([chord] like "Am7", "Bb", "F#m") by [delta]
+ *  semitones. Returns [chord] unchanged when it has no parseable root. */
+private fun shiftChordFragment(chord: String, delta: Int): String {
     val m = Regex("^([A-G][#b]?)(.*)$").find(chord.trim()) ?: return chord
-    var base = FLAT_TO_SHARP[m.groupValues[1]] ?: m.groupValues[1]
+    val base = FLAT_TO_SHARP[m.groupValues[1]] ?: m.groupValues[1]
     val suffix = m.groupValues[2]
     val idx = NOTE_NAMES.indexOf(base)
     if (idx < 0) return chord
     return NOTE_NAMES[(idx + delta % 12 + 12) % 12] + suffix
+}
+
+/** Shifts a chord symbol ([chord] like "Am7", "Bb", "F#m") by [delta] semitones.
+ *  Multi-chord run-on tokens scraped into one entry ("D,A,D", "A E",
+ *  "Fm,F#,G#") transpose EVERY fragment, preserving the separators — the old
+ *  single-root match moved only the first chord ("D,A,D" → "E,A,D"). */
+fun transposeChord(chord: String, delta: Int): String {
+    if (delta == 0) return chord
+    return Regex("[^,\\s]+|[,\\s]+").findAll(chord).joinToString("") { m ->
+        val tok = m.value
+        if (tok.any { it == ',' || it.isWhitespace() }) tok else shiftChordFragment(tok, delta)
+    }
+}
+
+/* ── chord-token sanitation ──────────────────────────────────────────
+ * The songbooks were scraped: ~120 entries carry SECTION LABELS ("Chorus",
+ * "Bridge", "MUSIC : …", "GUITAR SOLO ||: …") or lyric fragments inside the
+ * chord fields. They rendered as chord chips and poisoned the transposer.
+ * A plausible chord token: ASCII only, every part rooted on A–G with a
+ * plausible quality starter, balanced parentheses, and a slash only when it
+ * introduces a bass note ("C6/9" keeps its quality slash). */
+
+/** true when every part of [raw] looks like a real chord. */
+internal fun isPlausibleChord(raw: String): Boolean {
+    val t = raw.trim()
+    if (t.isEmpty() || t.length > 24) return false
+    // ASCII chord charset only — kills Devanagari, emoji, ♭, "[F", " = ", ":"
+    if (t.any { !(it in 'A'..'Z' || it in 'a'..'z' || it.isDigit() || it in "#()+/,- ") }) return false
+    // parentheses must come in pairs ("m7(b5)" ok, "A2)" not)
+    if (t.count { it == '(' } != t.count { it == ')' }) return false
+    return chordFragments(t).all { fragmentIsChord(it) }
+}
+
+/** Splits a chord token at ',' and at '/' ONLY when the slash introduces a
+ *  slash-chord bass note ("/F#" in "D/F#") — "C6/9" keeps its quality slash. */
+private fun chordFragments(t: String): List<String> {
+    val out = mutableListOf<String>()
+    var start = 0
+    for (i in t.indices) {
+        val c = t[i]
+        if (c == ',' || (c == '/' && i + 1 < t.length && t[i + 1] in 'A'..'G')) {
+            out.add(t.substring(start, i))
+            start = i + 1
+        }
+    }
+    out.add(t.substring(start))
+    return out
+}
+
+/** One fragment must be rooted on A–G (optionally #/b) and, when a quality
+ *  follows, start it with a character a real chord quality starts with —
+ *  not the second letter of a scraped label ("Chorus", "End", "CD"). */
+private fun fragmentIsChord(frag: String): Boolean {
+    val f = frag.trim()
+    if (f.isEmpty()) return false
+    if (f[0] !in 'A'..'G') return false
+    var i = 1
+    if (i < f.length && (f[i] == '#' || f[i] == 'b')) i++
+    if (i == f.length) return true // bare root ("C", "F#", "B")
+    return when (f[i]) {
+        in '0'..'9' -> true
+        'm', 'M', 's', 'd', 'a', 'j', 'b', '#', '+', '(' -> true
+        else -> false
+    }
 }
 
 object SongsRepo {
@@ -339,11 +403,15 @@ object SongsRepo {
                 number = it.int("n"),
                 book = it.str("b") ?: "songs",
                 artists = (it.arr("a") ?: emptyList()).mapNotNull { a -> a.asStr() },
-                key = it.str("k"),
+                key = it.str("k")?.trim()
+                    ?.let { k -> if (k.length == 1 && k[0] in 'a'..'g') k.uppercase() else k }
+                    ?.takeUnless { v -> v.isEmpty() },
                 beat = it.str("bt"),
                 youtube = it.str("v")?.takeUnless { v -> v.isBlank() },
                 audioUrl = it.str("au")?.takeUnless { v -> v.isBlank() },
-                chords = (it.arr("c") ?: emptyList()).mapNotNull { c -> c.asStr() },
+                chords = (it.arr("c") ?: emptyList())
+                    .mapNotNull { c -> c.asStr() }
+                    .filter { c -> isPlausibleChord(c) },
                 hasNepali = (it.int("ne") ?: 0) != 0,
                 hasRoman = (it.int("ro") ?: 0) != 0,
             )
@@ -459,6 +527,11 @@ object SongsRepo {
                     // so no downstream renderer can ever index out of bounds.
                     val idx = rawIdx.coerceIn(0, text.length)
                     val ch = pv.getOrNull(1).asStr() ?: return@mapNotNull null
+                    // scraped data also parks section labels ("Chorus", "Bridge",
+                    // "MUSIC : …") and lyric fragments in the chord slot — drop
+                    // every token that is not a plausible chord so it can neither
+                    // render as a chip nor poison the transposer
+                    if (!isPlausibleChord(ch)) return@mapNotNull null
                     idx to ch
                 }
                 LyricLine(text, chords)
