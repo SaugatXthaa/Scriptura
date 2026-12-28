@@ -119,7 +119,11 @@ object FretSolver {
             val pcs = midi.map { it % 12 }.toSet()
             if (!pcs.containsAll(required)) return
             val opens = fr.count { it == 0 }
-            val pos = if (opens > 0 || mn <= 1 || mx <= 4) 1 else mn
+            // open-position window (1) only when EVERY fretted note fits in
+            // frets 1–4: a voicing like [0,7,6,7,7,7] has an open string but
+            // must render at its own position (mn=6), not slide below the
+            // 4-fret diagram window
+            val pos = if ((opens > 0 || mn <= 1) && mx <= 4) 1 else mn
             val inv = midi.min() % 12 != root
             if (inv && (mode == 0 || (mode == 2 && pos > 2))) return
             val pcsMask = MusicTheory.maskOf(pcs)
