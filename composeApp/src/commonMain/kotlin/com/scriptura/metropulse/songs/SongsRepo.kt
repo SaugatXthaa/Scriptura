@@ -94,14 +94,15 @@ internal fun isPlausibleChord(raw: String): Boolean {
     return chordFragments(t).all { fragmentIsChord(it) }
 }
 
-/** Splits a chord token at ',' and at '/' ONLY when the slash introduces a
- *  slash-chord bass note ("/F#" in "D/F#") — "C6/9" keeps its quality slash. */
+/** Splits a chord token at ',', at whitespace run-ons ("A E"), and at '/'
+ *  ONLY when the slash introduces a slash-chord bass note ("/F#" in "D/F#") —
+ *  "C6/9" keeps its quality slash. */
 private fun chordFragments(t: String): List<String> {
     val out = mutableListOf<String>()
     var start = 0
     for (i in t.indices) {
         val c = t[i]
-        if (c == ',' || (c == '/' && i + 1 < t.length && t[i + 1] in 'A'..'G')) {
+        if (c.isWhitespace() || c == ',' || (c == '/' && i + 1 < t.length && t[i + 1] in 'A'..'G')) {
             out.add(t.substring(start, i))
             start = i + 1
         }
