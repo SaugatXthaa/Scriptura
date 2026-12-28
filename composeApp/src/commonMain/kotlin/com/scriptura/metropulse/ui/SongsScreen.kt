@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -47,6 +52,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -209,12 +215,18 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
             }.sortedWith(compareBy({ it.first }, { it.second })).map { it.third }
         }
     }
-    val artists = remember(songs) {
+    val artistCounts = remember(songs) {
         songs.filter { it.book == "songs" || it.book == "english" || it.book == "tagalog" }
             .flatMap { it.artists.ifEmpty { listOf("No artist listed") } }
             .groupingBy { it }.eachCount()
-            .entries.sortedWith(compareBy({ it.key == "No artist listed" }, { it.key }))
+    }
+    // the search field filters the artist cards too — typing "rohit" narrows
+    // the grid down to the matching artist names
+    val artists = remember(artistCounts, q) {
+        artistCounts.entries
+            .sortedWith(compareBy({ it.key == "No artist listed" }, { it.key }))
             .map { it.key }
+            .filter { a -> q.isEmpty() || a.lowercase().contains(q) }
     }
 
     val title: String = when (mode) {
@@ -326,33 +338,52 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
                         ScButton("Retry", onClick = { scope.launch { load() } }, filled = false)
                     }
                 }
-                mode == "artist" && artist == null -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(artists, key = { it }) { a ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { artist = a; query = "" }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                mode == "artist" && artist == null ->
+                    if (artists.isEmpty()) {
+                        ScEmptyState(
+                            { m2, c2 -> ScFriendsIcon(m2, c2) },
+                            ne("No artists found", "कुनै कलाकार भेटिएन"),
+                            "No artist name matches \"$query\" — try another spelling.",
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Box(
-                                Modifier.size(44.dp).clip(CircleShape)
-                                    .background(scColors().primary.copy(alpha = 0.1f))
-                                    .padding(1.dp),
-                                contentAlignment = Alignment.Center,
-                            ) { ScFriendsIcon(Modifier.size(18.dp), scColors().primary) }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(a, fontFamily = ScBody, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
-                                Text(
-                                    "${songs.count { (it.book == "songs" || it.book == "english" || it.book == "tagalog") && (it.artists.contains(a) || (a == "No artist listed" && it.artists.isEmpty())) }} songs",
-                                    fontFamily = ScBody, fontSize = 12.5.sp, color = scColors().mutedFg,
-                                )
+                            gridItems(artists, key = { it }) { a ->
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable { artist = a; query = "" }
+                                        .padding(vertical = 8.dp, horizontal = 2.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Box(
+                                        Modifier.size(78.dp).clip(CircleShape)
+                                            .background(scColors().primary.copy(alpha = 0.1f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) { ScFriendsIcon(Modifier.size(30.dp), scColors().primary) }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        a,
+                                        fontFamily = ScBody, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold,
+                                        color = scColors().foreground,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        "${artistCounts[a] ?: 0} " + ne("songs", "भजनहरू"),
+                                        fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg,
+                                    )
+                                }
                             }
-                            ScChevronRight(Modifier.size(16.dp), scColors().mutedFg.copy(alpha = 0.4f))
+                            item(span = { GridItemSpan(2) }) { Spacer(Modifier.height(88.dp)) }
                         }
                     }
-                }
                 filtered.isEmpty() -> ScEmptyState({ m2, c2 -> ScSongsIcon(m2, c2) }, ne("No songs found", "कुनै भजन भेटिएन"))
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(filtered, key = { it.id }) { s ->
