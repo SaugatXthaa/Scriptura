@@ -69,6 +69,7 @@ import com.scriptura.metropulse.core.LocalScriptura
 import com.scriptura.metropulse.core.LocalMetroPal
 import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.tuner.TunerController
+import com.scriptura.metropulse.tuner.TuningCatalog
 import com.scriptura.metropulse.ui.AppHeader
 import com.scriptura.metropulse.ui.AudioBibleMiniBar
 import com.scriptura.metropulse.ui.BibleSidebar
@@ -153,6 +154,12 @@ fun App() {
     var crashReport by remember { mutableStateOf(CrashBox.collect()) }
 
     var tab by remember { mutableStateOf(AppTab.DAILY) }
+    // SPEED (user: "floating pill bar is too slow when selecting any section"):
+    // the pill bar's highlight state — commits ONE FRAME AHEAD of the heavy
+    // content swap. Tapping a section moves the highlight in the very next
+    // frame (only the small bar recomposes); the new screen is built one
+    // frame later, so its compose cost never lands in the pill's response.
+    var barSel by remember { mutableStateOf(AppTab.DAILY.ordinal) }
     var guitarView by remember { mutableStateOf("tuner") }
     var overlay by remember { mutableStateOf(Overlay.NONE) }
     // pending "open chapter" target for the Bible tab (Home → Read Chapter)
@@ -207,7 +214,7 @@ fun App() {
         sidebarOpen -> { sidebarOpen = false; true }
         screen != AppScreen.MAIN -> { screen = AppScreen.MAIN; true }
         overlay != Overlay.NONE -> { overlay = Overlay.NONE; true }
-        tab != AppTab.DAILY -> { tab = AppTab.DAILY; true }
+        tab != AppTab.DAILY -> { tab = AppTab.DAILY; barSel = AppTab.DAILY.ordinal; true }
         else -> false
     }
     // the ONE platform back entry point (Android: system gesture/button; iOS:
@@ -276,6 +283,33 @@ fun App() {
         runCatching { applyOtaBundleToChords(otaBundle) }
     }
 
+    /* ── SPEED: head-artwork warm-up (user: "pill bar is too slow … check
+     * for all, make everything faster") ──
+     * The tuner's headstock artwork used to decode SYNCHRONOUSLY ON THE UI
+     * THREAD in the tuner screen's first frame: the 3.27 MB HeadData object
+     * force-initialized (every base64 literal) plus up to 7 WebP decodes —
+     * hundreds of ms of stall inside the tap frame. HeadImages now decodes
+     * on Dispatchers.Default and answers layout from a generated index
+     * (HeadArtIndex); this warm-up pre-decodes the persisted instrument's
+     * base + per-string overlays ~1.2 s after the first frame, so the Tuner
+     * tab is fully painted when the user reaches it. Memory unchanged: the
+     * same keys the old path decoded, just earlier and off-thread. */
+    LaunchedEffect(Unit) {
+        try {
+            androidx.compose.runtime.withFrameNanos { }
+            kotlinx.coroutines.delay(1_200)
+            val st = tunerController.state.value
+            val stringCount = runCatching {
+                TuningCatalog.resolve(st.selectedInstrument, st.selectedPresetId, st.customTunings).midi.size
+            }.getOrDefault(6)
+            com.scriptura.metropulse.ui.HeadImages.warmUp(
+                com.scriptura.metropulse.ui.headWarmKeys(st.selectedInstrument, stringCount),
+            )
+        } catch (_: Throwable) {
+            // warm-up must never take the app down
+        }
+    }
+
     fun openChapter(bookId: String, chapter: Int) {
         bibleBookId = bookId
         bibleChapter = chapter
@@ -283,6 +317,7 @@ fun App() {
         sidebarOpen = false
         screen = AppScreen.MAIN
         tab = AppTab.READ
+        barSel = AppTab.READ.ordinal
     }
 
     fun setDark(v: Boolean) {
@@ -466,10 +501,15 @@ fun App() {
         // click logic as before — a translucent glass capsule with a lifted
         // lens on the selected tab, overlaying the content instead of being
         // a flat footer strip.
+        // SPEED: the tab list is remembered (keyed on the app language) —
+        // it used to be re-mapped on EVERY App recomposition (each tap,
+        // back, sidebar open…), re-allocating all five GlassTab rows.
+        val glassTabs = remember(appLangOverride, bibleTransId) {
+            AppTab.entries.map { t -> GlassTab(ne(t.label, t.nepaliLabel), t.icon) }
+        }
         GlassTabBar(
-            // tab labels follow the app language (Nepali bible → गृह/बाइबल/भजन/ट्युनर/उपकरण)
-            tabs = AppTab.entries.map { t -> GlassTab(ne(t.label, t.nepaliLabel), t.icon) },
-            selected = if (overlay == Overlay.NONE && screen == AppScreen.MAIN) tab.ordinal else -1,
+            tabs = glassTabs,
+            selected = if (overlay == Overlay.NONE && screen == AppScreen.MAIN) barSel else -1,
             onSelect = { idx ->
                 val t = AppTab.entries[idx]
                 if (t == AppTab.GUITAR) {
@@ -478,10 +518,24 @@ fun App() {
                     AudioBible.pause()
                     guitarView = "tuner"
                 }
-                overlay = Overlay.NONE
-                screen = AppScreen.MAIN
-                sidebarOpen = false
-                tab = t
+                // ── two-phase tab commit (user: "pill bar is too slow when
+                // selecting any section") ──
+                // PHASE 1 (this frame): the pill highlight moves — only the
+                // small bar recomposes, so the tap response is instant even
+                // when the incoming section is expensive to build.
+                barSel = idx
+                // PHASE 2 (next frame): the heavy part — the screen swap.
+                // A stale tap (the user moved on before this frame) commits
+                // nothing, so rapid multi-taps stay consistent.
+                scope.launch {
+                    androidx.compose.runtime.withFrameNanos { }
+                    if (barSel == idx) {
+                        overlay = Overlay.NONE
+                        screen = AppScreen.MAIN
+                        sidebarOpen = false
+                        tab = t
+                    }
+                }
             },
             modifier = Modifier.align(Alignment.BottomCenter),
         )

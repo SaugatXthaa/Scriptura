@@ -494,6 +494,13 @@ fun InstrumentPicker(
     // the picker follows the app theme as well (dark sheet in dark, light in light)
     val tc = tunerColors(scColors().isDark)
     val sc = scroll ?: rememberScrollState()
+    // warm all six BASE artworks in the BACKGROUND the moment the sheet
+    // opens — the rows below call HeadImages.bitmap() for every family and
+    // the decode must never run on the UI thread (async cache; the art pops
+    // in within a beat the first time, then stays cached)
+    LaunchedEffect(Unit) {
+        com.scriptura.metropulse.headdata.HeadArtIndex.baseKeys.forEach { HeadImages.warmUp(listOf(it)) }
+    }
     Column(Modifier.fillMaxSize().background(tc.sheetBg)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),

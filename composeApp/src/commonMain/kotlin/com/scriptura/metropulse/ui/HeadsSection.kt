@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -322,6 +323,19 @@ fun TunerGauge(
 private fun noteLetter(n: String): String =
     Regex("^[A-G][#b]?").find(n)?.value ?: n
 
+/** every artwork key the heads section will render for this instrument —
+ *  base first, then the per-string highlight overlays — in warm-up order.
+ *  Public so the App root can pre-warm the persisted instrument at startup
+ *  (user: "pill bar is too slow when selecting any section" — the decodes
+ *  moved off the UI thread, and warming them ahead of the first tuner frame
+ *  keeps the artwork visible from frame one in the usual case). */
+fun headWarmKeys(instKey: String, stringCount: Int): List<String> {
+    val keys = mutableListOf<String>()
+    headArtKey(instKey)?.let { keys += it }
+    for (i in 0 until stringCount) headOverlayKey(instKey, i)?.let { keys += it }
+    return keys.distinct()
+}
+
 fun headArtKey(instKey: String): String? = when (instKey) {
     "guitar6" -> "gibson_guitar_base"
     "bass4" -> "gibson_bass_base"
@@ -362,7 +376,16 @@ fun HeadsSection(
     modifier: Modifier = Modifier,
 ) {
     val artBaseKey = headArtKey(instKey)
+    // the artwork box is sized from the GENERATED aspect table — pixel-exact
+    // from the first frame, whether or not the decode has landed yet
     val aspect = if (artBaseKey != null) HeadImages.aspect(artBaseKey) else 0.55
+
+    // warm this instrument's artwork in the BACKGROUND as soon as the heads
+    // section composes — the decode never runs on the UI thread (async
+    // cache in HeadImages), so no frame ever stalls on it
+    LaunchedEffect(instKey, targets.size) {
+        HeadImages.warmUp(headWarmKeys(instKey, targets.size))
+    }
 
     // theme-aware: heads section background / pegs follow the App Theme
     val dark = scColors().isDark
