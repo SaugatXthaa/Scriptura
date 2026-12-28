@@ -93,6 +93,13 @@ fun TunerTuningsPage(
 
     val catalog = TuningCatalog.forInstrument(instKey)
     val customs = customTunings.filter { it.inst == instKey }
+    // the transpose stepper is limited to the ACTIVE tuning's detectable
+    // window (YinConfig 25–500 Hz): a re-entrant ukulele tops out at +2, the
+    // 5-string bass at −2 — beyond that a string target would be physically
+    // undetectable and the gauge would move without ever locking
+    val transposeRange = TuningCatalog.transposeRangeFor(
+        TuningCatalog.resolve(instKey, activePresetId, customTunings).midi,
+    )
     val q = query.trim().lowercase()
     val matches = { name: String, notes: List<String> ->
         q.isEmpty() || name.lowercase().contains(q) || notes.any { it.lowercase().contains(q) }
@@ -137,8 +144,8 @@ fun TunerTuningsPage(
             // −
             Box(
                 Modifier.size(30.dp).clip(RoundedCornerShape(50))
-                    .background(if (transpose > TuningCatalog.TRANSPOSE_MIN) tc.sheetHead.copy(alpha = 0.18f) else Color.Transparent)
-                    .clickable(enabled = transpose > TuningCatalog.TRANSPOSE_MIN) { onTranspose(transpose - 1) },
+                    .background(if (transpose > transposeRange.first) tc.sheetHead.copy(alpha = 0.18f) else Color.Transparent)
+                    .clickable(enabled = transpose > transposeRange.first) { onTranspose(transpose - 1) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text("−", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = tc.sheetText))
@@ -152,8 +159,8 @@ fun TunerTuningsPage(
             // +
             Box(
                 Modifier.size(30.dp).clip(RoundedCornerShape(50))
-                    .background(if (transpose < TuningCatalog.TRANSPOSE_MAX) tc.sheetHead.copy(alpha = 0.18f) else Color.Transparent)
-                    .clickable(enabled = transpose < TuningCatalog.TRANSPOSE_MAX) { onTranspose(transpose + 1) },
+                    .background(if (transpose < transposeRange.last) tc.sheetHead.copy(alpha = 0.18f) else Color.Transparent)
+                    .clickable(enabled = transpose < transposeRange.last) { onTranspose(transpose + 1) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text("+", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = tc.sheetText))

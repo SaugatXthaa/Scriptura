@@ -39,7 +39,7 @@ object TuningPresets {
     val B4_STD = TuningPreset("b4_std", "Standard", Instrument.BASS_4, listOf("E1", "A1", "D2", "G2"))
     val B4_HALF = TuningPreset("b4_half", "Half-step", Instrument.BASS_4, listOf("Eb1", "Ab1", "Db2", "Gb2"))
     val B4_DROP_D = TuningPreset("b4_dropd", "Drop D", Instrument.BASS_4, listOf("D1", "A1", "D2", "G2"))
-    val B4_F = TuningPreset("b4_f", "F tuning", Instrument.BASS_4, listOf("F1", "B1", "Eb2", "A2"))
+    val B4_F = TuningPreset("b4_f", "F tuning", Instrument.BASS_4, listOf("F1", "A#1", "D#2", "G#2"))
 
     // UKULELE (3)
     val UKE_STD = TuningPreset("uke_std", "Standard", Instrument.UKULELE, listOf("G4", "C4", "E4", "A4"))

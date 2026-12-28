@@ -185,7 +185,7 @@ object TuningCatalog {
         CatalogTuning("b4_tenor", "Tenor", TuningCategory.ALTERNATE, "bass4",
             listOf(33, 38, 43, 48)),                               // A1 D2 G2 C3
         CatalogTuning("b4_f", "F tuning", TuningCategory.ALTERNATE, "bass4",
-            listOf(29, 34, 39, 45)),                               // F1 B1 D#2 A2
+            listOf(29, 34, 39, 44)),                               // F1 A#1 D#2 G#2 (all fourths)
     )
 
     // ── Bass 5-string ───────────────────────────────────────────────────────
@@ -250,7 +250,34 @@ object TuningCatalog {
     const val TRANSPOSE_MIN = -7
     const val TRANSPOSE_MAX = 7
 
+    /** Detectability window of the YIN engine in MIDI notes (YinConfig scans
+     *  25–500 Hz). MIDI 21 = A0 (27.5 Hz) is the lowest detectable target;
+     *  MIDI 71 = B4 (493.88 Hz) the highest. A transposed target outside this
+     *  window would lock the octave-subharmonic (or nothing) — the gauge would
+     *  move while the string could never lock. Transpose is therefore clamped
+     *  PER TUNING so every string stays inside the window. */
+    private const val DETECT_MIN_MIDI = 21
+    private const val DETECT_MAX_MIDI = 71
+
     fun clampTranspose(semis: Int): Int = semis.coerceIn(TRANSPOSE_MIN, TRANSPOSE_MAX)
+
+    /** The transpose semitone range that keeps EVERY string of a tuning with
+     *  MIDI notes [midi] inside the detector window, intersected with the
+     *  global −7…+7. Standard guitar/bass keep the full range; the re-entrant
+     *  ukulele tops out at +2 (A4→B4), the 12-string at +4 (G4 course→B4) and
+     *  the 5-string bass bottoms out at −2 (B0→A0). Empty input → 0..0. */
+    fun transposeRangeFor(midi: List<Int>): IntRange {
+        if (midi.isEmpty()) return 0..0
+        val lo = maxOf(TRANSPOSE_MIN, DETECT_MIN_MIDI - midi.min())
+        val hi = minOf(TRANSPOSE_MAX, DETECT_MAX_MIDI - midi.max())
+        return if (lo > hi) 0..0 else lo..hi
+    }
+
+    /** Clamp [semis] into the per-tuning range for [midi]. */
+    fun clampTransposeFor(midi: List<Int>, semis: Int): Int {
+        val r = transposeRangeFor(midi)
+        return semis.coerceIn(r.first, r.last)
+    }
 
     /** the preset shifted by `semis` semitones (new MIDI list, same order) */
     fun transposed(midi: List<Int>, semis: Int): List<Int> =

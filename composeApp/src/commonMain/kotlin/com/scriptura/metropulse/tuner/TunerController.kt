@@ -218,7 +218,13 @@ class TunerController(private val capture: AudioCapture, private val store: Sett
             val inst = store.getString(PERSIST_INST)
                 ?.takeIf { TuningCatalog.forInstrument(it).isNotEmpty() } ?: DEFAULT_INST
             val preset = store.getString(PERSIST_PRESET)
-            val tr = TuningCatalog.clampTranspose(store.getString(PERSIST_TRANSPOSE)?.toIntOrNull() ?: 0)
+            val rawTr = TuningCatalog.clampTranspose(store.getString(PERSIST_TRANSPOSE)?.toIntOrNull() ?: 0)
+            // resolve FIRST so the persisted transpose is also clamped to THIS
+            // tuning's detectable window (an old session could carry a value
+            // the per-tuning clamp now forbids, e.g. uke +4)
+            val tr = TuningCatalog.clampTransposeFor(
+                TuningCatalog.resolve(inst, preset, customs).midi, rawTr,
+            )
             _state.value = _state.value.copy(
                 selectedInstrument = inst,
                 selectedPresetId = preset,
@@ -255,12 +261,22 @@ class TunerController(private val capture: AudioCapture, private val store: Sett
         persist(PERSIST_TRANSPOSE, "0")
     }
 
-    /** global semitone transposition (−7…+7, clamped), applied dynamically */
+    /** global semitone transposition (−7…+7 clamped to the active tuning's
+     *  detectable window, see TuningCatalog.transposeRangeFor), applied
+     *  dynamically */
     fun setTranspose(semis: Int) {
-        val v = TuningCatalog.clampTranspose(semis)
+        val v = TuningCatalog.clampTransposeFor(activeTuningMidi(), semis)
         if (_state.value.transposeSemitones == v) return
         _state.value = _state.value.copy(transposeSemitones = v)
         persist(PERSIST_TRANSPOSE, v.toString())
+    }
+
+    /** MIDI notes of the tuning currently in state (catalog or custom) —
+     *  the input for the per-tuning transpose clamp. Empty only when the
+     *  instrument has no catalog at all (never in practice). */
+    private fun activeTuningMidi(): List<Int> {
+        val s = _state.value
+        return TuningCatalog.resolve(s.selectedInstrument, s.selectedPresetId, s.customTunings).midi
     }
 
     /** MANUAL lock onto a string (peg tap) or back to AUTO (null) */
