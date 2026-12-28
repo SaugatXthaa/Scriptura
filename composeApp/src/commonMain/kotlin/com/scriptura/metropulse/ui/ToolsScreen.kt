@@ -1,0 +1,143 @@
+package com.scriptura.metropulse.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.scriptura.metropulse.audio.AudioBible
+import com.scriptura.metropulse.audio.MetronomeEngine
+import com.scriptura.metropulse.core.ScBackHandler
+import com.scriptura.metropulse.core.ScBody
+import com.scriptura.metropulse.core.ScDisplay
+import com.scriptura.metropulse.core.SettingsStore
+import com.scriptura.metropulse.core.ne
+
+/* Tools tab — the NEW section that sits right AFTER the Tuner one in the
+ * floating pill bar (user: "add tools sections after Tuner section"). The
+ * Chords Library and the MetroPulse metronome moved here from Home's Quick
+ * Access (user: "move the chords, metronome from quick access to tools
+ * section"), rendered as the SAME 2-col tile grid the Home screen used so
+ * nothing looks foreign. Picking a tile opens that tool in place (the
+ * tuner-free tools own this tab); the back gesture walks tool → tile menu.
+ *
+ * Hosting mirrors GuitarScreen's chords/metronome hosting exactly (same
+ * `full` full-screen mode, same ScBackHandler order: full-screen first,
+ * then tool → menu), so both tools behave byte-for-byte like before. */
+
+@Composable
+fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean) {
+    // NO scripturaTheme() call here — like the Tuner tab, the Tools tab
+    // follows the App Theme selected in Settings through the root's
+    // CompositionLocalProvider (palette included); scColors() reads it
+    var view by remember { mutableStateOf("menu") } // menu | chords | metronome
+    // full-screen mode (like the tuner's full-page heads): content owns the
+    // whole tab and scrolls under the floating glass bar
+    var full by remember { mutableStateOf(false) }
+
+    // opening a tool pauses the audio bible — the same rule the old Home
+    // quick-access path applied whenever Chords/Metronome opened (the
+    // metronome click / chord strums must not fight the chapter audio)
+    LaunchedEffect(view) { if (view != "menu") AudioBible.pause() }
+
+    /* BACK GESTURE — same walk as GuitarScreen's: full-screen mode first,
+     * then the open tool back to the tile menu. The App root's handler then
+     * takes the Tools tab back to Home. */
+    ScBackHandler(enabled = full) { full = false }
+    ScBackHandler(enabled = !full && view != "menu") { view = "menu" }
+
+    Box(Modifier.fillMaxSize().background(scColors().background)) {
+        when (view) {
+            // chords clears the floating glass tab bar in the normal layout;
+            // in full-screen the content scrolls under the pill (iOS-style)
+            // and its scroll tail carries its own clearance
+            "chords" -> Box(
+                Modifier.fillMaxSize().navigationBarsPadding()
+                    .then(if (full) Modifier else Modifier.padding(bottom = 68.dp)),
+            ) { ChordsScreen(engine = engine, full = full, onToggleFull = { full = !full }, dark = dark) }
+            "metronome" -> MetronomeScreen(engine, settings, full = full, onToggleFull = { full = !full })
+            else -> ToolsMenu(onOpen = { view = it })
+        }
+    }
+}
+
+/* the tile menu — same section header + 2-col tile grid Home's Quick Access
+ * used for these exact tools, so the move reads as a relocation, not a
+ * redesign */
+private data class ToolsTile(
+    val id: String,
+    val label: String,
+    val color: Color,
+    val icon: @Composable (Modifier, Color) -> Unit,
+)
+
+@Composable
+private fun ToolsMenu(onOpen: (String) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 20.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ScToolsIcon(Modifier.size(16.dp), scColors().accent)
+            Spacer(Modifier.width(8.dp))
+            Text(ne("Tools", "उपकरणहरू"), fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
+        }
+        Spacer(Modifier.height(12.dp))
+        val tiles = listOf(
+            ToolsTile("chords", ne("Chords Library", "कोर्ड सङ्ग्रह"), Color(0xFFA855F7)) { m, c -> ScGuitarIcon(m, c) },
+            ToolsTile("metronome", ne("Metronome", "मेट्रोनोम"), Color(0xFF6366F1)) { m, c -> ScClockIcon(m, c) },
+        )
+        tiles.chunked(2).forEach { rowTiles ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                rowTiles.forEach { t ->
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(scColors().card)
+                            .clickable { onOpen(t.id) }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(t.color.copy(alpha = 0.1f)),
+                            contentAlignment = Alignment.Center,
+                        ) { t.icon(Modifier.size(20.dp), t.color) }
+                        Spacer(Modifier.width(12.dp))
+                        Text(t.label, fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground, maxLines = 1)
+                    }
+                }
+                if (rowTiles.size == 1) Spacer(Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}

@@ -340,3 +340,15 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
     drawArc(c, startAngle = -42f, sweepAngle = 84f, useCenter = false,
         topLeft = Offset(14.6f, 4.6f), size = Size(9.4f, 14.8f), style = scStroke())
 })
+
+/* wrench — the Tools tab icon (Chords Library + MetroPulse metronome live
+ * there). Open-end jaw drawn as a ~320° arc opening toward the bottom-left,
+ * plus a round-capped diagonal handle stroke through the gap — same stroke
+ * language (1.8f, round caps) as every other icon in this set. */
+@Composable fun ScToolsIcon(m: Modifier, c: Color) = scDraw(m, c, {
+    // C-shaped jaw: head circle r=4.2 centred (16.8, 7.4); the arc runs from
+    // 155° clockwise 320° to 115°, leaving a 40° gap at the bottom-left
+    arcTo(androidx.compose.ui.geometry.Rect(12.6f, 3.2f, 21.0f, 11.6f), 155f, 320f, false)
+    // handle: a separate stroked subpath through the jaw gap, round caps
+    moveTo(14.0f, 10.2f); lineTo(5.8f, 18.4f)
+})

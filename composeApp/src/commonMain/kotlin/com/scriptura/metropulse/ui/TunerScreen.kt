@@ -79,7 +79,18 @@ import com.scriptura.metropulse.tuner.TuningCatalog
  * pre-v1.56 "Select instrument" page) instead of dropping straight onto the
  * tuner, and the tunings list's "Switch instrument" chip is removed (user
  * requests): Tuner → tunings list ⇢ instruments list ⇢ tuner, with every
- * list keeping its exact scroll position. */
+ * list keeping its exact scroll position.
+ *
+ * v1.61 — the instrument pill ABOVE the tuner animation now opens the
+ * INSTRUMENTS SELECTION FIRST — every single time (user: "when user presses
+ * to this guitar 6 strings option in top always show the instruments
+ * selection first … when user presses the instrument option above of tuner
+ * animation then again show the list of instruments"). Picking an instrument
+ * shows its TUNING CATEGORIES list, picking a category shows that
+ * category's tunings (the selection section), and the tuner follows the
+ * selected tuning; a CLOSE (X) at the top-left of the categories chooser
+ * closes it straight onto the tuner with the selected tuning applied
+ * (TunerTuningsPage). */
 
 @Composable
 fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: SettingsStore) {
@@ -195,16 +206,16 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
     val tc = tunerColors(dark)
 
     // system back gesture walks the overlay stack innermost-out (user: back
-    // should behave like the app's own back option). v1.57: the tunings
-    // page's back lands on the INSTRUMENTS LIST (the pre-v1.56 destination,
-    // user: "when user pressed back button it directly goes to guitar tuner
-    // its not showing other instruments list like before") — and the list's
-    // own back closes to the tuner.
+    // should behave like the app's own back option). v1.61 flow: selection
+    // section ⇢ categories (inside TunerTuningsPage) ⇢ instruments list ⇢
+    // tuner — the categories page's own ScBackHandler pops its selection
+    // stage first; this handler then walks the categories chooser back to
+    // the instruments list, exactly the v1.57 destination.
     ScBackHandler(enabled = editorVisible || pickerOpen || tuningsOpen || headsOpen) {
         when {
             editorVisible -> editorVisible = false   // request kept for the exit animation
             pickerOpen -> pickerOpen = false         // instruments list → tuner
-            tuningsOpen -> { tuningsOpen = false; pickerOpen = true }   // tunings → instruments list
+            tuningsOpen -> { tuningsOpen = false; pickerOpen = true }   // categories chooser → instruments list
             headsOpen -> headsOpen = false
         }
     }
@@ -240,7 +251,13 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
         // status bar is padded at the App root — do NOT pad again here
         Column(Modifier.fillMaxSize()) {
             // top bar — instrument pill only (the "Tuner" label is removed per
-            // user request; the pill opens the instrument's TUNING LIST page)
+            // user request). v1.61: the pill sits ABOVE the tuner animation
+            // and opens the INSTRUMENTS SELECTION FIRST — ALWAYS (user:
+            // "when user presses to this guitar 6 strings option in top always
+            // show the instruments selection first … and when user presses
+            // the instrument option above of tuner animation then again show
+            // the list of instruments"); picking an instrument continues to
+            // its tuning categories.
             Row(
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp).height(42.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -252,7 +269,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                         .clip(RoundedCornerShape(50))
                         .background(glassFillBrush(dark))
                         .border(1.dp, glassRimBrush(dark), RoundedCornerShape(50))
-                        .noRippleClickable { tuningsOpen = true }
+                        .noRippleClickable { pickerOpen = true }
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -376,12 +393,13 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
             }
         }
 
-        // per-instrument TUNING LIST page — the instrument pill's destination
-        // (its ScrollState is hoisted above, so back + reopen restores the
-        // exact scrolled position). v1.57: BACK opens the instruments list
-        // (pickerOpen) — the "Select instrument" page the user had before
-        // v1.56 — and the "Switch instrument" chip is gone (user request):
-        // the list is reached with back, not a duplicate chip.
+        // per-instrument TUNING CHOOSER — reached AFTER an instrument is
+        // picked from the (always-first) instruments list: it opens on the
+        // instrument's TUNING CATEGORIES, a category choice shows its
+        // selection section, and the top-left CLOSE (X) dismisses the whole
+        // chooser straight onto the tuner with the selected tuning applied
+        // (user request). Its ScrollState is hoisted above (one per
+        // instrument) and the chooser always opens on the categories top.
         AnimatedVisibility(visible = tuningsOpen, enter = fadeIn(), exit = fadeOut()) {
             TunerTuningsPage(
                 instKey = instKey,
@@ -399,16 +417,16 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                     editorReq = CustomEditorRequest(ct, ct.midi)
                     editorVisible = true
                 },
-                onBack = { tuningsOpen = false; pickerOpen = true },
+                onClose = { tuningsOpen = false },
             )
         }
 
-        // instrument picker — FULL PAGE instruments list (IMG_6731). v1.57:
-        // reachable with BACK from the instrument's tunings page (the chip is
-        // removed), exactly "like before": back from the tunings list shows
-        // this list at its hoisted scroll position, picking an instrument
-        // opens ITS tunings page (preserving that instrument's scroll), and
-        // this list's back closes to the tuner
+        // instrument picker — FULL PAGE instruments list (IMG_6731). v1.61:
+        // this list is the pill's FIRST and ONLY destination (user: pressing
+        // the instrument option above the tuner animation shows the
+        // instruments selection), and picking an instrument opens ITS tuning
+        // categories (preserving that instrument's scroll); this list's back
+        // closes to the tuner
         AnimatedVisibility(visible = pickerOpen, enter = fadeIn(), exit = fadeOut()) {
             InstrumentPicker(
                 instKey = instKey,

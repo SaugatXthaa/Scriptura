@@ -88,26 +88,36 @@ import com.scriptura.metropulse.ui.ScBibleIcon
 import com.scriptura.metropulse.ui.ScGuitarIcon
 import com.scriptura.metropulse.ui.ScHomeIcon
 import com.scriptura.metropulse.ui.ScSongsIcon
+import com.scriptura.metropulse.ui.ScToolsIcon
 import com.scriptura.metropulse.ui.SongsScreen
+import com.scriptura.metropulse.ui.ToolsScreen
 import com.scriptura.metropulse.update.BuildInfo
 import com.scriptura.metropulse.update.UpdateCenter
 import com.scriptura.metropulse.update.UpdateStatus
 import kotlinx.coroutines.launch
 
 /* Scriptura — the full app, ported from the web version
- * (https://scriptura-app.onrender.com). Four bottom tabs:
- * Home · Bible · Songs · Guitar. The calling and messaging features
+ * (https://scriptura-app.onrender.com). Five bottom tabs:
+ * Home · Bible · Songs · Tuner · Tools. The calling and messaging features
  * (Friends / Chats / Call) were removed at the user's request, along with
- * their options in the floating pill bar. The Guitar tab
- * hosts the tuner (with the untouched guitar heads), the chord library and
- * the MetroPulse metronome. Dark Scriptura theme (deep navy + gold) by
- * default, matching the reference screenshots. */
+ * their options in the floating pill bar. The Tuner tab (formerly labelled
+ * "Guitar" — user: "rename from Guitar to Tuner in floating pill bar")
+ * hosts the tuner with the untouched guitar heads; the chord library and
+ * the MetroPulse metronome moved to the new TOOLS tab that sits right
+ * after it (user: "add tools sections after Tuner section … move the
+ * chords, metronome from quick access to tools section"). Dark Scriptura
+ * theme (deep navy + gold) by default, matching the reference screenshots. */
 
 private enum class AppTab(val id: String, val label: String, val nepaliLabel: String, val icon: @Composable (Modifier, Color) -> Unit) {
     DAILY("daily", "Home", "गृह", { m2, c2 -> ScHomeIcon(m2, c2) }),
     READ("read", "Bible", "बाइबल", { m2, c2 -> ScBibleIcon(m2, c2) }),
     SONGS("songs", "Songs", "भजन", { m2, c2 -> ScSongsIcon(m2, c2) }),
-    GUITAR("guitar", "Guitar", "गिटार", { m2, c2 -> ScGuitarIcon(m2, c2) }),
+    // pill-bar label "Tuner" (user request); the id stays "guitar" — every
+    // persisted tuner pref / crash report is keyed on it, no migration
+    GUITAR("guitar", "Tuner", "ट्युनर", { m2, c2 -> ScGuitarIcon(m2, c2) }),
+    // Tools — the section right AFTER the Tuner one (user request); the
+    // Chords Library and MetroPulse metronome live here now
+    TOOLS("tools", "Tools", "उपकरण", { m2, c2 -> ScToolsIcon(m2, c2) }),
 }
 
 private enum class Overlay { NONE, FAVORITES, NOTES }
@@ -386,15 +396,6 @@ fun App() {
                                                 "notes" -> overlay = Overlay.NOTES
                                             }
                                         },
-                                        onOpenGuitarTool = { tool ->
-                                            // the tuner's MICROPHONE owns the Guitar
-                                            // tab — audio bible playback stops there
-                                            // (user request: playable everywhere BUT
-                                            // the guitar tuner)
-                                            AudioBible.pause()
-                                            guitarView = tool
-                                            tab = AppTab.GUITAR
-                                        },
                                     )
                                     AppTab.READ -> {
                                         val book = BIBLE_ALL_BOOKS.firstOrNull { it.id == bibleBookId }
@@ -413,6 +414,10 @@ fun App() {
                                     }
                                     AppTab.SONGS -> SongsScreen(store, dark)
                                     AppTab.GUITAR -> GuitarScreen(guitarView, tunerController, engine, settings, dark)
+                                    // Tools — chords library + metronome (moved from
+                                    // Home's Quick Access, user request); the screen
+                                    // hosts its own tool views + back walk
+                                    AppTab.TOOLS -> ToolsScreen(engine, settings, dark)
                                 }
                             }
                         }
@@ -457,12 +462,12 @@ fun App() {
             }
 
         // ── floating Liquid Glass tab bar (iOS 26 App-Store style) ──
-        // Four tabs (Friends / Chats / Call removed), same click logic as
-        // before — a translucent glass capsule with a lifted lens on the
-        // selected tab, overlaying the content instead of being a flat
-        // footer strip.
+        // Five tabs (Friends / Chats / Call removed, Tools added), same
+        // click logic as before — a translucent glass capsule with a lifted
+        // lens on the selected tab, overlaying the content instead of being
+        // a flat footer strip.
         GlassTabBar(
-            // tab labels follow the app language (Nepali bible → गृह/बाइबल/भजन/गिटार)
+            // tab labels follow the app language (Nepali bible → गृह/बाइबल/भजन/ट्युनर/उपकरण)
             tabs = AppTab.entries.map { t -> GlassTab(ne(t.label, t.nepaliLabel), t.icon) },
             selected = if (overlay == Overlay.NONE && screen == AppScreen.MAIN) tab.ordinal else -1,
             onSelect = { idx ->

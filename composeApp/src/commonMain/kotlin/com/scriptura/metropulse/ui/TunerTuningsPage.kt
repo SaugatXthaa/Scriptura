@@ -4,7 +4,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +22,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +36,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scriptura.metropulse.core.ScBackHandler
 import com.scriptura.metropulse.core.TunerPalette
 import com.scriptura.metropulse.core.instrument
 import com.scriptura.metropulse.core.ne
@@ -47,25 +48,40 @@ import com.scriptura.metropulse.tuner.TuningCatalog
 import com.scriptura.metropulse.tuner.TuningCategory
 import kotlin.random.Random
 
-/* TunerTuningsPage — the per-instrument TUNING LIST the instrument pill now
- * opens (user: "when user presses to guitar open the guitar tab and list the
- * tuning options and provide back option to get back do same for all
- * instruments"). Everything visual follows the existing full-page picker's
- * design language (same sheet palette, same section headers, same pill
- * chips) — no new theme, no changed fonts.
+/* TunerTuningsPage — the per-instrument TUNING CHOOSER the instrument pill
+ * now drives (v1.56 introduced it as a flat list; v1.61 restructures it
+ * around the user's flow request):
  *
- * v1.57 — the header's "Switch instrument" chip is REMOVED (user: "remove
- * this switch instrument option as well"): the back arrow now opens the
- * INSTRUMENTS LIST (the pre-v1.56 "Select instrument" page, like before),
- * so the chip was a duplicate path. The list keeps its hoisted scroll state
- * and its own back closes to the tuner.
+ *   instrument (from the ALWAYS-FIRST instruments list) → TUNING CATEGORIES
+ *   → category's selection section → tuner follows the selected tuning.
  *
- * SCROLL PRESERVATION (user: "when user scroll downs and press back option
- * then get back to exact scrolled place without getting on top again"): the
- * page's ScrollState is OWNED BY TunerScreen (hoisted above the
- * AnimatedVisibility that hosts this page, one per instrument), so closing
- * the page with back and reopening it restores the EXACT scroll position —
- * the state object never leaves composition.
+ *   - Stage 1 (categories): a card list of the instrument's tuning
+ *     categories (Standard / Lowered / Raised / Drop / Open / … / Custom),
+ *     each showing its tuning count, a note preview of its first tuning and
+ *     a mint highlight when the ACTIVE tuning lives in it. The top-left
+ *     button here is the CLOSE (X) the user asked for — pressing it closes
+ *     the whole chooser and the tuner shows the selected tuning
+ *     (user: "add and option for close on top left corner and when pressed
+ *     close the choosing tuner categories and show the selected tuner
+ *     categories in tuner").
+ *   - Stage 2 (selection section): the chosen category's tunings with the
+ *     same rows as before — tapping one applies it to the tuner immediately
+ *     (✓ marks it); the top-left back arrow returns to the categories list.
+ *   - Searching (either stage) lists ALL matching tunings across categories,
+ *     so search keeps working exactly like before.
+ *
+ * Everything visual follows the existing full-page picker's design language
+ * (same sheet palette, same section headers, same pill chips) — no new
+ * theme, no changed fonts. The transpose stepper stays available on BOTH
+ * stages (it is global).
+ *
+ * SCROLL: the page's ScrollState is OWNED BY TunerScreen (hoisted above
+ * the AnimatedVisibility that hosts this page, one per instrument) so the
+ * state object never leaves composition. The chooser now ALWAYS opens on
+ * the categories list at the top — every stage change and every reopen
+ * resets the scroll (a freshly chosen category starts at its first
+ * tuning), which is the natural behaviour for the new
+ * instruments → categories → selection flow.
  */
 
 private val CATEGORY_ORDER = listOf(
@@ -85,11 +101,22 @@ fun TunerTuningsPage(
     onTranspose: (Int) -> Unit,
     onNewCustom: () -> Unit,
     onEditCustom: (CustomTuning) -> Unit,
-    onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val tc = tunerColors(scColors().isDark)
     var query by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf<TuningCategory?>(null) }
+    // the chooser's stage: null = TUNING CATEGORIES list (stage 1), a
+    // non-null category = that category's SELECTION SECTION (stage 2)
+    var stage by remember { mutableStateOf<TuningCategory?>(null) }
+
+    // a freshly chosen category starts at its first tuning (the hoisted
+    // ScrollState can carry the previous stage's offset into the new one)
+    LaunchedEffect(stage) { scroll.scrollTo(0) }
+
+    // system back inside the SELECTION SECTION walks one step up to the
+    // categories list; on stage 1 this handler is disabled and TunerScreen's
+    // own handler walks the chooser back to the instruments list
+    ScBackHandler(enabled = stage != null) { stage = null }
 
     val catalog = TuningCatalog.forInstrument(instKey)
     val customs = customTunings.filter { it.inst == instKey }
@@ -106,13 +133,24 @@ fun TunerTuningsPage(
     }
 
     Column(Modifier.fillMaxSize().background(tc.sheetBg)) {
-        // ── header: back + instrument name + switch instrument ──
+        // ── header: X (close) on the categories stage, back arrow on the
+        //    selection stage + instrument name ──
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(36.dp).clickable { onBack() }, contentAlignment = Alignment.Center) {
-                BackArrowIcon(Modifier.size(20.dp), tc.sheetSub)
+            val s = stage
+            Box(
+                Modifier.size(36.dp).clickable { if (s == null) onClose() else stage = null },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (s == null) {
+                    // CLOSE — dismisses the whole tuner-categories chooser
+                    // straight onto the tuner (user request)
+                    ScCloseIcon(Modifier.size(20.dp), tc.sheetSub)
+                } else {
+                    BackArrowIcon(Modifier.size(20.dp), tc.sheetSub)
+                }
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -121,7 +159,8 @@ fun TunerTuningsPage(
                     style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = tc.sheetText),
                 )
                 Text(
-                    ne("Tunings", "ट्यूनिङहरू"),
+                    if (s == null) ne("Tuning categories", "ट्यूनिङ श्रेणीहरू")
+                    else ne("Tunings", "ट्यूनिङहरू") + " · " + s.key,
                     style = TextStyle(fontSize = 11.sp, color = tc.sheetSub),
                 )
             }
@@ -215,75 +254,94 @@ fun TunerTuningsPage(
             )
         }
 
-        // ── category chips ──
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            CategoryChip(ne("All", "सबै"), category == null, tc) { category = null }
-            CATEGORY_ORDER.forEach { c ->
-                if (catalog.any { it.category == c }) {
-                    CategoryChip(c.key, category == c, tc) { category = if (category == c) null else c }
-                }
-            }
-            if (customs.isNotEmpty()) {
-                CategoryChip(TuningCategory.CUSTOM.key, category == TuningCategory.CUSTOM, tc) {
-                    category = if (category == TuningCategory.CUSTOM) null else TuningCategory.CUSTOM
-                }
-            }
-        }
-
-        // ── the scrollable tuning list (hoisted ScrollState → exact restore) ──
+        // ── the scrollable body (hoisted ScrollState → exact restore) ──
+        // stage 1 with an empty search shows the TUNING CATEGORIES cards;
+        // anything else (a chosen category, or any search text) shows the
+        // tunings list — a search lists matches across ALL categories so
+        // search keeps its old reach
+        val s = stage
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
                 .navigationBarsPadding()
                 .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 84.dp),
         ) {
-            CATEGORY_ORDER.forEach { cat ->
-                if (category != null && category != cat) return@forEach
-                val rows = catalog.filter { it.category == cat && matches(it.name, it.midi.map { m -> NoteMath.noteWithOctave(m) }) }
-                if (rows.isEmpty()) return@forEach
-                SectionHeader(cat.key.uppercase(), tc)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rows.forEach { t ->
-                        TuningRow(
-                            name = t.name,
-                            notes = t.midi.map { NoteMath.noteWithOctave(it) },
-                            active = activePresetId == t.id,
-                            tc = tc,
-                            onClick = { onSelectPreset(t.id) },
-                        )
+            if (s == null && q.isEmpty()) {
+                // ── stage 1: tuning categories ──
+                CATEGORY_ORDER.forEach { cat ->
+                    val rows = catalog.filter { it.category == cat }
+                    if (rows.isEmpty()) return@forEach
+                    val first = rows.first()
+                    CategoryCard(
+                        name = cat.key,
+                        preview = first.name + " · " + first.midi.joinToString(" ") { NoteMath.noteWithOctave(it) },
+                        count = rows.size,
+                        active = rows.any { it.id == activePresetId },
+                        tc = tc,
+                        onClick = { stage = cat },
+                    )
+                }
+                if (customs.isNotEmpty()) {
+                    CategoryCard(
+                        name = TuningCategory.CUSTOM.key,
+                        preview = ne("+ New custom tuning", "+ नयाँ कस्टम ट्यूनिङ"),
+                        count = customs.size,
+                        active = activePresetId?.startsWith(CustomTuning.ID_PREFIX) == true,
+                        tc = tc,
+                        onClick = { stage = TuningCategory.CUSTOM },
+                    )
+                }
+            } else {
+                // ── stage 2: the chosen category's tunings / search results ──
+                CATEGORY_ORDER.forEach { cat ->
+                    if (s != null && s != cat) return@forEach
+                    val rows = catalog.filter { it.category == cat && matches(it.name, it.midi.map { m -> NoteMath.noteWithOctave(m) }) }
+                    if (rows.isEmpty()) return@forEach
+                    SectionHeader(cat.key.uppercase(), tc)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rows.forEach { t ->
+                            TuningRow(
+                                name = t.name,
+                                notes = t.midi.map { NoteMath.noteWithOctave(it) },
+                                active = activePresetId == t.id,
+                                tc = tc,
+                                onClick = { onSelectPreset(t.id) },
+                            )
+                        }
                     }
                 }
-            }
-            // ── custom tunings of this instrument ──
-            if ((category == null || category == TuningCategory.CUSTOM)) {
-                SectionHeader(TuningCategory.CUSTOM.key.uppercase(), tc)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    customs.forEach { ct ->
-                        TuningRow(
-                            name = ct.name,
-                            notes = ct.midi.map { NoteMath.noteWithOctave(it) },
-                            active = activePresetId == CustomTuning.ID_PREFIX + ct.id,
-                            tc = tc,
-                            onClick = { onSelectPreset(CustomTuning.ID_PREFIX + ct.id) },
-                            trailing = {
-                                Box(
-                                    Modifier.clip(RoundedCornerShape(50))
-                                        .background(tc.sheetHead.copy(alpha = 0.15f))
-                                        .clickable { onEditCustom(ct) }
-                                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                                ) {
-                                    Text(
-                                        ne("Edit", "सम्पादन"),
-                                        style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = tc.sheetSub),
-                                    )
-                                }
-                            },
-                        )
+                // ── custom tunings of this instrument ──
+                if ((s == null || s == TuningCategory.CUSTOM)) {
+                    val shown = customs.filter { matches(it.name, it.midi.map { m -> NoteMath.noteWithOctave(m) }) }
+                    if (shown.isNotEmpty() || (s == TuningCategory.CUSTOM && q.isEmpty())) {
+                        SectionHeader(TuningCategory.CUSTOM.key.uppercase(), tc)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            shown.forEach { ct ->
+                                TuningRow(
+                                    name = ct.name,
+                                    notes = ct.midi.map { NoteMath.noteWithOctave(it) },
+                                    active = activePresetId == CustomTuning.ID_PREFIX + ct.id,
+                                    tc = tc,
+                                    onClick = { onSelectPreset(CustomTuning.ID_PREFIX + ct.id) },
+                                    trailing = {
+                                        Box(
+                                            Modifier.clip(RoundedCornerShape(50))
+                                                .background(tc.sheetHead.copy(alpha = 0.15f))
+                                                .clickable { onEditCustom(ct) }
+                                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                ne("Edit", "सम्पादन"),
+                                                style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = tc.sheetSub),
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                            if (s == TuningCategory.CUSTOM && q.isEmpty()) {
+                                NewCustomRow(tc, onNewCustom)
+                            }
+                        }
                     }
-                    NewCustomRow(tc, onNewCustom)
                 }
             }
         }
@@ -299,22 +357,62 @@ private fun SectionHeader(label: String, tc: TunerPalette) {
     )
 }
 
+/* stage-1 card — one TUNING CATEGORY of the instrument (Standard, Drop,
+ * Open, …). Same card language as TuningRow (same radii, borders, mint
+ * active state) so the chooser reads as one surface; the trailing count
+ * pill and the first tuning's note preview tell the user what's inside
+ * before they tap. */
 @Composable
-private fun CategoryChip(label: String, selected: Boolean, tc: TunerPalette, onClick: () -> Unit) {
+private fun CategoryCard(
+    name: String,
+    preview: String,
+    count: Int,
+    active: Boolean,
+    tc: TunerPalette,
+    onClick: () -> Unit,
+) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) tc.mint else tc.sheetHead.copy(alpha = 0.15f))
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (active) tc.mint.copy(alpha = 0.10f) else tc.sheetCard.copy(alpha = 0.6f))
+            .let { m ->
+                if (active) m.border(1.5.dp, tc.mint, RoundedCornerShape(14.dp))
+                else m.border(1.dp, tc.sheetHead.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+            }
             .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Text(
-            label,
-            style = TextStyle(
-                fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                color = if (selected) Color(0xFF0B0D0C) else tc.sheetSub,
-            ),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        name,
+                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (active) tc.mint else tc.sheetText),
+                    )
+                    if (active) {
+                        Spacer(Modifier.width(6.dp))
+                        CheckIcon(Modifier.size(13.dp), tc.mint)
+                    }
+                }
+                Text(
+                    preview,
+                    modifier = Modifier.padding(top = 3.dp),
+                    style = TextStyle(fontSize = 11.sp, color = tc.sheetSub),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.clip(RoundedCornerShape(50))
+                    .background(if (active) tc.mint else tc.sheetHead.copy(alpha = 0.15f))
+                    .padding(horizontal = 9.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    "$count",
+                    style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = if (active) Color(0xFF0B0D0C) else tc.sheetSub),
+                )
+            }
+        }
     }
 }
 
