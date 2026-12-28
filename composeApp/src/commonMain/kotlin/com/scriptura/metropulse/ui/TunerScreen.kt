@@ -504,8 +504,12 @@ fun InstrumentPicker(
             }
             Spacer(Modifier.width(10.dp))
             Text(ne("Select instrument", "बाज छान्नुहोस्"), modifier = Modifier.weight(1f), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = tc.sheetText))
-            val count = TUNING_FAMILIES.sumOf { it.heads.size }
-            Text("$count heads", style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = tc.sheetHead))
+            // X — closes the WHOLE instrument-choosing tab straight onto the
+            // tuner (user: "remove this 6 heads text and add x icon for
+            // closing the whole tab"); the old "$n heads" counter is gone
+            Box(Modifier.size(36.dp).clickable { onClose() }, contentAlignment = Alignment.Center) {
+                ScCloseIcon(Modifier.size(20.dp), tc.sheetSub)
+            }
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(sc)

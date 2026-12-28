@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,8 +61,7 @@ fun HomeScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 96.dp),
+            .verticalScroll(rememberScrollState()),
     ) {
         Box(Modifier.padding(horizontal = 16.dp)) {
             Column {
@@ -75,6 +75,9 @@ fun HomeScreen(
                 WeeklyPlanSection()
             }
         }
+        // edge-to-edge tail: Home scrolls under the floating glass pill bar
+        // now — its last card must scroll clear above it (nav inset + 70dp)
+        Spacer(Modifier.navigationBarsPadding().height(70.dp))
     }
 }
 

@@ -100,12 +100,26 @@ android {
         applicationId = "com.scriptura.metropulse"
         minSdk = 24
         targetSdk = 35
-        // CI passes -PappVersionCode=<run number> so every OTA build outranks the last.
-        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
-        // single source of truth: BuildInfo.VERSION_NAME (read from the source file)
-        versionName = Regex("VERSION_NAME = \"([0-9.]+)\"")
+        // Single source of truth: BuildInfo.VERSION_NAME (read from the source file).
+        val vName = Regex("VERSION_NAME = \"([0-9.]+)\"")
             .find(file("src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt").readText())
             ?.groupValues?.get(1) ?: "1.2.1"
+        versionName = vName
+        // OTA UPDATE FIX (user: "update is installing to app in device but
+        // not updating the app"): the versionCode used to be the CI RUN
+        // NUMBER — a device whose installed build came from a later run than
+        // the release being offered (e.g. a dev-build sideloaded the day
+        // before) had a HIGHER versionCode than the release APK, and Android
+        // silently refused the "update": the installer ran, "App installed"
+        // flashed, and the app stayed on the old version. Now the versionCode
+        // is derived FROM THE VERSION ITSELF — major*1,000,000 + minor*1,000
+        // + patch (1.61.0 → 1_061_000) — so it is strictly monotonic with the
+        // version name: every version bump outranks every older install no
+        // matter which CI run produced it, and no run-number regression can
+        // ever block an update again.
+        val v = vName.split(".").map { it.toIntOrNull() ?: 0 }
+        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull()
+            ?: (v.getOrElse(0) { 0 } * 1_000_000 + v.getOrElse(1) { 0 } * 1_000 + v.getOrElse(2) { 0 })
     }
 
     signingConfigs {

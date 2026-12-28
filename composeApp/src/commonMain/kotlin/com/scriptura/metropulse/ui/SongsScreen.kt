@@ -71,6 +71,7 @@ import com.scriptura.metropulse.songs.SongEntry
 import com.scriptura.metropulse.songs.SongsRepo
 import com.scriptura.metropulse.songs.transposeChord
 import kotlin.math.roundToInt
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /* Songs tab — port of the web songbook (iH): Bhajan/Chorus/Baal Chorus chips,
@@ -177,9 +178,14 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
             "other" -> songs.filter { it.book == "songs" }.sortedBy { (it.title ?: "").lowercase() }
             "artist" -> {
                 val base = songs.filter { it.book == "songs" || it.book == "english" || it.book == "tagalog" }
-                if (artist == null) base
-                else if (artist == "No artist listed") base.filter { it.artists.isEmpty() }
-                else base.filter { it.artists.contains(artist) }
+                // every artist's song list renders in ASCENDING TITLE order
+                // (user: "fix the artist songs list to show as per ascending
+                // order not random for all artists songs lists") — the raw
+                // library order read as random
+                val sorted = base.sortedBy { (it.title ?: "").lowercase() }
+                if (artist == null) sorted
+                else if (artist == "No artist listed") sorted.filter { it.artists.isEmpty() }
+                else sorted.filter { it.artists.contains(artist) }
             }
             else -> songs.filter { it.book == category }.sortedBy { it.number ?: Int.MAX_VALUE }
         }
@@ -381,7 +387,9 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
                                     )
                                 }
                             }
-                            item(span = { GridItemSpan(2) }) { Spacer(Modifier.height(88.dp)) }
+                            // edge-to-edge tail: nav inset + 70dp clears the
+                            // floating glass pill bar on every nav mode
+                            item(span = { GridItemSpan(2) }) { Spacer(Modifier.fillMaxWidth().navigationBarsPadding().height(70.dp)) }
                         }
                     }
                 filtered.isEmpty() -> ScEmptyState({ m2, c2 -> ScSongsIcon(m2, c2) }, ne("No songs found", "कुनै भजन भेटिएन"))
@@ -389,7 +397,7 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
                     items(filtered, key = { it.id }) { s ->
                         SongRow(s) { openSong = s }
                     }
-                    item { Spacer(Modifier.height(88.dp)) }
+                    item { Spacer(Modifier.fillMaxWidth().navigationBarsPadding().height(70.dp)) }
                 }
             }
         }
@@ -591,11 +599,31 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
     val isNepaliScript = songLang == "nepali"
 
     // web auto-scroll: scrollBy(top: min(speed,10)*0.6) every 40ms
+    // USER-DRAG FIX (user: "when auto scrolling is working and user slides
+    // down or up it stops and again need to change from any number to
+    // another to make it work"): a user drag cancels the in-flight
+    // programmatic scroll — scrollTo threw CancellationException and KILLED
+    // this whole LaunchedEffect coroutine, so auto-scroll silently stopped
+    // until the speed stepper changed the key. Now the loop SURVIVES the
+    // interruption (the cancellation is swallowed unless the effect itself
+    // is being torn down), ticks are skipped while the user's finger is
+    // actually dragging (isScrollInProgress — no fighting the finger), and
+    // the scroll resumes automatically at the SAME configured pace the
+    // moment the drag ends — no setting change, no freeze.
     LaunchedEffect(autoScroll) {
         if (autoScroll > 0) {
             val step = minOf(autoScroll, 10) * 0.6f
-            while (true) {
-                scrollState.scrollTo(scrollState.value + step.toInt().coerceAtLeast(1))
+            while (isActive) {
+                try {
+                    if (!scrollState.isScrollInProgress) {
+                        scrollState.scrollTo(scrollState.value + step.toInt().coerceAtLeast(1))
+                    }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    // a user drag cancelled the programmatic scroll mid-flight:
+                    // keep the loop alive (rethrow only when the effect itself
+                    // was cancelled — autoScroll changed or the screen closed)
+                    if (!isActive) throw ce
+                }
                 kotlinx.coroutines.delay(40)
             }
         }
@@ -857,10 +885,13 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
         }
 
         // FAB — web: fixed bottom-right rounded-2xl primary with sliders
+        // (sits just ABOVE the floating glass pill bar now that every screen
+        // runs edge-to-edge: nav inset + 68dp clears the bar)
         Box(
             Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 20.dp)
+                .navigationBarsPadding()
+                .padding(end = 16.dp, bottom = 68.dp)
                 .size(48.dp)
                 .shadow(8.dp, RoundedCornerShape(16.dp))
                 .clip(RoundedCornerShape(16.dp))
@@ -908,10 +939,12 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
                         .align(Alignment.TopStart)
                         .offset { IntOffset(videoOffset.x.roundToInt(), videoOffset.y.roundToInt()) }
                 } else {
-                    // default place like earlier: docked bottom-center, fully visible
+                    // default place like earlier: docked bottom-center, fully
+                    // visible and just ABOVE the floating glass pill bar
                     Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 14.dp)
+                        .navigationBarsPadding()
+                        .padding(bottom = 68.dp)
                 }
                 Column(
                     placement
@@ -999,6 +1032,7 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .padding(bottom = 56.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.90f))
                     .padding(horizontal = 12.dp, vertical = 10.dp),

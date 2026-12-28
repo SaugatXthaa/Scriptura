@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -512,7 +513,10 @@ fun BibleScreen(
                             )
                         }
                     }
-                    item(key = "bottom") { Spacer(Modifier.height(24.dp)) }
+                    // edge-to-edge tail: the reader scrolls under the floating
+                    // glass pill bar now — the last verse must scroll clear
+                    // above it (nav inset + 70dp)
+                    item(key = "bottom") { Spacer(Modifier.fillMaxWidth().navigationBarsPadding().height(70.dp)) }
                 }
         }
     }

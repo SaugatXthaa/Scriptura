@@ -74,13 +74,22 @@ fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean)
 
     Box(Modifier.fillMaxSize().background(scColors().background)) {
         when (view) {
-            // chords clears the floating glass tab bar in the normal layout;
-            // in full-screen the content scrolls under the pill (iOS-style)
-            // and its scroll tail carries its own clearance
+            // chords — the library's own page color paints this tab (drawn
+            // BEFORE the nav padding, so the background continues below the
+            // floating glass pill bar with no white band — user request);
+            // its content still clears the bar: nav inset always, plus 68dp
+            // in the normal layout, the library's internal 100dp tail in
+            // full-screen
             "chords" -> Box(
-                Modifier.fillMaxSize().navigationBarsPadding()
+                Modifier.fillMaxSize()
+                    .background(if (dark) Color(0xFF1C1D1F) else Color(0xFFF7F7F5))
+                    .navigationBarsPadding()
                     .then(if (full) Modifier else Modifier.padding(bottom = 68.dp)),
             ) { ChordsScreen(engine = engine, full = full, onToggleFull = { full = !full }, dark = dark) }
+            // metronome — fills the whole tab edge-to-edge: its palette
+            // background extends below the floating pill bar and its volume /
+            // play / click row already carries the nav + 68dp clearance, so
+            // the controls sit just ABOVE the glass bar (metronome-style)
             "metronome" -> MetronomeScreen(engine, settings, full = full, onToggleFull = { full = !full })
             else -> ToolsMenu(onOpen = { view = it })
         }
@@ -139,5 +148,8 @@ private fun ToolsMenu(onOpen: (String) -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
         }
+        // edge-to-edge tail: the menu scrolls under the floating glass pill
+        // bar now, so its last row carries its own nav + 70dp clearance
+        Spacer(Modifier.navigationBarsPadding().height(70.dp))
     }
 }

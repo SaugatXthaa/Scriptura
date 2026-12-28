@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -116,8 +117,7 @@ fun SearchOverlay(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 40.dp),
+                .padding(horizontal = 16.dp),
         ) {
             if (q.isEmpty()) {
                 Text(
@@ -189,6 +189,9 @@ fun SearchOverlay(
                     Spacer(Modifier.height(6.dp))
                 }
             }
+            // edge-to-edge tail: search results scroll under the floating
+            // glass pill bar — the last hit must scroll clear above it
+            Spacer(Modifier.navigationBarsPadding().height(70.dp))
         }
     }
 

@@ -350,21 +350,21 @@ fun App() {
                             onOpenSettings = { screen = AppScreen.SETTINGS },
                         )
                     }
-                    // Screens clear the floating glass bar (bar = 58dp + 4dp
-                    // bottom margin, riding on the system nav bar ≈ nav+62dp
-                    // zone) EXCEPT the Guitar tab: its tuner headstock must
-                    // reach the very bottom of the screen so the neck meets
-                    // the glass footer with NO gap (reference IMG_6255).
-                    val guitarEdgeToEdge = screen == AppScreen.MAIN &&
-                        overlay == Overlay.NONE && tab == AppTab.GUITAR
+                    // FULL DISPLAY MODE FOR EVERY SECTION (user request: "fix
+                    // all sections to adopt like tuner sections full display
+                    // mode upto bottom as well"): the content Box is now
+                    // edge-to-edge for ALL tabs exactly like the Tuner — every
+                    // screen's background reaches the very bottom of the
+                    // screen, so the color continues BELOW the floating glass
+                    // pill bar with no white band or gap, and the tools'
+                    // buttons/options sit just above the pill. Each screen
+                    // carries its own bottom clearance (navigationBarsPadding
+                    // + ~70dp scroll tails) so the last row scrolls clear of
+                    // the glass bar.
                     Box(
                         Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .then(
-                                if (guitarEdgeToEdge) Modifier
-                                else Modifier.navigationBarsPadding().padding(bottom = 68.dp)
-                            )
                     ) {
                         when (overlay) {
                             Overlay.FAVORITES -> FavoritesScreen(store, dark, { overlay = Overlay.NONE }, ::openChapter)

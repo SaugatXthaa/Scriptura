@@ -57,7 +57,13 @@ jobs:
           grep -n "BUILD_ID" "$FILE"
 
       - name: Build release APK (Play-Protect-safe, release-signed only)
-        run: gradle -PappVersionCode=${GITHUB_RUN_NUMBER} :composeApp:assembleRelease --stacktrace
+        # NOTE: no -PappVersionCode override — the versionCode is derived from
+        # VERSION_NAME (major*1e6+minor*1e3+patch) inside build.gradle.kts so
+        # it is strictly monotonic with the version. The old run-number
+        # versionCode could EXCEED a newer release's code (device had a
+        # dev-build from a later run) and Android silently refused the OTA
+        # update — "installing but not updating".
+        run: gradle :composeApp:assembleRelease --stacktrace
 
       - name: Collect APK
         run: |
@@ -283,6 +289,8 @@ jobs:
           * MetroPulse-${VERSION}-signed.ipa — fully signed iOS build (present when Apple signing secrets are configured; installs directly on the profile's devices)
 
           If a re-signed IPA runs fine in Airplane Mode but dies when the device is online (no exception, no signal, memory healthy), that is CONFIRMED to be Apple's online certificate validation rejecting the signing certificate — no app update can change it. Install with YOUR OWN free Apple ID instead: ./iosApp/install-with-xtool.sh MetroPulse-${VERSION}-kt.ipa from a PC (or AltStore/Sideloadly). Shared/bought certificates are banned server-side and always die online.
+
+          v${VERSION} — FULL DISPLAY MODE for every section: all tabs now run edge-to-edge exactly like the Tuner — every screen's content reaches the very bottom of the screen so the background color continues BELOW the floating glass pill bar with no white band or gap (the Tuner/Metronome/Chord library in Tools used to show a white strip under the bar), and every screen's buttons/options sit just above the pill (metronome-style). Home, Bible, Songs, Settings, Search, Favorites and Notes all scroll under the glass bar with their last row clearing it. The tuner's Select instrument page drops the "6 heads" counter and gains an X icon that closes the whole choosing tab, plus an X inside the tuning-categories choosing options to dismiss straight onto the tuner from any stage. Every artist's song list now renders in ASCENDING title order (not random). Auto scroll no longer dies when you swipe: while auto-scrolling, sliding up or down pauses it for the gesture and it resumes automatically at the same configured pace — no more changing the speed number to restart it. Android in-app updates FIXED for real: the versionCode was the CI run number, so a device whose installed build came from a later run silently REFUSED every offered update (the installer ran, the app stayed old) — the versionCode is now derived from the version itself (major*1e6+minor*1e3+patch) and can never regress, so every newer release always installs over any older build.
 
           v${VERSION} — All six tuner headstocks REPLACED with the freshly traced artwork set (guitar 6, guitar 7, guitar 12, bass 4, bass 5, ukulele — 46 images): same base + per-string white-highlight overlay mechanism, every variant of one kind rendered on the exact same canvas so the highlight stays pixel-aligned, and the side string pegs keep their exact sizes and distances (no layout code touched). Songs → Artists is now a two-column card grid with circular avatars (name + song count per artist, like the web), and searching in the Artists view finally filters the artist cards themselves — typing "rohit" narrows the grid to the matching artist names instead of showing all artists.
 

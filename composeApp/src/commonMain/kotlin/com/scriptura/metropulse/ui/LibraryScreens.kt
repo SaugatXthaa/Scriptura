@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.imePadding
@@ -135,11 +136,14 @@ fun FavoritesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, on
         if (shown.isEmpty()) {
             ScEmptyState({ m2, c2 -> ScBookmarkIcon(m2, c2) }, "No saved verses yet", "Tap Bookmark on any verse to keep it here.")
         } else {
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 14.dp).padding(bottom = 96.dp)) {
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
                 items(shown, key = { "${it.bookId}.${it.chapter}.${it.verse}" }) { b ->
                     BookmarkCard(b, store, onReadChapter = { onReadChapter(b.bookId, b.chapter) }, onChanged = { bookmarks = store.bookmarks() })
                     Spacer(Modifier.height(10.dp))
                 }
+                // edge-to-edge tail: clears the floating glass pill bar on
+                // every nav mode (nav inset + 70dp)
+                item { Spacer(Modifier.fillMaxWidth().navigationBarsPadding().height(70.dp)) }
             }
         }
     }

@@ -164,6 +164,12 @@ fun TunerTuningsPage(
                     style = TextStyle(fontSize = 11.sp, color = tc.sheetSub),
                 )
             }
+            // X (right) — inside the choosing options: closes the WHOLE
+            // tuner-choosing tab straight onto the tuner from ANY stage,
+            // including the per-category selection section (user request)
+            Box(Modifier.size(36.dp).clickable { onClose() }, contentAlignment = Alignment.Center) {
+                ScCloseIcon(Modifier.size(20.dp), tc.sheetSub)
+            }
         }
 
         // ── global transpose stepper (applies to ANY active preset) ──

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -126,8 +127,7 @@ fun SettingsScreen(
         Modifier
             .fillMaxSize()
             .background(scColors().background)
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 48.dp),
+            .verticalScroll(rememberScrollState()),
     ) {
         // header (web: X + "Settings")
         Row(
@@ -460,6 +460,9 @@ SettingsDivider()
                 Spacer(Modifier.height(10.dp))
             }
         }
+        // edge-to-edge tail: Settings scrolls under the floating glass pill
+        // bar now — its last control must scroll clear above it
+        Spacer(Modifier.navigationBarsPadding().height(70.dp))
     }
 }
 
@@ -484,8 +487,7 @@ fun TranslationsScreen(dark: Boolean, onClose: () -> Unit) {
         Modifier
             .fillMaxSize()
             .background(scColors().background)
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 48.dp),
+            .verticalScroll(rememberScrollState()),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -563,5 +565,7 @@ fun TranslationsScreen(dark: Boolean, onClose: () -> Unit) {
                 Spacer(Modifier.height(14.dp))
             }
         }
+        // edge-to-edge tail for the translations status page as well
+        Spacer(Modifier.navigationBarsPadding().height(70.dp))
     }
 }
