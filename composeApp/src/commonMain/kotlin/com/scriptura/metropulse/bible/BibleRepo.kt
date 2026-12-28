@@ -131,15 +131,19 @@ object BibleRepo {
         val chNode = bookNode.asArrItems()?.getOrNull(chapter - 1) ?: return emptyList()
         val items = chNode.asArrItems() ?: return emptyList()
         val out = mutableListOf<BibleVerse>()
+        // a verse number may appear only ONCE per chapter — corrupted packs
+        // (NPIULB Ps 119 used to trail Ps 120's renumbered verses) would emit
+        // duplicate numbers, which crashed the reader's keyed LazyColumn
+        val seen = mutableSetOf<Int>()
         items.forEachIndexed { idx, it ->
             val text = it.asStr()
             if (text != null) {
-                if (text.isNotBlank()) out.add(BibleVerse(idx + 1, (idx + 1).toString(), text))
+                if (text.isNotBlank() && seen.add(idx + 1)) out.add(BibleVerse(idx + 1, (idx + 1).toString(), text))
             } else {
                 val pair = it.asArrItems() ?: return@forEachIndexed
                 val n = pair.getOrNull(0)?.asInt() ?: (idx + 1)
                 val t = pair.getOrNull(1)?.asStr() ?: return@forEachIndexed
-                if (t.isNotBlank()) out.add(BibleVerse(n, n.toString(), t))
+                if (t.isNotBlank() && seen.add(n)) out.add(BibleVerse(n, n.toString(), t))
             }
         }
         if (out.isEmpty()) return emptyList()
@@ -319,7 +323,13 @@ object BibleRepo {
                     val text = itemFragmentText(item)
                     if (text.isNotEmpty()) {
                         seq++
-                        val number = item.str("number")?.trim().takeUnless { it.isNullOrEmpty() } ?: seq.toString()
+                        // the helloao API serves `number` as a JSON INTEGER in
+                        // most chapters — str() only matches strings and every
+                        // gap chapter silently degraded to positional numbering
+                        // (labels shifted after the gap, cross-ref lookups broke)
+                        val number = item.int("number")?.toString()
+                            ?: item.str("number")?.trim().takeUnless { it.isNullOrEmpty() }
+                            ?: seq.toString()
                         val num = number.toIntOrNull() ?: seq
                         val heading = pendingHeadings.joinToString(" ").takeIf { it.isNotBlank() }
                         pendingHeadings = mutableListOf()

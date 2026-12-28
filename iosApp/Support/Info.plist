@@ -38,6 +38,13 @@
         <string>14.0</string>
         <key>NSMicrophoneUsageDescription</key>
         <string>MetroPulse listens to your instrument to tune it.</string>
+        <!-- audio-bible / song playback must survive the screen locking or the
+             app being backgrounded (the AVAudioSession playback category is
+             already set; this flag lets iOS keep the process running) -->
+        <key>UIBackgroundModes</key>
+        <array>
+                <string>audio</string>
+        </array>
         <key>UILaunchScreen</key>
         <dict/>
         <key>UISupportedInterfaceOrientations</key>

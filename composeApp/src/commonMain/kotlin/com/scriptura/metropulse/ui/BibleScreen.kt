@@ -201,8 +201,11 @@ fun BibleScreen(
             }
         } else verses2 = emptyList()
         loading = false
-        // a restored "v. N" only survives while the new chapter actually has it
-        if (focusVerse > got.size) focusVerse = 0
+        // a restored "v. N" only survives while the new chapter actually has it —
+        // gap chapters carry verse numbers beyond the entry COUNT (ASV Mt 17:
+        // 26 entries, last verse 27), so comparing against size silently
+        // dropped a valid selection
+        if (got.none { it.verse == focusVerse }) focusVerse = 0
         // Audio Bible prefetch — while the network is up the chapter's human
         // recording silently downloads into the app cache ("comes with the
         // app", user request): an offline session later plays the REAL

@@ -156,7 +156,11 @@ object AudioBible {
                             if (cacheFileExists(cacheName!!)) true
                             else httpDownloadToFile(url, cacheName!!) { downloadProgress = it }
                         }
-                        downloading = false
+                        // only clear the flag while THIS chapter is still active —
+                        // a chapter switch that started its own download must keep
+                        // its progress bar (the old unconditional reset hid the
+                        // new download's progress mid-flight)
+                        if (isCurrent(t, b, c)) downloading = false
                         // the track may have been switched away while downloading
                         if (isCurrent(t, b, c)) {
                             if (playing) {
