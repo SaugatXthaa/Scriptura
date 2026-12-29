@@ -91,6 +91,10 @@ fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean)
             // play / click row already carries the nav + 68dp clearance, so
             // the controls sit just ABOVE the glass bar (metronome-style)
             "metronome" -> MetronomeScreen(engine, settings, full = full, onToggleFull = { full = !full })
+            // music theory — the Harmonic Spatial Studio dashboard: fills the
+            // whole tab edge-to-edge (its own palette paints under the floating
+            // pill bar), scrolls above the bar, back arrow returns to the menu
+            "theory" -> MusicTheoryScreen(onBack = { view = "menu" }, dark = dark)
             else -> ToolsMenu(onOpen = { view = it })
         }
     }
@@ -123,6 +127,7 @@ private fun ToolsMenu(onOpen: (String) -> Unit) {
         val tiles = listOf(
             ToolsTile("chords", ne("Chords Library", "कोर्ड सङ्ग्रह"), Color(0xFFA855F7)) { m, c -> ScGuitarIcon(m, c) },
             ToolsTile("metronome", ne("Metronome", "मेट्रोनोम"), Color(0xFF6366F1)) { m, c -> ScClockIcon(m, c) },
+            ToolsTile("theory", ne("Music Theory", "सङ्गीत सिद्धान्त"), Color(0xFFEAB308)) { m, c -> ScMusicNoteIcon(m, c) },
         )
         tiles.chunked(2).forEach { rowTiles ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
