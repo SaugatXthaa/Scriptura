@@ -1,5 +1,16 @@
 package com.scriptura.metropulse.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.chordlib.data.FretSolver
+import com.chordlib.data.PianoSolver
+import com.chordlib.model.MusicTheory
+import com.chordlib.model.Voicing
+import com.chordlib.model.FretboardVoicing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -64,6 +75,7 @@ import com.scriptura.metropulse.theory.COF_MAJORS
 import com.scriptura.metropulse.theory.COF_MINORS
 import com.scriptura.metropulse.theory.ChordQuality
 import com.scriptura.metropulse.theory.ChordSel
+import com.scriptura.metropulse.theory.CoFKey
 import com.scriptura.metropulse.theory.DiatonicChord
 import com.scriptura.metropulse.theory.DeckInstrument
 import com.scriptura.metropulse.theory.FRET_WINDOWS
@@ -72,7 +84,9 @@ import com.scriptura.metropulse.theory.MAJOR_PILL_QUALITIES
 import com.scriptura.metropulse.theory.SEVENTH_PILL_QUALITIES
 import com.scriptura.metropulse.theory.ScaleMode
 import com.scriptura.metropulse.theory.ScaleNotes
+import com.scriptura.metropulse.theory.StringTuning
 import com.scriptura.metropulse.theory.buildScale
+import com.scriptura.metropulse.theory.diatonicChord
 import com.scriptura.metropulse.theory.diatonicChords
 import com.scriptura.metropulse.theory.fretMidi
 import com.scriptura.metropulse.theory.keySignature
@@ -148,6 +162,19 @@ private val MAJOR_FAMILY = setOf(
     ChordQuality.AUG, ChordQuality.SUS4, ChordQuality.SUS2, ChordQuality.SUS4_7,
 )
 
+/* theory quality → chord library key (the library has no half-diminished) */
+private fun libKeyOf(q: ChordQuality): String? = when (q) {
+    ChordQuality.MAJ -> "maj"
+    ChordQuality.MIN -> "min"
+    ChordQuality.MIN7 -> "min7"
+    ChordQuality.DOM7 -> "7"
+    ChordQuality.MIN6 -> "min6"
+    ChordQuality.MIN_MAJ7 -> "min(maj7)"
+    ChordQuality.SUS4_7 -> "7sus4"
+    ChordQuality.HALF_DIM -> null
+    else -> q.suffix
+}
+
 private fun chordlibInstrument(i: DeckInstrument): Instrument = when (i) {
     DeckInstrument.PIANO -> Instrument.PIANO
     DeckInstrument.GUITAR -> Instrument.GUITAR
@@ -165,7 +192,7 @@ private fun MtSectionLabel(text: String, p: MTPalette, modifier: Modifier = Modi
         fontSize = 10.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 1.05.sp,
-        color = p.muted,
+        color = p.fg,
     )
 }
 
@@ -181,7 +208,7 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
     var instrument by remember { mutableStateOf(DeckInstrument.PIANO) }
     var artic by remember { mutableStateOf(Articulation.BLOCK) }
     var fretWinIdx by remember { mutableStateOf(0) }
-    var slots by remember { mutableStateOf(listOf<DiatonicChord?>(null, null, null, null)) }
+    var slots by remember { mutableStateOf(listOf<Int?>(null, null, null, null)) }
     var selSlot by remember { mutableStateOf(0) }
     var looping by remember { mutableStateOf(false) }
     var loopIdx by remember { mutableStateOf(-1) }
@@ -193,28 +220,83 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
     val scale = remember(rootPc, modeIdx) { buildScale(rootPc, mode) }
     val dia = remember(scale, sevenths) { diatonicChords(scale, sevenths) }
     val rel = remember(active) { relativeChord(active.rootPc, active.quality) }
-    val activePcs = remember(active) { active.quality.voicing.map { (active.rootPc + it) % 12 }.distinct() }
+    var showAll by remember { mutableStateOf(false) }
+    var libKey by remember { mutableStateOf<String?>(null) }
+    var hit by remember { mutableStateOf(0) }
+    val intervals = remember(active, libKey) {
+        (libKey?.let { MusicTheory.quality(it).intervals } ?: active.quality.voicing).map { it % 12 }.distinct()
+    }
+    val activePcs = intervals.map { (active.rootPc + it) % 12 }
+    val scope = rememberCoroutineScope()
+    val cache = remember { mutableMapOf<Triple<DeckInstrument, Int, String>, Voicing?>() }
+    // solver runs off the UI thread so taps never drop frames
+    suspend fun voicingFor(inst: DeckInstrument, root: Int, key: String): Voicing? {
+        val id = Triple(inst, root, key)
+        if (id !in cache) cache[id] = withContext(Dispatchers.Default) {
+            if (inst == DeckInstrument.PIANO) PianoSolver.voicings(root, key).firstOrNull()
+            else FretSolver.voicings(chordlibInstrument(inst), root, key).firstOrNull()
+        }
+        return cache[id]
+    }
+    var shape by remember { mutableStateOf<List<Int>?>(null) }
+    LaunchedEffect(active, libKey, instrument) {
+        shape = null
+        val key = libKey ?: libKeyOf(active.quality) ?: return@LaunchedEffect
+        val voicing = voicingFor(instrument, active.rootPc, key)
+        voicing?.let { audio.prewarm(chordlibInstrument(instrument), it.playOrder) }
+        shape = (voicing as? FretboardVoicing)?.frets
+        val used = shape?.filter { it > 0 }.orEmpty()
+        if (used.isNotEmpty()) {
+            val whole = FRET_WINDOWS.indexOfFirst { used.min() in it.first && used.max() in it.first }
+            fretWinIdx = if (whole >= 0) whole else FRET_WINDOWS.indexOfFirst { used.min() in it.first }
+        }
+    }
     val sig = remember(scale) { keySignature(scale.rootPc, scale.mode) }
 
-    fun playChord(root: Int, q: ChordQuality) {
-        audio.strumGapMs = artic.staggerMs
-        audio.strum(chordlibInstrument(instrument), voicingMidis(root, q, instrument))
+    fun playChord(root: Int, q: ChordQuality, key: String? = libKeyOf(q)) {
+        val inst = instrument
+        val gap = artic.staggerMs
+        hit++
+        scope.launch {
+            val notes = key?.let { voicingFor(inst, root, it)?.playOrder } ?: voicingMidis(root, q, inst)
+            audio.strumGapMs = gap
+            audio.strum(chordlibInstrument(inst), notes)
+        }
     }
+    fun playActive() = playChord(active.rootPc, active.quality, libKey ?: libKeyOf(active.quality))
     fun pluck(midi: Int) {
+        hit++
         audio.strumGapMs = 0
         audio.pluck(chordlibInstrument(instrument), midi)
     }
 
+    // selects a key/mode/tier and makes its diatonic chord the active one
+    fun focus(pc: Int, m: Int = modeIdx, sev: Boolean = sevenths, degree: Int = 0, play: Boolean = true) {
+        val c = diatonicChord(buildScale(pc, ScaleMode.entries[m]), degree + 1, sev)
+        rootPc = pc
+        modeIdx = m
+        sevenths = sev
+        active = ChordSel(c.rootPc, c.quality)
+        libKey = null
+        if (play) playChord(c.rootPc, c.quality)
+    }
+
     // 4-slot looper — 680ms per chord, respecting the active articulation
-    LaunchedEffect(looping, slots, artic, instrument, rootPc, active) {
+    // reads current state on every beat, so edits apply without restarting
+    LaunchedEffect(looping) {
         if (!looping) { loopIdx = -1; return@LaunchedEffect }
-        val seq = slots.filterNotNull().ifEmpty { listOf(dia[0]) }
+        var beat = 0
         while (true) {
-            for ((i, s) in seq.withIndex()) {
-                loopIdx = i
-                playChord(s.rootPc, s.quality)
-                delay(680)
-            }
+            val seq = slots.mapIndexedNotNull { i, d -> d?.let { i to it } }.ifEmpty { listOf(-1 to 0) }
+            val (slot, degree) = seq[beat % seq.size]
+            val chords = diatonicChords(buildScale(rootPc, ScaleMode.entries[modeIdx]), sevenths)
+            val c = chords[degree % chords.size]
+            loopIdx = slot
+            active = ChordSel(c.rootPc, c.quality)
+            libKey = null
+            playChord(c.rootPc, c.quality)
+            delay(680)
+            beat++
         }
     }
 
@@ -231,9 +313,9 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(34.dp).clip(CircleShape).background(p.pill).clickable { onBack() },
+                Modifier.size(34.dp).clip(CircleShape).clickable { onBack() },
                 contentAlignment = Alignment.Center,
-            ) { ScArrowLeft(Modifier.size(17.dp), p.fg) }
+            ) { ScArrowLeft(Modifier.size(20.dp), p.gold) }
             Spacer(Modifier.width(10.dp))
             Column {
                 Text("Music Theory", fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.fg)
@@ -244,12 +326,10 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
             Box(
                 Modifier
                     .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(p.card)
-                    .border(1.dp, p.gold, RoundedCornerShape(10.dp))
+                    .clip(CircleShape)
                     .clickable { mtDark = !mtDark },
                 contentAlignment = Alignment.Center,
-            ) { ConstellationIcon(Modifier.size(18.dp), p.gold) }
+            ) { ConstellationIcon(Modifier.size(24.dp), p.gold) }
         }
 
         Spacer(Modifier.height(14.dp))
@@ -267,11 +347,7 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (sel) p.gold else p.pill)
                         .border(1.dp, if (sel) p.gold else p.border, RoundedCornerShape(8.dp))
-                        .clickable {
-                            rootPc = pc
-                            active = ChordSel(pc, active.quality)
-                            playChord(pc, active.quality)
-                        },
+                        .clickable { focus(pc) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -291,14 +367,11 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
         TheoryOrb(
             p = p,
             scale = scale,
-            active = active,
+            pcs = activePcs,
             rel = rel,
             onPick = { pc, toMinor ->
                 val m = if (toMinor) ScaleMode.NATURAL_MINOR else ScaleMode.MAJOR
-                modeIdx = ScaleMode.entries.indexOf(m)
-                rootPc = pc
-                active = ChordSel(pc, active.quality)
-                playChord(pc, active.quality)
+                focus(pc, ScaleMode.entries.indexOf(m))
             },
         )
         Spacer(Modifier.height(6.dp))
@@ -307,7 +380,7 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
             "${scale.rootName} ${scale.mode.label} • $relType: $relName • ${sig.text}",
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center,
-            fontFamily = ScBody, fontSize = 11.sp, color = p.fg, lineHeight = 15.sp,
+            fontFamily = ScBody, fontSize = 11.sp, color = p.muted, lineHeight = 15.sp,
         )
 
         Spacer(Modifier.height(14.dp))
@@ -319,7 +392,9 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
                 options = listOf("Triads", "7ths"),
                 selectedIdx = if (sevenths) 1 else 0,
                 p = p,
-                onSelect = { sevenths = it == 1 },
+                onSelect = {
+                    focus(rootPc, sev = it == 1, degree = (scale.degreeOf(active.rootPc) ?: 1) - 1)
+                },
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -332,7 +407,7 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
                         .clip(RoundedCornerShape(20.dp))
                         .background(if (sel) p.gold else p.pill)
                         .border(1.dp, if (sel) p.gold else p.border, RoundedCornerShape(20.dp))
-                        .clickable { modeIdx = i }
+                        .clickable { focus(rootPc, i) }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                 ) {
                     Text(
@@ -345,21 +420,22 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            "${scale.mode.spacing}  •  ${scale.names.joinToString(" ")}",
+            "PATTERN • ${scale.mode.spacing}",
             fontSize = 9.5.sp, color = p.muted, fontFamily = ScBody,
         )
         Spacer(Modifier.height(10.dp))
         // dual-halo energy nodes
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(dia.size) { i ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            repeat(dia.size) { i ->
                 EnergyNode(
                     p = p,
                     chord = dia[i],
-                    isActive = dia[i].rootPc == active.rootPc && dia[i].quality == active.quality,
+                    isActive = libKey == null && dia[i].rootPc == active.rootPc && dia[i].quality == active.quality,
                     onTap = {
                         active = ChordSel(dia[i].rootPc, dia[i].quality)
+                        libKey = null
                         playChord(dia[i].rootPc, dia[i].quality)
-                        slots = slots.toMutableList().also { it[selSlot] = dia[i] }
+                        slots = slots.toMutableList().also { it[selSlot] = i }
                     },
                 )
             }
@@ -368,24 +444,8 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
         Spacer(Modifier.height(14.dp))
 
         // ── tactile 3D glass scale deck ──
-        MtSectionLabel("TACTILE 3D GLASS SCALE DECK", p)
-        Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            // tappable Fret Span Badge — only when a string instrument is
-            // selected (spec §5); Piano plays the fixed C–B octave instead
-            if (instrument != DeckInstrument.PIANO) {
-                val win = FRET_WINDOWS[fretWinIdx]
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(p.pill)
-                        .border(1.dp, p.border, RoundedCornerShape(8.dp))
-                        .clickable { fretWinIdx = (fretWinIdx + 1) % FRET_WINDOWS.size }
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                ) {
-                    Text(win.second, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = p.gold, fontFamily = ScBody)
-                }
-            }
+            MtSectionLabel("TACTILE 3D GLASS SCALE DECK", p)
             Spacer(Modifier.weight(1f))
             Segmented(
                 options = DeckInstrument.entries.map { it.label },
@@ -397,6 +457,7 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
                         instrument = ni
                         // auto-default articulation (manual override stays available)
                         artic = if (ni == DeckInstrument.PIANO) Articulation.BLOCK else Articulation.STRUM
+                        playActive()
                     }
                 },
             )
@@ -408,38 +469,32 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
             instrument = instrument,
             fretWinIdx = fretWinIdx,
             activePcs = activePcs,
+            shape = shape,
             onPluck = { pluck(it) },
         )
+        if (instrument != DeckInstrument.PIANO) {
+            Row(Modifier.fillMaxWidth().clickable { fretWinIdx = (fretWinIdx + 1) % FRET_WINDOWS.size }
+                .padding(start = 32.dp, end = 6.dp, top = 3.dp, bottom = 3.dp)) {
+                FRET_WINDOWS[fretWinIdx].first.forEach {
+                    Text("$it", Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 9.sp, color = p.muted)
+                }
+            }
+        }
 
         Spacer(Modifier.height(14.dp))
 
-        // ── unified 2-column glass card: synthesis + telemetry ──
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .shadow(8.dp, RoundedCornerShape(14.dp))
-                .clip(RoundedCornerShape(14.dp))
-                .background(p.card)
-                .border(1.dp, p.border, RoundedCornerShape(14.dp))
-                .padding(10.dp),
-        ) {
+        // ── synthesis + telemetry cards ──
+        val cardMod = Modifier.shadow(6.dp, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp))
+            .background(p.card).border(1.dp, p.border, RoundedCornerShape(14.dp)).padding(9.dp)
+        MtSectionLabel("CHORD SYNTHESIS & INTERVAL TELEMETRY", p)
+        Spacer(Modifier.height(8.dp))
+        Column {
             Row(Modifier.fillMaxWidth()) {
                 // LEFT — chord synthesis
-                Column(Modifier.weight(1.45f)) {
+                Column(Modifier.weight(1.4f).then(cardMod)) {
                     MtSectionLabel("CHORD SYNTHESIS", p)
                     Spacer(Modifier.height(7.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(p.pill)
-                                .border(1.dp, p.border, RoundedCornerShape(8.dp))
-                                .clickable {
-                                    artic = Articulation.entries[(artic.ordinal + 1) % Articulation.entries.size]
-                                    playChord(active.rootPc, active.quality)
-                                }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        ) { Text(artic.label, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = p.gold, fontFamily = ScBody) }
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(8.dp))
@@ -450,15 +505,16 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
                         ) { Text("Rel: ${rel.symbol}", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = p.gold, fontFamily = ScBody) }
                     }
                     Spacer(Modifier.height(7.dp))
-                    HarmonicWaveform(p = p, active = active, modifier = Modifier.fillMaxWidth().height(52.dp))
+                    HarmonicWaveform(p, intervals, hit, Modifier.fillMaxWidth().height(62.dp)
+                        .border(1.dp, p.border, RoundedCornerShape(8.dp)).clickable { playActive() })
                     Spacer(Modifier.height(9.dp))
                     // 2×2 chord voicing pills
                     val qualities = if (sevenths) SEVENTH_PILL_QUALITIES else MAJOR_PILL_QUALITIES
                     qualities.chunked(2).forEach { rowQ ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             rowQ.forEach { q ->
-                                val sel = q == active.quality
-                                Column(
+                                val sel = libKey == null && q == active.quality
+                                Box(
                                     Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(9.dp))
@@ -466,17 +522,18 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
                                         .border(1.dp, if (sel) p.gold else p.border, RoundedCornerShape(9.dp))
                                         .clickable {
                                             active = ChordSel(active.rootPc, q)
+                                            libKey = null
                                             playChord(active.rootPc, q)
                                         }
                                         .padding(vertical = 5.dp, horizontal = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
-                                        pitchNameDefault(active.rootPc) + q.suffix,
-                                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                        (scale.degreeOf(active.rootPc)?.let { scale.names[it - 1] } ?: pitchNameDefault(active.rootPc)) +
+                                            (if (q == ChordQuality.MAJ) "maj" else q.suffix) + " • " + q.recipe,
+                                        fontSize = 8.sp, maxLines = 1, fontWeight = FontWeight.Bold,
                                         color = if (sel) p.onGold else p.fg,
                                     )
-                                    Text(q.recipe, fontSize = 7.5.sp, color = if (sel) p.onGold.copy(alpha = 0.8f) else p.muted)
                                 }
                             }
                             if (rowQ.size == 1) Spacer(Modifier.weight(1f))
@@ -485,28 +542,15 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
                     }
                     // progression builder
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        PresetChip(p, "I–V–vi–IV") {
-                            slots = listOf(dia[0], dia[4], dia[5], dia[3])
+                        PresetChip(p, if (looping) "Stop ■" else "I–V–vi–IV ▶") {
+                            looping = !looping
+                            slots = listOf(0, 4, 5, 3).map { it % dia.size }
                         }
-                        PresetChip(p, "ii–V–I") { slots = listOf(dia[1], dia[4], dia[0], null) }
-                        Spacer(Modifier.weight(1f))
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (looping) p.dissonant.copy(alpha = 0.15f) else p.gold)
-                                .border(1.dp, if (looping) p.dissonant else p.gold, RoundedCornerShape(8.dp))
-                                .clickable { looping = !looping }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            Text(
-                                if (looping) "Stop" else "Loop",
-                                fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                color = if (looping) p.dissonant else p.onGold,
-                            )
-                        }
+                        PresetChip(p, if (sevenths) "ii7–V7–Imaj7 ▶" else "ii–V–I ▶") {
+                            looping = true; slots = listOf(1, 4 % dia.size, 0, null) }
                     }
                     Spacer(Modifier.height(7.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (looping) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         slots.forEachIndexed { i, s ->
                             val sel = i == selSlot
                             val inLoop = looping && loopIdx == i
@@ -529,7 +573,7 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    s?.roman ?: "–",
+                                    s?.let { dia[it % dia.size].roman } ?: "–",
                                     fontSize = 11.sp, fontWeight = FontWeight.Bold,
                                     color = when { inLoop -> p.onGold; s != null -> p.fg; else -> p.muted },
                                 )
@@ -537,44 +581,72 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
                         }
                     }
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 // RIGHT — interval telemetry
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).then(cardMod)) {
                     MtSectionLabel("INTERVAL TELEMETRY", p)
                     Spacer(Modifier.height(7.dp))
-                    INTERVAL_ROWS.forEach { row ->
-                        val isOn = row.semitones in active.quality.voicing.map { it % 12 }
+                    INTERVAL_ROWS.filter { it.semitones <= 7 || it.semitones in intervals }.forEach { row ->
+                        val isOn = row.semitones in intervals
                         Row(
                             Modifier.fillMaxWidth().padding(vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            val tint = when (row.quality) {
+                                "Perfect" -> p.perfect
+                                "Consonant" -> p.consonant
+                                else -> p.dissonant
+                            }
+                            val fade = if (isOn) 1f else 0.45f
+                            val weight = if (isOn) FontWeight.Bold else FontWeight.Normal
                             Box(
                                 Modifier
                                     .size(width = 22.dp, height = 14.dp)
                                     .clip(RoundedCornerShape(3.dp))
-                                    .background(
-                                        when (row.quality) {
-                                            "Perfect" -> p.perfect
-                                            "Consonant" -> p.consonant
-                                            else -> p.dissonant
-                                        }
-                                    ),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                row.label,
-                                fontSize = 10.sp,
-                                fontWeight = if (isOn) FontWeight.Bold else FontWeight.Normal,
-                                color = p.fg.copy(alpha = if (isOn) 1f else 0.45f),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                "• ${row.semitones}st",
-                                fontSize = 9.sp,
-                                fontWeight = if (isOn) FontWeight.SemiBold else FontWeight.Normal,
-                                color = p.muted.copy(alpha = if (isOn) 1f else 0.5f),
-                            )
+                                    .background(tint.copy(alpha = if (isOn) 0.28f else 0.12f)),
+                                contentAlignment = Alignment.Center,
+                            ) { Text(row.label, fontSize = 8.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold, color = tint.copy(alpha = if (isOn) 1f else 0.6f)) }
+                            Spacer(Modifier.width(5.dp))
+                            Text(row.quality, Modifier.weight(1f), fontSize = 9.sp, maxLines = 1, fontWeight = weight, color = p.fg.copy(alpha = fade))
+                            Text("• ${row.semitones}st", fontSize = 8.5.sp, maxLines = 1, fontWeight = weight, color = p.muted.copy(alpha = fade))
                         }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        ChordLibraryAndArticulationBar(
+            p = p,
+            chords = dia,
+            isActive = { libKey == null && it.rootPc == active.rootPc && it.quality == active.quality },
+            artic = artic,
+            onChord = {
+                active = ChordSel(it.rootPc, it.quality)
+                libKey = null
+                playChord(it.rootPc, it.quality)
+            },
+            onArtic = { artic = it; playActive() },
+            onTitle = { showAll = !showAll },
+        )
+        // all library chord types: opened by tapping the CHORD LIBRARY title
+        if (showAll) {
+            val rootName = scale.degreeOf(active.rootPc)?.let { scale.names[it - 1] } ?: pitchNameDefault(active.rootPc)
+            Spacer(Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                items(MusicTheory.QUALITIES.size) { n ->
+                    val q = MusicTheory.QUALITIES[n]
+                    DockPill(p, MusicTheory.displayName(rootName, q.key), libKey == q.key) {
+                        val iv = q.intervals.map { it % 12 }
+                        val base = ChordQuality.entries.firstOrNull { libKeyOf(it) == q.key } ?: when {
+                            3 in iv -> if (10 in iv) ChordQuality.MIN7 else ChordQuality.MIN
+                            10 in iv -> ChordQuality.DOM7
+                            11 in iv -> ChordQuality.MAJ7
+                            else -> ChordQuality.MAJ
+                        }
+                        active = ChordSel(active.rootPc, base)
+                        libKey = q.key
+                        playChord(active.rootPc, base, q.key)
                     }
                 }
             }
@@ -582,6 +654,65 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
 
         // bottom tail: the content scrolls under the floating glass pill bar
         Spacer(Modifier.navigationBarsPadding().height(70.dp))
+    }
+}
+
+/* ── bottom chord library + articulation dock ── */
+@Composable
+private fun DockPill(p: MTPalette, label: String, selected: Boolean, onTap: () -> Unit) {
+    val shape = RoundedCornerShape(7.dp)
+    Text(
+        label,
+        Modifier.clip(shape).background(if (selected) p.gold else p.pill)
+            .border(1.dp, if (selected) p.gold else p.border, shape)
+            .clickable(onClick = onTap).padding(horizontal = 8.dp, vertical = 4.dp),
+        fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = if (selected) p.onGold else p.fg,
+    )
+}
+
+@Composable
+private fun ChordLibraryAndArticulationBar(
+    p: MTPalette,
+    chords: List<DiatonicChord>,
+    isActive: (DiatonicChord) -> Boolean,
+    artic: Articulation,
+    onChord: (DiatonicChord) -> Unit,
+    onArtic: (Articulation) -> Unit,
+    onTitle: () -> Unit,
+) {
+    val card = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(card).background(p.card).border(1.dp, p.border, card)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "CHORD LIBRARY", Modifier.clickable(onClick = onTitle),
+                fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, color = p.muted,
+            )
+            Spacer(Modifier.height(5.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                items(chords.size) { i -> DockPill(p, chords[i].symbol, isActive(chords[i])) { onChord(chords[i]) } }
+            }
+        }
+        val outer = RoundedCornerShape(9.dp)
+        Row(
+            Modifier.clip(outer).background(p.pill).border(1.dp, p.border, outer).padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Articulation.entries.forEach { a ->
+                val on = a == artic
+                Text(
+                    a.label,
+                    Modifier.clip(RoundedCornerShape(7.dp)).background(if (on) p.gold else Color.Transparent)
+                        .clickable { onArtic(a) }.padding(horizontal = 8.dp, vertical = 6.dp),
+                    fontSize = 9.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    color = if (on) p.onGold else p.muted,
+                )
+            }
+        }
     }
 }
 
@@ -650,7 +781,7 @@ private fun ConstellationIcon(modifier: Modifier, color: Color) {
 private fun TheoryOrb(
     p: MTPalette,
     scale: ScaleNotes,
-    active: ChordSel,
+    pcs: List<Int>,
     rel: ChordSel,
     onPick: (pc: Int, toMinor: Boolean) -> Unit,
 ) {
@@ -658,20 +789,18 @@ private fun TheoryOrb(
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         androidx.compose.foundation.Canvas(
             Modifier
-                .size(216.dp)
+                .fillMaxWidth()
+                .height(264.dp)
                 .pointerInput(Unit) {
                     detectTapGestures { pos ->
-                        val c = Offset(size.width / 2f, size.height / 2f)
-                        val dx = pos.x - c.x
-                        val dy = pos.y - c.y
-                        val r = kotlin.math.sqrt(dx * dx + dy * dy)
-                        val deg = ((atan2(dy, dx) * 180f / PI.toFloat() + 90f) + 360f) % 360f // clockwise from 12 o'clock
-                        val idx = ((deg / 30f).roundToInt() % 12 + 12) % 12
-                        if (r in (70.dp.toPx()..100.dp.toPx())) {
-                            onPick(COF_MAJORS[idx].pc, false)
-                        } else if (r in (40.dp.toPx()..69.dp.toPx())) {
-                            onPick(COF_MINORS[idx].pc, true)
-                        }
+                        val u = size.height / 232f
+                        val dx = pos.x - size.width / 2f
+                        val dy = pos.y - size.height / 2f
+                        val r = kotlin.math.sqrt(dx * dx + dy * dy) / u
+                        val deg = (atan2(dy, dx) * 180f / PI.toFloat() + 450f) % 360f
+                        val idx = (deg / 30f).roundToInt() % 12
+                        if (r in 72f..102f) onPick(COF_MAJORS[idx].pc, false)
+                        else if (r in 42f..72f) onPick(COF_MINORS[idx].pc, true)
                     }
                 },
         ) {
@@ -681,98 +810,49 @@ private fun TheoryOrb(
                 cx + radius * cos(angleDeg * PI.toFloat() / 180f),
                 cy + radius * sin(angleDeg * PI.toFloat() / 180f),
             )
-            // ambient golden glow
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(p.goldGlow, Color.Transparent),
-                    center = Offset(cx, cy),
-                    radius = 108.dp.toPx(),
-                ),
-                radius = 108.dp.toPx(),
-                center = Offset(cx, cy),
+            val u = size.height / 232f
+            val c = Offset(cx, cy)
+            drawCircle(Brush.radialGradient(listOf(p.goldGlow, Color.Transparent), c, 116f * u), 116f * u, c)
+            fun arc(color: Color, r: Float, start: Float, sweep: Float, width: Float) = drawArc(
+                color, start, sweep, false, Offset(cx - r * u, cy - r * u),
+                androidx.compose.ui.geometry.Size(2 * r * u, 2 * r * u), style = Stroke(width * u),
             )
-            // wedge dividers + rings
-            val ringColor = p.border
-            for (i in 0..11) {
-                val a = -75f + i * 30f
-                drawLine(ringColor, pt(a, 45.dp.toPx()), pt(a, 99.dp.toPx()), strokeWidth = 1.dp.toPx())
+            // side orbit arcs with their dots
+            listOf(0f, 180f).forEach { a ->
+                arc(p.gold.copy(alpha = 0.35f), 113f, a - 36f, 72f, 0.8f)
+                arc(p.gold.copy(alpha = 0.18f), 126f, a - 26f, 52f, 0.8f)
+                listOf(113f, 126f).forEach { drawCircle(p.gold, 2.4f * u, pt(a, it * u)) }
             }
-            drawCircle(ringColor, radius = 99.dp.toPx(), center = Offset(cx, cy), style = Stroke(1.dp.toPx()))
-            drawCircle(ringColor.copy(alpha = 0.7f), radius = 71.dp.toPx(), center = Offset(cx, cy), style = Stroke(1.dp.toPx()))
-            drawCircle(ringColor.copy(alpha = 0.7f), radius = 45.dp.toPx(), center = Offset(cx, cy), style = Stroke(1.dp.toPx()))
-            // constellation polygon — pitch classes of the active chord
-            val polyR = 29.dp.toPx()
-            val sorted = active.quality.voicing.map { (active.rootPc + it) % 12 }.distinct().sorted()
-            val pts = sorted.map { pc -> pt(-90f + pc * 30f, polyR) }
-            for (i in pts.indices) {
-                drawLine(p.gold.copy(alpha = 0.85f), pts[i], pts[(i + 1) % pts.size], strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+            val web = List(6) { pt(it * 60f - 90f, 38f * u) }
+            web.forEachIndexed { i, a -> web.drop(i + 1).forEach { drawLine(p.gold.copy(alpha = 0.12f), a, it, u) } }
+            val major = scale.mode !in minorish
+            val relMajor = rel.quality in MAJOR_FAMILY
+            fun ring(keys: List<CoFKey>, outer: Boolean) = keys.forEachIndexed { i, k ->
+                val mid = if (outer) 86f else 57f
+                val w = if (outer) 27f else 25f
+                val on = outer == major && k.pc == scale.rootPc
+                val related = !on && outer == relMajor && k.pc == rel.rootPc
+                val start = -90f + i * 30f - 13.8f
+                if (on) arc(p.gold.copy(alpha = 0.3f), mid, start - 2f, 31.6f, w + 8f)
+                arc(if (on) p.gold else p.pill, mid, start, 27.6f, w)
+                if (related) arc(p.goldGlow, mid, start, 27.6f, w)
+                val edge = if (on || related) p.gold else p.border
+                arc(edge, mid + w / 2, start, 27.6f, 1.2f)
+                arc(edge, mid - w / 2, start, 27.6f, 1.2f)
+                val at = pt(-90f + i * 30f, mid * u)
+                val layout = tm.measure(k.name, TextStyle(
+                    fontSize = ((if (outer) 11.5f else 8.5f) * u).toDp().toSp(),
+                    fontWeight = FontWeight.Bold, color = if (on) p.onGold else p.fg))
+                drawText(layout, topLeft = Offset(at.x - layout.size.width / 2f, at.y - layout.size.height / 2f))
             }
-            pts.forEach { drawCircle(p.gold, radius = 1.75f.dp.toPx(), center = it) }
-            // node highlight decisions
-            val majorMode = scale.mode !in minorish
-            val goldOuterPc = if (majorMode) scale.rootPc else -1
-            val goldInnerPc = if (majorMode) -1 else scale.rootPc
-            val relOuterPc = if (rel.quality in MAJOR_FAMILY) rel.rootPc else -1
-            val relInnerPc = if (rel.quality in MAJOR_FAMILY) -1 else rel.rootPc
-            // outer ring nodes (12 major keys)
-            COF_MAJORS.forEachIndexed { i, k ->
-                val center = pt(-90f + i * 30f, 85.dp.toPx())
-                val isGold = k.pc == goldOuterPc
-                val isRel = k.pc == relOuterPc && !isGold
-                drawCircle(
-                    when {
-                        isGold -> p.gold
-                        isRel -> p.goldGlow
-                        else -> p.pill
-                    },
-                    radius = 13.5.dp.toPx(),
-                    center = center,
-                )
-                drawCircle(
-                    when {
-                        isGold -> p.gold
-                        isRel -> p.gold
-                        else -> p.border
-                    },
-                    radius = 13.5.dp.toPx(),
-                    center = center,
-                    style = Stroke(if (isRel) 2.dp.toPx() else 1.dp.toPx()),
-                )
-                val layout = tm.measure(
-                    k.name,
-                    TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = if (isGold) p.onGold else p.fg),
-                )
-                drawText(layout, topLeft = Offset(center.x - layout.size.width / 2f, center.y - layout.size.height / 2f))
-            }
-            // inner ring nodes (12 relative minors)
-            COF_MINORS.forEachIndexed { i, k ->
-                val center = pt(-90f + i * 30f, 55.dp.toPx())
-                val isGold = k.pc == goldInnerPc
-                val isRel = k.pc == relInnerPc && !isGold
-                drawCircle(
-                    when {
-                        isGold -> p.gold
-                        isRel -> p.goldGlow
-                        else -> p.card
-                    },
-                    radius = 12.dp.toPx(),
-                    center = center,
-                )
-                drawCircle(
-                    when {
-                        isGold -> p.gold
-                        isRel -> p.gold
-                        else -> p.border
-                    },
-                    radius = 12.dp.toPx(),
-                    center = center,
-                    style = Stroke(if (isRel) 2.dp.toPx() else 1.dp.toPx()),
-                )
-                val layout = tm.measure(
-                    k.name,
-                    TextStyle(fontSize = 8.sp, fontWeight = FontWeight.Bold, color = if (isGold) p.onGold else p.fg),
-                )
-                drawText(layout, topLeft = Offset(center.x - layout.size.width / 2f, center.y - layout.size.height / 2f))
+            ring(COF_MAJORS, true)
+            ring(COF_MINORS, false)
+            val points = pcs.sortedBy { it * 7 % 12 }.map { pt(-90f + (it * 7 % 12) * 30f, 43f * u) }
+            points.forEachIndexed { i, a ->
+                val b = points[(i + 1) % points.size]
+                drawLine(p.gold.copy(alpha = 0.3f), a, b, 5f * u, StrokeCap.Round)
+                drawLine(p.gold, a, b, 1.8f * u, StrokeCap.Round)
+                drawCircle(p.gold, 3.5f * u, a)
             }
         }
     }
@@ -822,12 +902,14 @@ private fun ScaleDeck(
     instrument: DeckInstrument,
     fretWinIdx: Int,
     activePcs: List<Int>,
+    shape: List<Int>?,
     onPluck: (Int) -> Unit,
 ) {
     Box(
         Modifier
             .fillMaxWidth()
             .height(98.dp)
+            .graphicsLayer { rotationX = 30f; cameraDistance = 9f * density }
             .shadow(8.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .background(p.fretSurface),
@@ -835,7 +917,7 @@ private fun ScaleDeck(
         if (instrument == DeckInstrument.PIANO) {
             PianoDeck(p, scale, activePcs, onPluck)
         } else {
-            FretDeck(p, scale, instrument, fretWinIdx, activePcs, onPluck)
+            FretDeck(p, scale, instrument, fretWinIdx, activePcs, shape, onPluck)
         }
     }
 }
@@ -863,7 +945,7 @@ private fun PianoDeck(p: MTPalette, scale: ScaleNotes, activePcs: List<Int>, onP
                         .background(
                             when {
                                 isRoot -> Brush.verticalGradient(listOf(p.gold, p.gold.copy(alpha = 0.82f)))
-                                isChordTone -> Brush.verticalGradient(listOf(p.gold.copy(alpha = 0.32f), p.gold.copy(alpha = 0.18f)))
+                                isChordTone -> Brush.verticalGradient(listOf(p.gold, p.gold.copy(alpha = 0.82f)))
                                 else -> Brush.verticalGradient(listOf(p.keyTop, p.keyBottom))
                             }
                         )
@@ -875,9 +957,9 @@ private fun PianoDeck(p: MTPalette, scale: ScaleNotes, activePcs: List<Int>, onP
                     if (inScale && !isRoot) {
                         Text(
                             scale.names[(degree ?: 1) - 1],
-                            fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = p.fg,
+                            fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = if (isChordTone) p.onGold else p.fg,
                         )
-                        Text("$degree", fontSize = 7.sp, color = if (isChordTone) p.gold else p.muted)
+                        Text("$degree", fontSize = 7.sp, color = if (isChordTone) p.onGold else p.muted)
                     } else if (isRoot) {
                         Text(
                             scale.names[0],
@@ -905,7 +987,7 @@ private fun PianoDeck(p: MTPalette, scale: ScaleNotes, activePcs: List<Int>, onP
                     .background(
                         when {
                             isRoot -> Brush.verticalGradient(listOf(p.gold, p.gold.copy(alpha = 0.85f)))
-                            isChordTone -> Brush.verticalGradient(listOf(p.gold.copy(alpha = 0.5f), p.accTop))
+                            isChordTone -> Brush.verticalGradient(listOf(p.gold, p.gold.copy(alpha = 0.85f)))
                             else -> Brush.verticalGradient(listOf(p.accTop, p.accBottom))
                         }
                     )
@@ -921,11 +1003,11 @@ private fun PianoDeck(p: MTPalette, scale: ScaleNotes, activePcs: List<Int>, onP
                     .clickable { onPluck(60 + pc) },
                 contentAlignment = Alignment.Center,
             ) {
-                if (inScale) {
+                if (inScale || isChordTone) {
                     Text(
-                        scale.names[(scale.degreeOf(pc) ?: 1) - 1],
+                        scale.degreeOf(pc)?.let { scale.names[it - 1] } ?: pitchNameDefault(pc),
                         fontSize = 7.sp, fontWeight = FontWeight.Bold,
-                        color = if (isRoot) p.onGold else p.gold,
+                        color = if (isRoot || isChordTone) p.onGold else p.gold,
                     )
                 }
             }
@@ -943,9 +1025,12 @@ private fun FretDeck(
     instrument: DeckInstrument,
     fretWinIdx: Int,
     activePcs: List<Int>,
+    shape: List<Int>?,
     onPluck: (Int) -> Unit,
 ) {
-    val tuning = tuningFor(instrument) ?: return
+    val standard = tuningFor(instrument) ?: return
+    val lowOnTop = instrument == DeckInstrument.GUITAR
+    val tuning = if (lowOnTop) StringTuning(standard.openMidis.reversed(), standard.labels.reversed()) else standard
     val window = FRET_WINDOWS[fretWinIdx].first
     val first = window.first
     val count = window.count()
@@ -984,13 +1069,13 @@ private fun FretDeck(
         // open string labels (tappable column — tap plucks the open pitch)
         tuning.labels.forEachIndexed { s, label ->
             val layout = tm.measure(
-                label,
+                label.filter { !it.isDigit() },
                 TextStyle(fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = p.muted),
             )
             drawText(layout, topLeft = Offset(4.dp.toPx(), y(s) - layout.size.height / 2f))
         }
         // nut + metallic fret wires at every cell boundary inside the window
-        drawLine(p.fg.copy(alpha = 0.45f), Offset(left, 6.dp.toPx()), Offset(left, size.height - 6.dp.toPx()), strokeWidth = 2.6.dp.toPx())
+        if (first == 1) drawLine(p.fg.copy(alpha = 0.45f), Offset(left, 6.dp.toPx()), Offset(left, size.height - 6.dp.toPx()), strokeWidth = 2.6.dp.toPx())
         for (b in 0..count) {
             val wireX = left + b * colW
             if (b == 0) continue
@@ -1000,7 +1085,7 @@ private fun FretDeck(
         tuning.openMidis.forEachIndexed { s, _ ->
             val th = when (instrument) {
                 DeckInstrument.BASS -> 1.4f + s * 0.45f
-                DeckInstrument.GUITAR -> 1.1f + s * 0.14f
+                DeckInstrument.GUITAR -> 1.8f - s * 0.14f
                 DeckInstrument.UKE -> 1.2f + s * 0.16f
                 else -> 1.5f
             }
@@ -1019,15 +1104,18 @@ private fun FretDeck(
             for (f in window) {
                 val midi = fretMidi(open, f)
                 val pc = midi % 12
-                val degree = scale.degreeOf(pc) ?: continue
+                val degree = scale.degreeOf(pc)
+                if (degree == null && pc !in activePcs) continue
                 val isRoot = pc == scale.rootPc
                 val isChordTone = !isRoot && pc in activePcs
                 val c = Offset(cellCenter(f), y(s))
+                // ring = the chord library's fingering (its strings run low to high)
+                if (shape?.getOrNull(if (lowOnTop) s else n - 1 - s) == f) drawCircle(p.gold.copy(alpha = 0.55f), 11.dp.toPx(), c)
                 val r = if (n >= 6) 7.dp.toPx() else 8.5.dp.toPx()
                 drawCircle(
                     when {
                         isRoot -> p.gold
-                        isChordTone -> p.gold.copy(alpha = 0.22f)
+                        isChordTone -> p.gold
                         else -> p.pill.copy(alpha = 0.85f)
                     },
                     radius = r,
@@ -1044,12 +1132,12 @@ private fun FretDeck(
                     style = Stroke(if (isChordTone) 1.4.dp.toPx() else 1.dp.toPx()),
                 )
                 val layout = tm.measure(
-                    scale.names[degree - 1],
+                    degree?.let { scale.names[it - 1] } ?: pitchNameDefault(pc),
                     TextStyle(
                         fontSize = 7.sp, fontWeight = FontWeight.Bold,
                         color = when {
                             isRoot -> p.onGold
-                            isChordTone -> p.gold
+                            isChordTone -> p.onGold
                             else -> p.fg
                         },
                     ),
@@ -1063,7 +1151,11 @@ private fun FretDeck(
 /* ── live harmonic waveform: dual golden sines from the chord's frequency
  * ratios + 28 animated spectrum bars (one animation source, canvas-only) ── */
 @Composable
-private fun HarmonicWaveform(p: MTPalette, active: ChordSel, modifier: Modifier) {
+private fun HarmonicWaveform(p: MTPalette, intervals: List<Int>, hit: Int, modifier: Modifier) {
+    val energy = remember { Animatable(0.15f) }
+    LaunchedEffect(hit) {
+        if (hit > 0) { energy.snapTo(1f); energy.animateTo(0.15f, tween(1600)) }
+    }
     val anim = rememberInfiniteTransition(label = "wave")
     val phase by anim.animateFloat(
         initialValue = 0f,
@@ -1073,13 +1165,13 @@ private fun HarmonicWaveform(p: MTPalette, active: ChordSel, modifier: Modifier)
         ),
         label = "phase",
     )
-    val i1 = active.quality.voicing.getOrElse(1) { 4 }
-    val i2 = active.quality.voicing.getOrElse(2) { 7 }
+    val i1 = intervals.getOrElse(1) { 4 }
+    val i2 = intervals.getOrElse(2) { 7 }
     androidx.compose.foundation.Canvas(modifier) {
         val w = size.width
         val h = size.height
         val mid = h * 0.42f
-        val amp = h * 0.22f
+        val amp = h * 0.34f * energy.value
         val k1 = 2f + i1 * 0.5f
         val k2 = 2f + i2 * 0.5f
         // wave 1 (third ratio)
@@ -1105,7 +1197,8 @@ private fun HarmonicWaveform(p: MTPalette, active: ChordSel, modifier: Modifier)
         val base = h - 3.dp.toPx()
         for (b in 0 until bars) {
             val v = kotlin.math.abs(kotlin.math.sin(phase * 1.7f + b * 0.55f) * kotlin.math.cos(phase * 0.6f + b * 0.13f))
-            val bh = 2.dp.toPx() + v * (h * 0.42f)
+            val tone = intervals[b % intervals.size]
+            val bh = 2.dp.toPx() + kotlin.math.abs(kotlin.math.sin(phase * (3 + tone) + b * 0.7f)) * h * 0.42f * energy.value
             drawRoundRect(
                 p.gold.copy(alpha = 0.25f + 0.55f * v),
                 topLeft = Offset(b * barW + barW * 0.18f, base - bh),

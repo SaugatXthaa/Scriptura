@@ -387,7 +387,7 @@ fun midiFreq(midi: Int): Double = 440.0 * 2.0.pow((midi - 69) / 12.0)
 data class StringTuning(val openMidis: List<Int>, val labels: List<String>)
 val TUNING_GUITAR = StringTuning(listOf(64, 59, 55, 50, 45, 40), listOf("E4", "B3", "G3", "D3", "A2", "E2"))
 val TUNING_BASS = StringTuning(listOf(43, 38, 33, 28), listOf("G2", "D2", "A1", "E1"))
-val TUNING_UKE = StringTuning(listOf(69, 64, 60, 55), listOf("A4", "E4", "C4", "G4"))
+val TUNING_UKE = StringTuning(listOf(69, 64, 60, 67), listOf("A4", "E4", "C4", "G4"))
 
 fun tuningFor(instrument: DeckInstrument): StringTuning? = when (instrument) {
     DeckInstrument.GUITAR -> TUNING_GUITAR
@@ -401,8 +401,8 @@ fun fretMidi(open: Int, fret: Int): Int = open + fret
 /* fret windows — labels from the spec: Frets 1–5 / 5–9 / 9–12 */
 val FRET_WINDOWS: List<Pair<IntRange, String>> = listOf(
     (1..5) to "Frets 1–5",
-    (6..9) to "Frets 5–9",
-    (10..12) to "Frets 9–12",
+    (5..9) to "Frets 5–9",
+    (9..12) to "Frets 9–12",
 )
 
 /* ── Interval telemetry rows (spec: 8 rows) ── */
@@ -415,6 +415,10 @@ val INTERVAL_ROWS: List<IntervalRow> = listOf(
     IntervalRow("M3", 4, "Consonant"),
     IntervalRow("P4", 5, "Perfect"),
     IntervalRow("P5", 7, "Perfect"),
+    IntervalRow("TT", 6, "Dissonant"),
+    IntervalRow("m6", 8, "Consonant"),
+    IntervalRow("M6", 9, "Consonant"),
+    IntervalRow("m7", 10, "Dissonant"),
     IntervalRow("M7", 11, "Dissonant"),
 )
 

@@ -220,7 +220,7 @@ class TheoryEngineTest {
 
     @Test
     fun ukuleleIsReentrantHighG() {
-        assertEquals(listOf(69, 64, 60, 55), TUNING_UKE.openMidis) // A4 E4 C4 G4
+        assertEquals(listOf(69, 64, 60, 67), TUNING_UKE.openMidis) // A4 E4 C4 G4
         assertTrue(TUNING_UKE.openMidis[0] > TUNING_UKE.openMidis[3]) // re-entrant
     }
 
@@ -233,7 +233,9 @@ class TheoryEngineTest {
     @Test
     fun fretWindowsCoverAllTwelveFrets() {
         val covered = FRET_WINDOWS.flatMap { it.first.toList() }
-        assertEquals((1..12).toList(), covered)
+        // windows share their edge fret, matching the badges 1–5 / 5–9 / 9–12
+        assertEquals(listOf(1..5, 5..9, 9..12), FRET_WINDOWS.map { it.first })
+        assertEquals((1..12).toList(), covered.distinct())
     }
 
     /* ── voicings land in the right registers per instrument ── */
@@ -269,7 +271,7 @@ class TheoryEngineTest {
     @Test
     fun intervalTelemetryHasTheSpecEightRows() {
         assertEquals(
-            listOf("P1", "m2", "M2", "m3", "M3", "P4", "P5", "M7"),
+            listOf("P1", "m2", "M2", "m3", "M3", "P4", "P5", "TT", "m6", "M6", "m7", "M7"),
             INTERVAL_ROWS.map { it.label },
         )
     }
