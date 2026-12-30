@@ -417,7 +417,7 @@ fun HeadsSection(
                     .background(if (dark) tc.pegBg.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.92f))
                     .noRippleClickable { onBackFromFull() },
                 contentAlignment = Alignment.Center,
-            ) { BackArrowIcon(Modifier.size(20.dp), tc.titleInk) }
+            ) { ScArrowLeft(Modifier.size(20.dp), tc.titleInk) } // v1.67.0: user back-arrow SVG
         }
 
         // fit artwork + pegs into the stage — every instrument is sized by its

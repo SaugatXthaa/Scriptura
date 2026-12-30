@@ -124,7 +124,7 @@ private fun ReadingProgressSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ScTrendingIcon(Modifier.size(16.dp), scColors().accent)
+                ScTrendingIcon(Modifier.size(16.dp), scColors().foreground) // v1.67.0: black/white logos
                 Spacer(Modifier.width(8.dp))
                 Text(ne("Reading Progress", "पढाइ प्रगति"), fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
             }
@@ -227,7 +227,7 @@ private fun VerseOfTheDaySection(store: ScripturaStore) {
 
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ScBibleIcon(Modifier.size(16.dp), scColors().accent)
+            ScBibleIcon(Modifier.size(16.dp), scColors().foreground) // v1.67.0: black/white logos
             Spacer(Modifier.width(8.dp))
             Text(ne("Verse of the Day", "आजको आयात"), fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
         }
@@ -283,7 +283,7 @@ private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Uni
     val notesCount = remember { store.bookmarks().count { it.note.isNotBlank() } }
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ScChartIcon(Modifier.size(16.dp), scColors().accent)
+            ScChartIcon(Modifier.size(16.dp), scColors().foreground) // v1.67.0: black/white logos
             Spacer(Modifier.width(8.dp))
             Text(ne("Quick Access", "द्रुत पहुँच"), fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
         }
@@ -313,7 +313,8 @@ private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Uni
                         Box(
                             Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(t.color.copy(alpha = 0.1f)),
                             contentAlignment = Alignment.Center,
-                        ) { t.icon(Modifier.size(20.dp), t.color) }
+                        // v1.67.0: logos are black (light) / white (dark), not colored
+                        ) { t.icon(Modifier.size(20.dp), scColors().foreground) }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(t.label, fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground, maxLines = 1)
@@ -338,7 +339,7 @@ private fun WeeklyPlanSection() {
     val today = remember { weekdayIndexUtc() }
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ScBookmarkIcon(Modifier.size(16.dp), scColors().accent)
+            ScBookmarkIcon(Modifier.size(16.dp), scColors().foreground) // v1.67.0: black/white logos
             Spacer(Modifier.width(8.dp))
             Text(ne("Weekly Reading Plan", "साप्ताहिक पठन योजना"), fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
         }

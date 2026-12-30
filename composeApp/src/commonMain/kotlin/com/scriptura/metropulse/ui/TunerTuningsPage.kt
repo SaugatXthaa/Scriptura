@@ -149,7 +149,7 @@ fun TunerTuningsPage(
                     // straight onto the tuner (user request)
                     ScCloseIcon(Modifier.size(20.dp), tc.sheetSub)
                 } else {
-                    BackArrowIcon(Modifier.size(20.dp), tc.sheetSub)
+                    ScArrowLeft(Modifier.size(20.dp), tc.sheetSub) // v1.67.0: user back-arrow SVG
                 }
             }
             Spacer(Modifier.width(10.dp))
@@ -534,7 +534,7 @@ fun CustomTuningEditor(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(36.dp).clickable { onClose() }, contentAlignment = Alignment.Center) {
-                BackArrowIcon(Modifier.size(20.dp), tc.sheetSub)
+                ScArrowLeft(Modifier.size(20.dp), tc.sheetSub) // v1.67.0: user back-arrow SVG
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {

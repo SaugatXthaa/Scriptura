@@ -507,7 +507,7 @@ fun InstrumentPicker(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(36.dp).clickable { onClose() }, contentAlignment = Alignment.Center) {
-                BackArrowIcon(Modifier.size(20.dp), tc.sheetSub)
+                ScArrowLeft(Modifier.size(20.dp), tc.sheetSub) // v1.67.0: user back-arrow SVG
             }
             Spacer(Modifier.width(10.dp))
             Text(ne("Select instrument", "बाज छान्नुहोस्"), modifier = Modifier.weight(1f), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = tc.sheetText))

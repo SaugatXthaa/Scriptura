@@ -35,30 +35,16 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
     }
 }
 
-@Composable fun ScHomeIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(4f, 10.5f); lineTo(12f, 3.5f); lineTo(20f, 10.5f)
-    moveTo(6f, 9.5f); lineTo(6f, 20f); lineTo(18f, 20f); lineTo(18f, 9.5f)
-    moveTo(10f, 20f); lineTo(10f, 14.5f); lineTo(14f, 14.5f); lineTo(14f, 20f)
-})
+/* NOTE(icons v1.67.0): the section icons below now draw the shapes from the
+ * user-supplied SVG set (SvIcons.kt) instead of the old hand-drawn paths.
+ * Tint stays a parameter, so every logo still renders black in the light
+ * theme and white in the dark theme. The MetroPulse metronome keeps its own
+ * icon set (Icons.kt) completely untouched, as requested. */
+@Composable fun ScHomeIcon(m: Modifier, c: Color) = SvHomeIcon(m, c)
 
-@Composable fun ScBibleIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(12f, 6.5f)
-    cubicTo(10.5f, 5f, 8f, 4.2f, 4f, 4.2f)
-    lineTo(4f, 19.2f)
-    cubicTo(8f, 19.2f, 10.5f, 20f, 12f, 21f)
-    cubicTo(13.5f, 20f, 16f, 19.2f, 20f, 19.2f)
-    lineTo(20f, 4.2f)
-    cubicTo(16f, 4.2f, 13.5f, 5f, 12f, 6.5f)
-    close()
-    moveTo(12f, 6.5f); lineTo(12f, 21f)
-})
+@Composable fun ScBibleIcon(m: Modifier, c: Color) = SvBookIcon(m, c)
 
-@Composable fun ScSongsIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(9f, 18f); lineTo(9f, 5.5f); lineTo(20f, 3.5f); lineTo(20f, 16f)
-}, {
-    drawCircle(c, 2.6f, Offset(6.4f, 18f), style = scStroke())
-    drawCircle(c, 2.6f, Offset(17.4f, 16f), style = scStroke())
-})
+@Composable fun ScSongsIcon(m: Modifier, c: Color) = SvSongsIcon(m, c)
 
 @Composable fun ScFriendsIcon(m: Modifier, c: Color) = scDraw(m, c, {
     moveTo(2.8f, 20f)
@@ -80,45 +66,17 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
     )
 })
 
-@Composable fun ScGuitarIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(13.4f, 9.6f); lineTo(19.6f, 3.4f)
-    moveTo(17.8f, 2f); lineTo(22f, 6.2f)
-    moveTo(18.6f, 4.6f); lineTo(20.2f, 3f)
-    moveTo(20f, 6f); lineTo(21.6f, 4.4f)
-}, {
-    drawCircle(c, 4.1f, Offset(8.2f, 16.2f), style = scStroke())
-    drawCircle(c, 2.7f, Offset(11.6f, 11.4f), style = scStroke())
-})
+@Composable fun ScGuitarIcon(m: Modifier, c: Color) = SvGuitarIcon(m, c)
 
-@Composable fun ScBookmarkIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(6.5f, 3.5f); lineTo(17.5f, 3.5f); lineTo(17.5f, 20.5f); lineTo(12f, 15.5f); lineTo(6.5f, 20.5f); close()
-})
+@Composable fun ScBookmarkIcon(m: Modifier, c: Color) = SvBookmarkIcon(m, c)
 
-@Composable fun ScCopyIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(5f, 15f)
-}, {
-    drawRoundRect(c, topLeft = Offset(9f, 9f), size = Size(11f, 12f), cornerRadius = CornerRadius(2f), style = scStroke())
-    drawRoundRect(c, topLeft = Offset(4f, 3f), size = Size(11f, 12f), cornerRadius = CornerRadius(2f), style = scStroke())
-})
+@Composable fun ScCopyIcon(m: Modifier, c: Color) = SvCopyIcon(m, c)
 
-@Composable fun ScShareIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(4f, 12f); lineTo(15f, 4f); lineTo(15f, 20f); close()
-    moveTo(15f, 12f); lineTo(21f, 12f)
-})
+@Composable fun ScShareIcon(m: Modifier, c: Color) = SvShareIcon(m, c)
 
-@Composable fun ScCrossRefIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(4f, 6f); lineTo(12f, 6f); lineTo(12f, 18f); lineTo(4f, 18f); close()
-    moveTo(7f, 6f); lineTo(7f, 18f)
-    moveTo(15f, 9f); lineTo(21f, 9f); lineTo(21f, 15f); lineTo(15f, 15f); close()
-    moveTo(17.5f, 9f); lineTo(17.5f, 15f)
-})
+@Composable fun ScCrossRefIcon(m: Modifier, c: Color) = SvDualVerseIcon(m, c)
 
-@Composable fun ScNoteIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(5f, 3.5f); lineTo(19f, 3.5f); lineTo(19f, 20.5f); lineTo(5f, 20.5f); close()
-    moveTo(8.5f, 8f); lineTo(15.5f, 8f)
-    moveTo(8.5f, 12f); lineTo(15.5f, 12f)
-    moveTo(8.5f, 16f); lineTo(12.5f, 16f)
-})
+@Composable fun ScNoteIcon(m: Modifier, c: Color) = SvNotesIcon(m, c)
 
 @Composable fun ScHighlightIcon(m: Modifier, c: Color) = scDraw(m, c, {
     moveTo(14.5f, 3.5f); lineTo(20.5f, 9.5f); lineTo(9f, 21f); lineTo(3f, 21f); lineTo(3f, 15f); close()
@@ -152,10 +110,7 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
     moveTo(5f, 9f); lineTo(12f, 16f); lineTo(19f, 9f)
 })
 
-@Composable fun ScArrowLeft(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(19f, 12f); lineTo(5f, 12f)
-    moveTo(11f, 5f); lineTo(4f, 12f); lineTo(11f, 19f)
-})
+@Composable fun ScArrowLeft(m: Modifier, c: Color) = SvBackIcon(m, c)
 
 @Composable fun ScSearchIcon(m: Modifier, c: Color) = scDraw(m, c, {
     moveTo(15.8f, 15.8f); lineTo(21f, 21f)
@@ -238,45 +193,10 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
     close()
 })
 
-@Composable fun ScSettingsIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    // a proper settings COG — 8 teeth around a ring, one closed toothed
-    // outline + a stroked center hole. The old drawing (8 rays around a
-    // circle) read as a sun/brightness dial, not a gear.
-    val teeth = 8
-    val rIn = 6.8f
-    val rOut = 9.3f
-    val step = 360f / teeth
-    val tooth = step * 0.40f
-    val outBox = androidx.compose.ui.geometry.Rect(12f - rOut, 12f - rOut, 12f + rOut, 12f + rOut)
-    val inBox = androidx.compose.ui.geometry.Rect(12f - rIn, 12f - rIn, 12f + rIn, 12f + rIn)
-    fun px(r: Float, deg: Float): Offset {
-        // kotlin.math only — java.lang.Math is JVM-only and commonMain must
-        // compile for iOS too (see the earlier String.format/Math.pow fix)
-        val rad = deg * kotlin.math.PI / 180.0
-        return Offset(12f + (r * kotlin.math.cos(rad)).toFloat(), 12f + (r * kotlin.math.sin(rad)).toFloat())
-    }
-    val start = px(rOut, -tooth / 2)
-    moveTo(start.x, start.y)
-    for (i in 0 until teeth) {
-        val s = i * step - tooth / 2
-        val e = i * step + tooth / 2
-        if (i > 0) lineTo(px(rOut, s).x, px(rOut, s).y)   // radial flank up
-        arcTo(outBox, s, tooth, false)                     // tooth top arc
-        lineTo(px(rIn, e).x, px(rIn, e).y)                 // radial flank down
-        arcTo(inBox, e, step - tooth, false)               // ring arc to next tooth
-    }
-    close()                                                // last radial flank
-}, {
-    drawCircle(c, 3.2f, Offset(12f, 12f), style = scStroke())
-})
+@Composable fun ScSettingsIcon(m: Modifier, c: Color) = SvSettingsIcon(m, c)
 
 
-@Composable fun ScMusicNoteIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(9f, 18.5f); lineTo(9f, 5f); lineTo(19f, 3.4f); lineTo(19f, 16.5f)
-}, {
-    drawCircle(c, 2.5f, Offset(6.6f, 18.5f), style = scStroke())
-    drawCircle(c, 2.5f, Offset(16.6f, 16.5f), style = scStroke())
-})
+@Composable fun ScMusicNoteIcon(m: Modifier, c: Color) = SvNotesIcon(m, c)
 
 @Composable fun ScLyricsIcon(m: Modifier, c: Color) = scDraw(m, c, {
     moveTo(4f, 4.5f); lineTo(20f, 4.5f)
@@ -286,22 +206,7 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
 })
 
 /* picture (verse image / share-as-image) */
-@Composable fun ScImageIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    addRoundRect(androidx.compose.ui.geometry.RoundRect(3f, 4f, 21f, 20f, 3f, 3f))
-}, {
-    drawCircle(c, 1.9f, androidx.compose.ui.geometry.Offset(8.6f, 9.6f), style = scStroke())
-    drawPath(
-        Path().apply {
-            moveTo(3.5f, 16.8f)
-            lineTo(8.5f, 12.2f)
-            lineTo(12.5f, 15.8f)
-            lineTo(16f, 12.8f)
-            lineTo(20.5f, 17.2f)
-        },
-        c,
-        style = scStroke(),
-    )
-})
+@Composable fun ScImageIcon(m: Modifier, c: Color) = SvImageUploadIcon(m, c)
 
 /* vertical three dots — the saved-note context menu affordance */
 @Composable fun ScMoreIcon(m: Modifier, c: Color) = scDraw(m, c, {}, {
@@ -332,23 +237,7 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
 
 /* speaker — the ONE Audio Bible icon (user request: "use a same icon for
  * audio bible"): the reader top-bar control AND the global mini player tile */
-@Composable fun ScSpeakerIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    moveTo(11f, 4.5f); lineTo(6.5f, 8.5f); lineTo(3.5f, 8.5f); lineTo(3.5f, 15.5f); lineTo(6.5f, 15.5f); lineTo(11f, 19.5f); close()
-}, {
-    drawArc(c, startAngle = -46f, sweepAngle = 92f, useCenter = false,
-        topLeft = Offset(11.6f, 7.4f), size = Size(6.6f, 9.2f), style = scStroke())
-    drawArc(c, startAngle = -42f, sweepAngle = 84f, useCenter = false,
-        topLeft = Offset(14.6f, 4.6f), size = Size(9.4f, 14.8f), style = scStroke())
-})
+@Composable fun ScSpeakerIcon(m: Modifier, c: Color) = SvSoundOnIcon(m, c)
 
-/* wrench — the Tools tab icon (Chords Library + MetroPulse metronome live
- * there). Open-end jaw drawn as a ~320° arc opening toward the bottom-left,
- * plus a round-capped diagonal handle stroke through the gap — same stroke
- * language (1.8f, round caps) as every other icon in this set. */
-@Composable fun ScToolsIcon(m: Modifier, c: Color) = scDraw(m, c, {
-    // C-shaped jaw: head circle r=4.2 centred (16.8, 7.4); the arc runs from
-    // 155° clockwise 320° to 115°, leaving a 40° gap at the bottom-left
-    arcTo(androidx.compose.ui.geometry.Rect(12.6f, 3.2f, 21.0f, 11.6f), 155f, 320f, false)
-    // handle: a separate stroked subpath through the jaw gap, round caps
-    moveTo(14.0f, 10.2f); lineTo(5.8f, 18.4f)
-})
+/* the Tools tab icon — wrench glyph replaced by the user's tools1 SVG */
+@Composable fun ScToolsIcon(m: Modifier, c: Color) = SvToolsIcon(m, c)

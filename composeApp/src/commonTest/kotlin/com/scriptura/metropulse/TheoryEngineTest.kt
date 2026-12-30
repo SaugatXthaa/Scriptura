@@ -304,4 +304,32 @@ class TheoryEngineTest {
         val expected = mapOf(5 to 1, 10 to 2, 3 to 3, 8 to 4, 1 to 5)
         expected.forEach { (pc, flats) -> assertEquals(flats, keySignature(pc, ScaleMode.MAJOR).flats) }
     }
+
+    @Test
+    fun diatonicChordsFollowTheKey() {
+        val a = buildScale(9, ScaleMode.MAJOR)
+        assertEquals(listOf(9, 1, 4, 8), diatonicChord(a, 1, true).pcs)
+        assertEquals(4, diatonicChord(a, 5, true).rootPc)
+    }
+
+    @Test
+    fun everyChordInEveryKeyMatchesItsNotes() {
+        for (mode in ScaleMode.entries) for (root in 0..11) for (sevenths in listOf(false, true)) {
+            val scale = buildScale(root, mode)
+            diatonicChords(scale, sevenths).forEach { c ->
+                val label = "$root $mode ${c.symbol}"
+                assertEquals(c.quality.voicing.map { (c.rootPc + it) % 12 }, c.pcs, label)
+                if (scale.pcs.size == 7) {
+                    assertTrue(c.pcs.all { it in scale.pcs }, label)
+                    assertEquals(if (sevenths) 4 else 3, c.pcs.size, label)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun raisedNotesAreSpelledCorrectly() {
+        assertEquals(listOf("C", "D", "Eb", "F", "G", "Ab", "B"), buildScale(0, ScaleMode.HARMONIC_MINOR).names)
+        assertEquals("Ebmaj7#5", diatonicChords(buildScale(0, ScaleMode.HARMONIC_MINOR), true)[2].symbol)
+    }
 }

@@ -68,6 +68,7 @@ enum class ChordQuality(
     MIN7("m7", listOf(0, 3, 7, 10), "1-b3-5-b7"),
     DOM7("7", listOf(0, 4, 7, 10), "1-3-5-b7"),
     HALF_DIM("m7b5", listOf(0, 3, 6, 10), "1-b3-b5-b7"),
+    AUG_MAJ7("maj7#5", listOf(0, 4, 8, 11), "1-3-#5-7"),
     DIM7("dim7", listOf(0, 3, 6, 9), "1-b3-b5-bb7"),
     MIN_MAJ7("mMaj7", listOf(0, 3, 7, 11), "1-b3-5-7"),
     SIX("6", listOf(0, 4, 7, 9), "1-3-5-6"),
@@ -95,6 +96,7 @@ private fun seventhQuality(i1: Int, i2: Int, i3: Int, triad: ChordQuality): Chor
     i1 == 3 && i2 == 6 && i3 == 10 -> ChordQuality.HALF_DIM
     i1 == 3 && i2 == 6 && i3 == 9 -> ChordQuality.DIM7
     i1 == 3 && i2 == 7 && i3 == 11 -> ChordQuality.MIN_MAJ7
+    i1 == 4 && i2 == 8 && i3 == 11 -> ChordQuality.AUG_MAJ7
     i1 == 4 && i2 == 8 && i3 == 10 -> ChordQuality.DOM7 // (#5)
     i1 == 4 && i2 == 7 && i3 == 9 -> ChordQuality.SIX
     i1 == 3 && i2 == 7 && i3 == 9 -> ChordQuality.MIN6
@@ -128,6 +130,7 @@ private fun romanFor(degree: Int, q: ChordQuality, sevenths: Boolean): String {
         ChordQuality.SUS4_7 -> "7sus"
         ChordQuality.MIN_MAJ7 -> "maj7"
         ChordQuality.AUG -> "+"
+        ChordQuality.AUG_MAJ7 -> "+maj7"
         else -> ""
     }
     return if (sevenths && mark.isEmpty() && q == ChordQuality.MAJ) core + "maj7" else core + mark
@@ -214,7 +217,10 @@ fun buildScale(rootPc: Int, mode: ScaleMode): ScaleNotes {
         mode = mode,
         rootPc = rootPc,
         rootName = names[0].name,
-        names = names.map { it.name },
+        names = names.mapIndexed { i, n ->
+            val pc = (rootPc + mode.intervals[i]) % 12
+            SpelledNote(n.letter, (pc - LETTER_PC[n.letter] + 18) % 12 - 6).name
+        },
         pcs = mode.intervals.map { (rootPc + it) % 12 },
         intervals = mode.intervals,
         parentMajor = COF_MAJORS.first { it.pc == parentPc }.name,
@@ -291,29 +297,49 @@ data class DiatonicChord(
 fun diatonicChord(scale: ScaleNotes, degree: Int, sevenths: Boolean): DiatonicChord {
     val n = scale.pcs.size
     val d0 = (degree - 1).mod(n)
-    val idx = if (sevenths) listOf(d0, d0 + 2, d0 + 4, d0 + 6) else listOf(d0, d0 + 2, d0 + 4)
-    val midis = idx.map { i -> 60 + scale.intervals[i % n] + 12 * (i / n) }
-    val pcs = midis.map { it % 12 }
-    val rootPc = pcs[0]
-    val i1 = (pcs[1] - rootPc + 12) % 12
-    val i2 = (pcs[2] - rootPc + 12) % 12
-    val quality = if (sevenths) {
-        val i3 = (pcs[3] - rootPc + 12) % 12
-        seventhQuality(i1, i2, i3, triadQuality(i1, i2))
-    } else {
-        triadQuality(i1, i2)
+    val rootPc = scale.pcs[d0]
+    fun up(step: Int) = (scale.pcs[(d0 + step) % n] - rootPc + 12) % 12
+    val quality = when {
+        n != 7 -> gappedQuality(scale, rootPc, sevenths)
+        sevenths -> seventhQuality(up(2), up(4), up(6), triadQuality(up(2), up(4)))
+        else -> triadQuality(up(2), up(4))
     }
+    // the sounding notes are always exactly the notes of the named chord
+    val midis = quality.voicing.map { 60 + scale.rootPc + scale.intervals[d0] + it }
     val rootName = scale.names[d0]
+    // numerals count letters from the tonic, so gapped scales read correctly (C pentatonic E = iii)
+    val step = ("CDEFGAB".indexOf(rootName.first()) - "CDEFGAB".indexOf(scale.rootName.first()) + 7) % 7
+    val flat = if (scale.mode == ScaleMode.BLUES && scale.intervals[d0] == 6) "b" else ""
     return DiatonicChord(
         degree = d0 + 1,
         rootName = rootName,
         rootPc = rootPc,
         quality = quality,
         symbol = rootName + quality.suffix,
-        roman = romanFor(d0 + 1, quality, sevenths),
+        roman = flat + romanFor(step + 1, quality, sevenths),
         midiNotes = midis,
-        pcs = pcs,
+        pcs = midis.map { it % 12 },
     )
+}
+
+/* pentatonic / blues: stacking every other note does not give real chords, so
+ * take a chord built only from scale notes, else the parent mode's chord */
+private fun gappedQuality(scale: ScaleNotes, rootPc: Int, sevenths: Boolean): ChordQuality {
+    // NOTE(bugfix): the source wrote `with(ChordQuality) { listOf(MAJ7, ...) }` —
+    // enum entries are not members of the companion object, so every bare name
+    // fails to resolve (35 errors at compile time). Qualify each entry instead.
+    val wanted: List<ChordQuality> =
+        if (sevenths) listOf(ChordQuality.MAJ7, ChordQuality.DOM7, ChordQuality.MIN7, ChordQuality.HALF_DIM,
+            ChordQuality.DIM7, ChordQuality.MIN_MAJ7, ChordQuality.SIX, ChordQuality.MIN6, ChordQuality.SUS4_7)
+        else listOf(ChordQuality.MAJ, ChordQuality.MIN, ChordQuality.SUS4, ChordQuality.SUS2, ChordQuality.DIM, ChordQuality.AUG)
+    wanted.firstOrNull { q -> q.voicing.all { (rootPc + it) % 12 in scale.pcs } }?.let { return it }
+    val parent = buildScale(
+        scale.rootPc,
+        if (scale.mode == ScaleMode.MAJOR_PENTATONIC) ScaleMode.MAJOR else ScaleMode.NATURAL_MINOR,
+    )
+    val at = parent.pcs.indexOf(rootPc)
+    return if (at >= 0) diatonicChord(parent, at + 1, sevenths).quality
+    else if (sevenths) ChordQuality.HALF_DIM else ChordQuality.DIM
 }
 
 fun diatonicChords(scale: ScaleNotes, sevenths: Boolean): List<DiatonicChord> =

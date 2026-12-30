@@ -851,17 +851,8 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
                         letterSpacing = 1.sp, color = scColors().mutedFg,
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SongStepperSquare("−") { transpose = (transpose - 1).coerceIn(-11, 11) }
-                        Text(
-                            if (transpose > 0) "+$transpose" else "$transpose",
-                            fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                            color = scColors().foreground,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            modifier = Modifier.weight(1f),
-                        )
-                        SongStepperSquare("+") { transpose = (transpose + 1).coerceIn(-11, 11) }
-                    }
+                    // v1.67.0: horizontal adjuster (user request) — was − value + squares
+                    SongTransposeAdjuster(value = transpose, onChange = { transpose = it })
                 }
                 if (transpose != 0) {
                     SongMenuRow({ m2, c2 -> ScRefreshIcon(m2, c2) }, "Reset Transpose") {
@@ -1096,15 +1087,8 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
             Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SongSettingCard("Transpose", Modifier.weight(1f)) {
-                        SongStepperSquare("−") { transpose = (transpose - 1).coerceIn(-11, 11) }
-                        Text(
-                            "$transpose",
-                            fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                            color = scColors().foreground,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            modifier = Modifier.weight(1f),
-                        )
-                        SongStepperSquare("+") { transpose = (transpose + 1).coerceIn(-11, 11) }
+                        // v1.67.0: horizontal adjuster (user request) — was − value + squares
+                        SongTransposeAdjuster(value = transpose, onChange = { transpose = it })
                     }
                     SongSettingCard("Auto Scroll", Modifier.weight(1f)) {
                         SongStepperSquare("−") { autoScroll = (autoScroll - 1).coerceIn(0, 10) }
@@ -1268,6 +1252,46 @@ private fun SongStepperSquare(symbol: String, onClick: () -> Unit) {
     }
 }
 
+/* HORIZONTAL transpose adjuster (v1.67.0 — user: "Use horizontal adjust for
+ * lyrics and chords transpose changing"). The user's horizontal-adjust SVG
+ * (two knobs on a track) on the left, ONE horizontal slider carrying the
+ * whole -11..+11 semitone range (snapped to whole semitones as you drag),
+ * live value on the right. Replaces the old − value + stepper squares in
+ * BOTH places transpose is changed: the ⋮ menu and the settings sheet. */
+@Composable
+private fun SongTransposeAdjuster(
+    value: Int,
+    onChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SvHorizontalAdjustIcon(Modifier.size(16.dp), scColors().mutedFg)
+        Spacer(Modifier.width(8.dp))
+        androidx.compose.material3.Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange(it.roundToInt().coerceIn(-11, 11)) },
+            valueRange = -11f..11f,
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = scColors().primary,
+                activeTrackColor = scColors().primary,
+                inactiveTrackColor = scColors().muted,
+            ),
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            if (value > 0) "+$value" else "$value",
+            fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+            color = scColors().foreground,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.width(36.dp),
+        )
+    }
+}
+
 /* ── small glyphs (lucide parity, drawn inline so no icon dep is needed) ── */
 
 @Composable
@@ -1338,54 +1362,17 @@ private fun ScVolumeGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color) {
 
 @Composable
 private fun ScSlidersGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color) {
-    androidx.compose.foundation.Canvas(m) {
-        val stroke = 2.0.dp.toPx()
-        listOf(0.25f, 0.50f, 0.75f).forEachIndexed { i, yf ->
-            val y = size.height * yf
-            drawLine(
-                c,
-                start = androidx.compose.ui.geometry.Offset(size.width * 0.12f, y),
-                end = androidx.compose.ui.geometry.Offset(size.width * 0.88f, y),
-                strokeWidth = stroke,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-            )
-            val kx = when (i) {
-                0 -> 0.62f
-                1 -> 0.32f
-                else -> 0.72f
-            }
-            drawCircle(c, 3.0.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * kx, y))
-        }
-    }
+    // NOTE(icons v1.67.0): the FAB opens the song settings (transpose etc.) —
+    // it now shows the user's horizontal-adjust SVG (two knobs on a track)
+    // instead of the old three-line mixer glyph.
+    SvHorizontalAdjustIcon(m, c)
 }
 
 @Composable
 private fun ScDownloadGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color) {
-    androidx.compose.foundation.Canvas(m) {
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        val w = size.width
-        val h = size.height
-        drawLine(
-            c,
-            start = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.10f),
-            end = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.58f),
-            strokeWidth = stroke.width,
-            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-        )
-        val arrow = androidx.compose.ui.graphics.Path().apply {
-            moveTo(w * 0.30f, h * 0.40f)
-            lineTo(w * 0.50f, h * 0.60f)
-            lineTo(w * 0.70f, h * 0.40f)
-        }
-        drawPath(arrow, c, style = stroke)
-        val tray = androidx.compose.ui.graphics.Path().apply {
-            moveTo(w * 0.14f, h * 0.72f)
-            lineTo(w * 0.14f, h * 0.88f)
-            lineTo(w * 0.86f, h * 0.88f)
-            lineTo(w * 0.86f, h * 0.72f)
-        }
-        drawPath(tray, c, style = stroke)
-    }
+    // NOTE(icons v1.67.0): the Download menu row now draws the user's
+    // download-arrow SVG (tray + down arrow).
+    SvDownloadIcon(m, c)
 }
 
 @Composable

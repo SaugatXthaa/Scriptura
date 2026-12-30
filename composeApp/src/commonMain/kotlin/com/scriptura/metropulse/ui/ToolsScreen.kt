@@ -123,7 +123,7 @@ private fun ToolsMenu(onOpen: (String) -> Unit) {
             .padding(horizontal = 16.dp, vertical = 20.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ScToolsIcon(Modifier.size(16.dp), scColors().accent)
+            ScToolsIcon(Modifier.size(16.dp), scColors().foreground) // v1.67.0: black/white logos
             Spacer(Modifier.width(8.dp))
             Text(ne("Tools", "उपकरणहरू"), fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
         }
@@ -149,7 +149,8 @@ private fun ToolsMenu(onOpen: (String) -> Unit) {
                         Box(
                             Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(t.color.copy(alpha = 0.1f)),
                             contentAlignment = Alignment.Center,
-                        ) { t.icon(Modifier.size(20.dp), t.color) }
+                        // v1.67.0: logos are black (light) / white (dark), not colored
+                        ) { t.icon(Modifier.size(20.dp), scColors().foreground) }
                         Spacer(Modifier.width(12.dp))
                         Text(t.label, fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground, maxLines = 1)
                     }
