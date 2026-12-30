@@ -16,6 +16,7 @@ import com.createsongs.tab.Shape
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.get
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import platform.AVFAudio.*
