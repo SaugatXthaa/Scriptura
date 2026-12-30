@@ -235,9 +235,11 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
 })
 
 
-/* speaker — the ONE Audio Bible icon (user request: "use a same icon for
- * audio bible"): the reader top-bar control AND the global mini player tile */
-@Composable fun ScSpeakerIcon(m: Modifier, c: Color) = SvSoundOnIcon(m, c)
+/* speaker — the ONE Audio Bible icon: the reader top-bar control AND the
+ * global mini player tile. v1.68.0 (user request): the Bible audio button
+ * now draws the METRONOME's own audio speaker (Icons.kt SpeakerIcon — the
+ * same glyph the MetroPulse player uses) instead of the SVG-set speaker. */
+@Composable fun ScSpeakerIcon(m: Modifier, c: Color) = SpeakerIcon(m, c)
 
 /* the Tools tab icon — wrench glyph replaced by the user's tools1 SVG */
 @Composable fun ScToolsIcon(m: Modifier, c: Color) = SvToolsIcon(m, c)

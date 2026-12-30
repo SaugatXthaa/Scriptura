@@ -85,11 +85,11 @@ import com.scriptura.metropulse.ui.FavoritesScreen
 import com.scriptura.metropulse.ui.GuitarScreen
 import com.scriptura.metropulse.ui.HomeScreen
 import com.scriptura.metropulse.ui.NotesScreen
-import com.scriptura.metropulse.ui.ScBibleIcon
 import com.scriptura.metropulse.ui.ScGuitarIcon
 import com.scriptura.metropulse.ui.ScHomeIcon
 import com.scriptura.metropulse.ui.ScSongsIcon
 import com.scriptura.metropulse.ui.ScToolsIcon
+import com.scriptura.metropulse.ui.SvDualVerseIcon
 import com.scriptura.metropulse.ui.SongsScreen
 import com.scriptura.metropulse.ui.ToolsScreen
 import com.scriptura.metropulse.update.BuildInfo
@@ -111,7 +111,9 @@ import kotlinx.coroutines.launch
 
 private enum class AppTab(val id: String, val label: String, val nepaliLabel: String, val icon: @Composable (Modifier, Color) -> Unit) {
     DAILY("daily", "Home", "गृह", { m2, c2 -> ScHomeIcon(m2, c2) }),
-    READ("read", "Bible", "बाइबल", { m2, c2 -> ScBibleIcon(m2, c2) }),
+    // v1.68.0 (user request): the Bible pill's circled logo is the dual-verse
+    // icon (two facing pages) instead of the single open book
+    READ("read", "Bible", "बाइबल", { m2, c2 -> SvDualVerseIcon(m2, c2) }),
     SONGS("songs", "Songs", "भजन", { m2, c2 -> ScSongsIcon(m2, c2) }),
     // pill-bar label "Tuner" (user request); the id stays "guitar" — every
     // persisted tuner pref / crash report is keyed on it, no migration

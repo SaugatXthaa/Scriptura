@@ -62,6 +62,7 @@ fun ChordPickerScreen(
     sideways: Boolean,
     onToggleSideways: () -> Unit,
     onOpenProgressions: () -> Unit,
+    onBack: () -> Unit,
 ) {
     val colors = LocalChordColors.current
     var root by remember { mutableIntStateOf(0) }
@@ -103,6 +104,11 @@ fun ChordPickerScreen(
                 Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // v1.68.0 (user request): a visible Back option, placed BEFORE
+                // the Right hand/Left hand chip — it performs the same walk as
+                // the system back gesture (Tools tab: back to the tool menu;
+                // Tuner tab: out of the full-screen library)
+                GlyphButton("‹", "Back", 30.sp, colors.foreground, onBack, Modifier.size(38.dp, 44.dp))
                 if (instrument != Instrument.PIANO) {
                     HeaderChip(
                         if (leftHanded) "Left hand" else "Right hand", "Left or right handed",

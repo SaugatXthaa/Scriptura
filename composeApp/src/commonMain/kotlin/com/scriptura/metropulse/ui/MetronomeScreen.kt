@@ -377,8 +377,12 @@ private fun MetroTopBar(
             // the full-screen EXPAND toggle was removed on user request
             // (IMG_6376 — the circled diagonal-arrows icon); full mode can
             // still be entered from Chords and exits via the back arrow
+            // v1.68.0 (user request): the metronome's settings/options entry
+            // swaps the three-line hamburger for the horizontal-adjust glyph —
+            // the ONLY metronome icon touched; every other MetroPulse icon
+            // keeps its own set (Icons.kt) untouched
             Box(Modifier.size(36.dp).clickable { onOptions() }, contentAlignment = Alignment.Center) {
-                HamburgerIcon(Modifier.size(19.dp), palette.dim)
+                SvHorizontalAdjustIcon(Modifier.size(19.dp), palette.dim)
             }
         }
     }
@@ -782,7 +786,8 @@ private fun ModifySoundScreen(
             Text(ne("MODIFY SOUND", "आवाज समायोजन"), style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.5.sp.trackedFor(ne("MODIFY SOUND", "आवाज समायोजन")), color = palette.dim))
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                HamburgerIcon(Modifier.size(19.dp), palette.dim)
+                // mirrors the main header's settings glyph (v1.68.0)
+                SvHorizontalAdjustIcon(Modifier.size(19.dp), palette.dim)
             }
         }
 

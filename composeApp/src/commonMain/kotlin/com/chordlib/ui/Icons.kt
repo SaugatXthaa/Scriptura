@@ -19,26 +19,13 @@ private fun path(data: String) = PathParser().parsePathString(data).toPath()
 private fun DrawScope.viewBox(units: Float, block: DrawScope.() -> Unit) =
     scale(size.width / units, size.width / units, Offset.Zero, block)
 
-/** Speaker with two sound waves — the Material volume-up silhouette, drawn
- *  at 24 dp with crisp 1.8-unit strokes so it reads as a refined, compact
- *  audio icon inside the 56 dp play chip (the old 38 dp version looked
- *  oversized and cheap). */
+/** v1.68.0 (user request): the chord library's play chip draws the user's
+ *  "new sound icon" (sound-on-svgrepo-com.svg from the app's icon set) in
+ *  white — replacing the old Material volume-up silhouette. The chip size
+ *  and hit target are unchanged. */
 @Composable
 fun SpeakerIcon() {
-    val body = remember {
-        path(
-            "M4.7 9.8v4.4c0 .55.45 1 1 1h1.6l4.2 3.5c.65.55 1.6.1 1.6-.75V6.05c0-.85-.95-1.3-1.6-.75L7.3 8.8H5.7c-.55 0-1 .45-1 1z"
-        )
-    }
-    val wave1 = remember { path("M14.4 9.7a3.3 3.3 0 010 4.6") }
-    val wave2 = remember { path("M16.7 7.5a6.6 6.6 0 010 9") }
-    Canvas(Modifier.size(24.dp)) {
-        viewBox(24f) {
-            drawPath(body, Color.White)
-            drawPath(wave1, Color.White, style = Stroke(1.8f, cap = StrokeCap.Round))
-            drawPath(wave2, Color.White, style = Stroke(1.8f, cap = StrokeCap.Round))
-        }
-    }
+    com.scriptura.metropulse.ui.SvSoundOnIcon(Modifier.size(24.dp), Color.White)
 }
 
 /** Hand with coloured fingertips; toggles finger numbers. */

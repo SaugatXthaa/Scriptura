@@ -85,7 +85,7 @@ fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean)
                     .background(if (dark) Color(0xFF1C1D1F) else Color(0xFFF7F7F5))
                     .navigationBarsPadding()
                     .then(if (full) Modifier else Modifier.padding(bottom = 68.dp)),
-            ) { ChordsScreen(engine = engine, full = full, onToggleFull = { full = !full }, dark = dark) }
+            ) { ChordsScreen(engine = engine, full = full, onToggleFull = { full = !full }, dark = dark, onBack = { view = "menu" }) }
             // metronome — fills the whole tab edge-to-edge: its palette
             // background extends below the floating pill bar and its volume /
             // play / click row already carries the nav + 68dp clearance, so

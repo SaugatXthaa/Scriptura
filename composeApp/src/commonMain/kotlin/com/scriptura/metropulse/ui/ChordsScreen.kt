@@ -32,11 +32,16 @@ fun ChordsScreen(
     full: Boolean = false,
     onToggleFull: () -> Unit = {},
     dark: Boolean = true,
+    // v1.68.0 (user request): the library header carries a visible Back
+    // option (before the Right/Left-hand chip); the host decides where it
+    // walks — Tools tab: tile menu, Tuner tab: out of full-screen
+    onBack: () -> Unit = {},
 ) {
     // dark flows from the App root (the Themes section's state, persisted in
     // `sc_theme`) — the library no longer carries its own Light/Dark toggle
     ChordLibraryApp(
         dark = dark,
+        onBack = onBack,
         modifier = Modifier.fillMaxSize()
             .then(if (full) Modifier.padding(bottom = 100.dp) else Modifier),
     )

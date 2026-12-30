@@ -52,7 +52,7 @@ private const val KEY_CHORD_LAYOUT = "sc_chord_layout"
 private const val LAYOUT_SIDEWAYS = "sideways"
 
 @Composable
-fun ChordLibraryApp(modifier: Modifier = Modifier, dark: Boolean) {
+fun ChordLibraryApp(modifier: Modifier = Modifier, dark: Boolean, onBack: () -> Unit = {}) {
     val colors = (if (dark) ChordColors() else LightChordColors).withOtaAccent()
     val settings = remember { SettingsStore() }
     // Read once per composition-tree creation; every toggle writes straight
@@ -62,7 +62,7 @@ fun ChordLibraryApp(modifier: Modifier = Modifier, dark: Boolean) {
         mutableStateOf(settings.getString(KEY_CHORD_LAYOUT) == LAYOUT_SIDEWAYS)
     }
     CompositionLocalProvider(LocalChordColors provides colors, LocalSideways provides sideways) {
-        ChordLibraryContent(modifier, sideways) {
+        ChordLibraryContent(modifier, sideways, onBack) {
             sideways = !sideways
             settings.putString(KEY_CHORD_LAYOUT, if (sideways) LAYOUT_SIDEWAYS else "vertical")
         }
@@ -70,7 +70,7 @@ fun ChordLibraryApp(modifier: Modifier = Modifier, dark: Boolean) {
 }
 
 @Composable
-private fun ChordLibraryContent(modifier: Modifier, sideways: Boolean, onToggleLayout: () -> Unit) {
+private fun ChordLibraryContent(modifier: Modifier, sideways: Boolean, onBack: () -> Unit, onToggleLayout: () -> Unit) {
     // Keyed on the OTA override payload: when an OTA bundle swaps the chord
     // library, this producer restarts and the open screen re-resolves the
     // library LIVE — no restart, no tab re-entry.
@@ -106,6 +106,7 @@ private fun ChordLibraryContent(modifier: Modifier, sideways: Boolean, onToggleL
                         showNumbers, { showNumbers = !showNumbers },
                         sideways, onToggleLayout,
                         onOpenProgressions = { chordsView = false },
+                        onBack = onBack,
                     )
                 } else {
                     ProgressionScreen(
