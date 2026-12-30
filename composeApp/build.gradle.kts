@@ -56,6 +56,9 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
             // chord library (com.chordlib): decodes the bundled chords_*.json
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+            // Create Songs: kotlinx.datetime.Clock (the standalone project's
+            // kotlin.time.Clock needs Kotlin 2.1+; this app builds on 2.0.21)
+            implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.6.1")
             // In-app OTA: hot-swappable chord/audio/theme bundles (HTTP + JSON)
             implementation("io.ktor:ktor-client-core:3.0.1")
             implementation("io.ktor:ktor-client-content-negotiation:3.0.1")
@@ -69,6 +72,11 @@ kotlin {
             // In-app OTA: OkHttp HTTP engine + zero-config Context init
             implementation("io.ktor:ktor-client-okhttp:3.0.1")
             implementation("androidx.startup:startup-runtime:1.2.0")
+            // Create Songs (Tools): PDF glyph-positions import (pdfbox) and
+            // the bundled on-device ML Kit text recogniser (offline OCR of
+            // imported pictures / PDF pages) — both run fully on-device
+            implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+            implementation("com.google.mlkit:text-recognition:16.0.1")
         }
 
         iosMain.dependencies {

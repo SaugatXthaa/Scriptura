@@ -1,0 +1,52 @@
+package com.createsongs.ui
+
+import com.createsongs.audio.AudioOut
+import com.createsongs.data.FileStore
+import com.createsongs.smart.OcrWord
+import com.createsongs.smart.PdfGlyph
+import com.createsongs.tab.Measure
+import com.createsongs.tab.Page
+
+/** Everything the shared UI needs from Android or iOS. Callbacks may arrive on any thread. */
+interface Platform {
+    val files: FileStore
+    val audio: AudioOut
+    val measure: Measure
+
+    fun share(title: String, text: String)
+
+    /** Lets the user pick a file; calls back with its name and contents. */
+    fun pickFile(onPicked: (name: String, content: ByteArray) -> Unit)
+
+    /** "Download": the user chooses where the file goes. */
+    fun saveFile(name: String, mime: String, content: ByteArray)
+
+    /** The characters of a PDF and their positions; empty if it has no text. */
+    fun readPdf(content: ByteArray): List<PdfGlyph>
+    fun renderPdf(pages: List<Page>): ByteArray
+    fun printPdf(name: String, content: ByteArray)
+
+    fun keepScreenOn(on: Boolean)
+
+    /** Streams microphone samples for the tuner until [stopListening]. */
+    fun listen(onSamples: (FloatArray, sampleRate: Int) -> Unit, onDenied: () -> Unit)
+    fun stopListening()
+
+    fun startRecording(file: String, onStarted: () -> Unit, onDenied: () -> Unit)
+    fun stopRecording()
+    fun playRecording(file: String)
+    fun stopPlayback()
+    fun deleteRecording(file: String)
+
+    /** Lets the user choose photos or screenshots of a song, in page order. */
+    fun pickImages(onPicked: (List<ByteArray>) -> Unit)
+
+    /**
+     * On-device text recognition of pictures, or of the pages of a PDF. Runs in the
+     * background and calls back on the main thread; null if it failed.
+     */
+    fun recognize(files: List<ByteArray>, isPdf: Boolean, onResult: (List<OcrWord>?) -> Unit)
+
+    /** The bundled English word list. */
+    fun words(): List<String>
+}

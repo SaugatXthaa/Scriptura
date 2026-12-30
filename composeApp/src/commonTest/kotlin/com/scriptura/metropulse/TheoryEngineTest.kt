@@ -265,7 +265,7 @@ class TheoryEngineTest {
     fun articulationStaggerValuesMatchTheSpec() {
         assertEquals(0, Articulation.BLOCK.staggerMs)
         assertEquals(42, Articulation.STRUM.staggerMs)
-        assertEquals(155, Articulation.ARP.staggerMs)
+        assertEquals(340, Articulation.ARP.staggerMs)
     }
 
     @Test
@@ -297,5 +297,11 @@ class TheoryEngineTest {
         assertTrue(ScaleMode.BLUES in minorish)
         assertTrue(ScaleMode.MAJOR !in minorish)
         assertTrue(ScaleMode.LYDIAN !in minorish)
+    }
+
+    @Test
+    fun flatKeysCountDownTheCircle() {
+        val expected = mapOf(5 to 1, 10 to 2, 3 to 3, 8 to 4, 1 to 5)
+        expected.forEach { (pc, flats) -> assertEquals(flats, keySignature(pc, ScaleMode.MAJOR).flats) }
     }
 }

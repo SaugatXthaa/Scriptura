@@ -250,7 +250,7 @@ fun keySignature(rootPc: Int, mode: ScaleMode): KeySig {
     val parentPc = (rootPc - mode.parentOffset + 120) % 12
     val idx = COF_MAJORS.indexOfFirst { it.pc == parentPc }
     val sharps = if (idx in 0..6) idx else 0
-    val flats = if (idx in 7..11) idx - 6 else 0 // F=1, Bb=2, Eb=3, Ab=4, Db=5
+    val flats = if (idx in 7..11) 12 - idx else 0 // F=1, Bb=2, Eb=3, Ab=4, Db=5
     return KeySig(
         sharps = sharps,
         flats = flats,
@@ -426,7 +426,7 @@ val INTERVAL_ROWS: List<IntervalRow> = listOf(
 enum class Articulation(val label: String, val staggerMs: Int) {
     BLOCK("Block", 0),
     STRUM("Strum", 42),
-    ARP("Arp", 155),
+    ARP("Arp", 340),
 }
 
 /* modes that resolve to a minor key centre (drives the orb's gold node

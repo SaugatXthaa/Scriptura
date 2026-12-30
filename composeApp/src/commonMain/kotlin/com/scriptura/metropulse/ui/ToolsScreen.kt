@@ -95,6 +95,10 @@ fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean)
             // whole tab edge-to-edge (its own palette paints under the floating
             // pill bar), scrolls above the bar, back arrow returns to the menu
             "theory" -> MusicTheoryScreen(onBack = { view = "menu" }, dark = dark)
+            // create songs — the CreateSongs songbook app hosted 1:1 (library
+            // with New / Import + every saved song below, offline editor, tabs,
+            // imports, exports); its own back walk runs first, then the menu
+            "createsongs" -> CreateSongsScreen(onBack = { view = "menu" })
             else -> ToolsMenu(onOpen = { view = it })
         }
     }
@@ -128,6 +132,7 @@ private fun ToolsMenu(onOpen: (String) -> Unit) {
             ToolsTile("chords", ne("Chords Library", "कोर्ड सङ्ग्रह"), Color(0xFFA855F7)) { m, c -> ScGuitarIcon(m, c) },
             ToolsTile("metronome", ne("Metronome", "मेट्रोनोम"), Color(0xFF6366F1)) { m, c -> ScClockIcon(m, c) },
             ToolsTile("theory", ne("Music Theory", "सङ्गीत सिद्धान्त"), Color(0xFFEAB308)) { m, c -> ScMusicNoteIcon(m, c) },
+            ToolsTile("createsongs", ne("Create Songs", "गीत बनाउनुहोस्"), Color(0xFF10B981)) { m, c -> ScLyricsIcon(m, c) },
         )
         tiles.chunked(2).forEach { rowTiles ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

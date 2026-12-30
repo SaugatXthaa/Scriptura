@@ -121,6 +121,12 @@ if [ -d "$HERE/Resources/songs" ]; then
   cp "$HERE/Resources/songs/"*.json "$APP/songs/"
   echo "  bundled songbook: $(ls "$APP/songs" | wc -l | tr -d ' ') files, $(du -sh "$APP/songs" | cut -f1)"
 fi
+# CreateSongs rhyme word list (NSBundle.mainBundle/words.txt — the editor's
+# rhyme suggestions read it fully offline)
+if [ -f "$HERE/Resources/words.txt" ]; then
+  cp "$HERE/Resources/words.txt" "$APP/words.txt"
+  echo "  bundled rhyme words: $(wc -l < "$APP/words.txt" | tr -d ' ') entries"
+fi
 
 
 if [ -n "$SIGN_IDENTITY" ]; then
