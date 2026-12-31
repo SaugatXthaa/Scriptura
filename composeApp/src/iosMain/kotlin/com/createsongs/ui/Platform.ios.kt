@@ -487,7 +487,7 @@ private class Dictation {
 
     private fun beginLive(language: String) {
         val recognizer = recognizerFor(language)
-        if (recognizer == null || !recognizer.isAvailable) {
+        if (recognizer == null || !recognizer.isAvailable()) {
             listener?.failed("Speech recognition is not available for this language.")
             return
         }
@@ -534,7 +534,7 @@ private class Dictation {
 
     private fun beginFileUnsafe(audio: ByteArray, language: String) {
         val recognizer = recognizerFor(language)
-        if (recognizer == null || !recognizer.isAvailable) {
+        if (recognizer == null || !recognizer.isAvailable()) {
             listener?.failed("Speech recognition is not available for this language.")
             return
         }
