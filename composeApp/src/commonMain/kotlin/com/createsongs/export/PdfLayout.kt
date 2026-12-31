@@ -16,7 +16,8 @@ import com.createsongs.tab.segment
 import com.createsongs.tab.tabShapes
 import com.createsongs.theory.Chord
 import com.createsongs.theory.sheetLines
-import com.createsongs.theory.wrap
+import com.createsongs.theory.clusterStart
+import com.createsongs.theory.wrapMeasured
 
 private const val WIDTH = 595f
 private const val HEIGHT = 842f
@@ -72,8 +73,6 @@ fun layoutPdf(song: Song, measure: Measure): List<Page> {
     }
 
     val size = 11f
-    val charWidth = measure.width("0000000000", size, Face.Mono, false) / 10f
-    val columns = (content / charWidth).toInt()
 
     for (block in song.blocks) {
         when (block) {
@@ -83,14 +82,17 @@ fun layoutPdf(song: Song, measure: Measure): List<Page> {
                     p.need(56f) // keep a heading with its first line
                     text(song.heading(block).uppercase(), 10f, bold = true, gap = 2f)
                 }
-                sheetLines(block.text).flatMap { wrap(it, columns) }.forEach { line ->
+                sheetLines(block.text).flatMap { full ->
+                    wrapMeasured(full, content) { measure.width(it, size, Face.Mono, false) }
+                }.forEach { line ->
                     val chordHeight = if (line.chords.isEmpty()) 0f else 13f
                     val lyricHeight = if (line.lyric.isBlank() && line.chords.isNotEmpty()) 2f else 15f
                     p.need(chordHeight + lyricHeight)
                     var right = 0f
                     line.chords.forEach { placed ->
                         // Measure the text before the chord, so any script lines up.
-                        val before = line.lyric.padEnd(placed.column).substring(0, placed.column)
+                        val padded = line.lyric.padEnd(placed.column)
+                        val before = padded.substring(0, clusterStart(padded, placed.column))
                         val x = maxOf(MARGIN + measure.width(before, size, Face.Mono, false), right)
                         val symbol = placed.chord.symbol
                         p.out += Shape.Label(x, p.y + 6.5f, symbol, size, CHORD, Face.Mono, bold = true)
@@ -105,7 +107,7 @@ fun layoutPdf(song: Song, measure: Measure): List<Page> {
                 val last = block.columns.indexOfLast { !it.isEmpty }
                 if (last < 0) continue
                 val row = 10f
-                val column = 22f
+                val column = 30f
                 val perRow = ((content - 24f) / column).toInt()
                 val used = (last + 4).coerceAtMost(block.columns.size)
                 (0 until used).chunked(perRow).forEach { chunk ->

@@ -47,6 +47,12 @@ interface Platform {
      */
     fun recognize(files: List<ByteArray>, isPdf: Boolean, onResult: (List<OcrWord>?) -> Unit)
 
+    /** On-device speech recognition; stops with [stopDictation]. */
+    fun startDictation(language: String, listener: DictationListener)
+    /** Asks the recogniser to finish the current phrase now. */
+    fun finishPhrase()
+    fun stopDictation()
+
     /** The bundled English word list. */
     fun words(): List<String>
 }

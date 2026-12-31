@@ -63,10 +63,16 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
+import android.annotation.SuppressLint
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStream
 
 /* Scriptura host of the CreateSongs platform — every class below is the
  * standalone app's MainActivity.kt implementation with byte-for-byte the
@@ -416,12 +422,160 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+/**
+ * On-device speech recognition. From Android 13 the app feeds the recogniser
+ * itself, so it can also hear the pitches for chord suggestions.
+ */
+private class Dictation(private val context: Context) : RecognitionListener {
+    private val main = Handler(Looper.getMainLooper())
+    private var recognizer: SpeechRecognizer? = null
+    private var listener: DictationListener? = null
+    private var language = "en-US"
+    @Volatile private var feeding = false
+    @Volatile private var sink: OutputStream? = null
+    private var source: ParcelFileDescriptor? = null
+    private var microphone: Thread? = null
+
+    fun start(language: String, listener: DictationListener) {
+        stop()
+        if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+            listener.failed("This phone has no offline speech recognition (Android 12 or later is needed).")
+            return
+        }
+        this.listener = listener
+        this.language = language
+        recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also { it.setRecognitionListener(this) }
+        if (Build.VERSION.SDK_INT >= 33) startMicrophone()
+        listen()
+    }
+
+    private fun listen() {
+        val current = recognizer ?: return
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        if (Build.VERSION.SDK_INT >= 33) {
+            closePipe()
+            val ends = ParcelFileDescriptor.createPipe()
+            source = ends[0]
+            sink = ParcelFileDescriptor.AutoCloseOutputStream(ends[1])
+            intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, ends[0])
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
+        }
+        current.startListening(intent)
+    }
+
+    @SuppressLint("MissingPermission") // only started after the permission is granted
+    private fun startMicrophone() {
+        val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (minimum <= 0) return
+        val record = AudioRecord(
+            MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, 8192),
+        )
+        if (record.state != AudioRecord.STATE_INITIALIZED) return record.release()
+        feeding = true
+        microphone = Thread {
+            val block = ShortArray(4096)
+            record.startRecording()
+            while (feeding) {
+                val n = record.read(block, 0, block.size)
+                if (n <= 0) continue
+                val bytes = ByteArray(n * 2)
+                for (i in 0 until n) {
+                    bytes[i * 2] = block[i].toInt().toByte()
+                    bytes[i * 2 + 1] = (block[i].toInt() shr 8).toByte()
+                }
+                try {
+                    sink?.write(bytes)
+                } catch (e: IOException) {
+                    // The phrase ended and its pipe closed.
+                }
+                val samples = FloatArray(n) { block[it] / 32768f }
+                main.post { listener?.samples(samples, RATE) }
+            }
+            record.stop()
+            record.release()
+        }.also { it.start() }
+    }
+
+    fun finishPhrase() {
+        recognizer?.stopListening()
+    }
+
+    private fun closePipe() {
+        try {
+            sink?.close()
+            source?.close()
+        } catch (e: IOException) {
+            // Already closed.
+        }
+        sink = null
+        source = null
+    }
+
+    fun stop() {
+        listener = null
+        feeding = false
+        closePipe()
+        microphone?.join(500)
+        microphone = null
+        recognizer?.destroy()
+        recognizer = null
+    }
+
+    private fun text(results: Bundle?) = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+
+    private fun again() {
+        main.postDelayed({ if (listener != null) listen() }, 120)
+    }
+
+    override fun onResults(results: Bundle?) {
+        listener?.phrase(text(results))
+        again()
+    }
+
+    override fun onPartialResults(partialResults: Bundle?) {
+        val words = text(partialResults)
+        if (words.isNotEmpty()) listener?.partial(words)
+    }
+
+    override fun onError(error: Int) {
+        when (error) {
+            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> again()
+            // 12 and 13: the language isn't supported or not downloaded.
+            12, 13 -> listener?.failed("Offline speech for this language isn't installed on this phone.")
+            else -> listener?.failed("Speech recognition stopped (error $error).")
+        }
+    }
+
+    override fun onRmsChanged(rmsdB: Float) {
+        if (Build.VERSION.SDK_INT < 33) listener?.level(rmsdB / 10f)
+    }
+
+    override fun onReadyForSpeech(params: Bundle?) {}
+    override fun onBeginningOfSpeech() {}
+    override fun onBufferReceived(buffer: ByteArray?) {}
+    override fun onEndOfSpeech() {}
+    override fun onEvent(eventType: Int, params: Bundle?) {}
+
+    private companion object {
+        const val RATE = 16000
+    }
+}
+
 @Composable
 actual fun rememberCreateSongsPlatform(): Platform {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val main = remember { Handler(Looper.getMainLooper()) }
     val microphone = remember(context) { Microphone(context.applicationContext) }
+    // v8: on-device speech recognition (Voice to Lyrics), same instance policy
+    val dictation = remember(context) { Dictation(context.applicationContext) }
     val wordList = remember(context) {
         try {
             context.assets.open("words.txt").bufferedReader().use { it.readLines() }
@@ -559,6 +713,19 @@ actual fun rememberCreateSongsPlatform(): Platform {
             override fun playRecording(file: String) = microphone.play(file)
             override fun stopPlayback() = microphone.stopPlayback()
             override fun deleteRecording(file: String) = microphone.delete(file)
+
+            override fun startDictation(language: String, listener: DictationListener) =
+                withMicrophone(
+                    { dictation.start(language, listener) },
+                    { listener.failed("Microphone access is off. Allow it in Settings.") },
+                )
+
+            override fun finishPhrase() = dictation.finishPhrase()
+
+            override fun stopDictation() {
+                onGranted = null
+                dictation.stop()
+            }
 
             override fun pickImages(onPicked: (List<ByteArray>) -> Unit) {
                 imagesCallback = onPicked

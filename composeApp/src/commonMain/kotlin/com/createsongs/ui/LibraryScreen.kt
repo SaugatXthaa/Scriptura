@@ -9,6 +9,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import com.createsongs.data.songFrom
+import com.createsongs.smart.parseSong
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -18,9 +26,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.createsongs.data.Song
 import com.createsongs.data.newId
+import com.createsongs.smart.preetiToUnicode
 
 private sealed class LibrarySheet {
     data object New : LibrarySheet()
+    data object Voice : LibrarySheet()
+    data object Menu : LibrarySheet()
     data object Import : LibrarySheet()
     data class Rename(val song: Song) : LibrarySheet()
     data class Delete(val song: Song) : LibrarySheet()
@@ -33,7 +44,6 @@ fun LibraryScreen(app: AppState) {
     val repo = app.repo
     var sheet by remember { mutableStateOf<LibrarySheet?>(null) }
     var search by remember { mutableStateOf<String?>(null) }
-    var sortMenu by remember { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
     var rowMenu by remember { mutableStateOf<String?>(null) }
     var collection by remember { mutableStateOf<String?>(null) }
@@ -57,6 +67,8 @@ fun LibraryScreen(app: AppState) {
         }
 
     var busy by remember { mutableStateOf(false) }
+    /** For old Nepali documents typed in the Preeti font. */
+    var preeti by remember { mutableStateOf(false) }
     fun finished(added: List<Song>, fromPicture: Boolean, error: String?) {
         busy = false
         failure = error
@@ -73,7 +85,7 @@ fun LibraryScreen(app: AppState) {
     }
     fun imported(name: String, content: ByteArray) {
         busy = true
-        app.readFile(name, content, ::finished)
+        app.readFile(name, content, ::finished) { if (preeti) preetiToUnicode(it) else it }
     }
     fun photographed(images: List<ByteArray>) {
         if (images.isEmpty()) return
@@ -83,102 +95,123 @@ fun LibraryScreen(app: AppState) {
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clickable { sheet = LibrarySheet.Collections }, verticalAlignment = Alignment.CenterVertically) {
-                    T("☰", size = 18.sp)
-                    T(collection ?: "All songs", Modifier.padding(start = 12.dp), size = 17.sp, weight = FontWeight.Bold, maxLines = 1)
-                }
+            // Top bar
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                app.onExit?.let { exit -> IconButton(Glyph.Back, onClick = exit) }
+                IconButton(Glyph.Menu) { sheet = LibrarySheet.Menu }
+                Spacer(Modifier.weight(1f))
                 IconButton(Glyph.Search) { search = if (search == null) "" else null }
-                Box {
-                    IconButton(Glyph.More) { sortMenu = true }
-                    if (sortMenu) Menu({ sortMenu = false }) {
-                        MenuItem("Sort by last edited") { repo.setDisplay(repo.display.copy(sortByTitle = false)); sortMenu = false }
-                        MenuItem("Sort by title") { repo.setDisplay(repo.display.copy(sortByTitle = true)); sortMenu = false }
-                        MenuItem("Perform these songs") {
-                            sortMenu = false
-                            if (songs.isNotEmpty()) app.screen = Screen.Perform(songs.map { it.id }, 0)
-                        }
-                        MenuItem("Download all songs") {
-                            sortMenu = false
-                            if (repo.songs.isNotEmpty()) app.downloadSongs(repo.songs)
-                        }
-                    }
-                }
+                Spacer(Modifier.width(6.dp))
                 Box {
                     Box(
-                        Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(Palette.blue).clickable { addMenu = true },
+                        Modifier.size(36.dp).clip(CircleShape).background(Palette.accent).clickable { addMenu = true },
                         Alignment.Center,
                     ) { Icon(Glyph.Plus, Color.White, 16.dp) }
                     if (addMenu) Menu({ addMenu = false }) {
                         MenuItem("New song") { addMenu = false; sheet = LibrarySheet.New }
                         MenuItem("Import songs") { addMenu = false; failure = null; sheet = LibrarySheet.Import }
+                        MenuItem("Voice to lyrics") { addMenu = false; sheet = LibrarySheet.Voice }
                     }
                 }
             }
+            T(collection ?: "All songs", Modifier.padding(start = 18.dp, top = 6.dp, bottom = 12.dp), size = 30.sp, weight = FontWeight.Bold, maxLines = 1)
             if (search != null) {
-                Input(search.orEmpty(), { search = it }, "Search songs", Modifier.padding(horizontal = 16.dp))
+                Input(search.orEmpty(), { search = it }, "Search songs", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
 
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            val card = RoundedCornerShape(18.dp)
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 if (repo.songs.isEmpty()) {
-                    Column(Modifier.fillMaxWidth().padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(Palette.blueSoft),
-                            Alignment.Center,
-                        ) { Icon(Glyph.Note, Palette.blue, 20.dp) }
-                        Spacer(Modifier.height(16.dp))
-                        T("Write your first song", size = 17.sp, weight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(20.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Btn("New song", filled = true, glyph = Glyph.Plus) { sheet = LibrarySheet.New }
-                            Btn("Import songs") { failure = null; sheet = LibrarySheet.Import }
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(card).background(Palette.card)
+                                .border(1.dp, Palette.line, card).padding(18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Emblem(160.dp)
+                            T("Write your first song", size = 22.sp, weight = FontWeight.Bold)
+                            BasicText(
+                                "Draft lyrics, build chord sheets, or hum a melody",
+                                Modifier.padding(top = 6.dp, bottom = 16.dp),
+                                TextStyle(color = Palette.muted, fontSize = 14.sp, textAlign = TextAlign.Center),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Btn("New song", filled = true, glyph = Glyph.Plus) { sheet = LibrarySheet.New }
+                                Btn("Import songs") { failure = null; sheet = LibrarySheet.Import }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            VoiceRow { sheet = LibrarySheet.Voice }
                         }
                     }
                 } else {
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        items(songs, key = { it.id }) { song ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable { app.screen = Screen.View(song.id) }
-                                    .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    T(song.title, size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
-                                    val draft = if (repo.draft(song.id) != null) " · Unsaved changes" else ""
-                                    T(timeAgo(song.updatedAt) + draft, size = 12.sp, color = Palette.muted)
-                                }
-                                Box {
-                                    IconButton(Glyph.More, Palette.muted) { rowMenu = song.id }
-                                    if (rowMenu == song.id) Menu({ rowMenu = null }, 220.dp) {
-                                        MenuItem("Perform") {
-                                            rowMenu = null
-                                            app.screen = Screen.Perform(songs.map { it.id }, songs.indexOf(song))
-                                        }
-                                        MenuItem("Print / Download…") { rowMenu = null; sheet = LibrarySheet.Use(Tool.Export, song) }
-                                        MenuItem("Add to collection…") { rowMenu = null; sheet = LibrarySheet.Use(Tool.Collections, song) }
-                                        MenuItem("Rename") { rowMenu = null; sheet = LibrarySheet.Rename(song) }
-                                        MenuItem("Make a copy") {
-                                            rowMenu = null
-                                            repo.save(song.copy(id = newId(), title = "${song.title} copy"))
-                                        }
-                                        MenuItem("Delete song", Palette.red) { rowMenu = null; sheet = LibrarySheet.Delete(song) }
+                    items(songs, key = { it.id }) { song ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).clip(card).background(Palette.card)
+                                .border(1.dp, Palette.line, card).clickable { app.screen = Screen.View(song.id) }
+                                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                T(song.title, size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1)
+                                val draft = if (repo.draft(song.id) != null) " · Unsaved changes" else ""
+                                T(timeAgo(song.updatedAt) + draft, size = 12.sp, color = Palette.muted)
+                            }
+                            Box {
+                                IconButton(Glyph.More, Palette.muted) { rowMenu = song.id }
+                                if (rowMenu == song.id) Menu({ rowMenu = null }, 220.dp) {
+                                    MenuItem("Perform") {
+                                        rowMenu = null
+                                        app.screen = Screen.Perform(songs.map { it.id }, songs.indexOf(song))
                                     }
+                                    MenuItem("Print / Download…") { rowMenu = null; sheet = LibrarySheet.Use(Tool.Export, song) }
+                                    MenuItem("Add to collection…") { rowMenu = null; sheet = LibrarySheet.Use(Tool.Collections, song) }
+                                    MenuItem("Rename") { rowMenu = null; sheet = LibrarySheet.Rename(song) }
+                                    MenuItem("Make a copy") {
+                                        rowMenu = null
+                                        repo.save(song.copy(id = newId(), title = "${song.title} copy"))
+                                    }
+                                    MenuItem("Delete song", Palette.red) { rowMenu = null; sheet = LibrarySheet.Delete(song) }
                                 }
                             }
                         }
                     }
+                    item { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { VoiceRow { sheet = LibrarySheet.Voice } } }
                 }
-            }
-
-            // The "Create Songs" tab.
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.line))
-            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Glyph.Note, Palette.blue)
-                T("Create Songs", size = 12.sp, color = Palette.blue, weight = FontWeight.SemiBold)
+                item { Spacer(Modifier.height(80.dp)) }
             }
         }
 
+        // Floating "Create Songs" pill
+        Row(
+            Modifier.align(Alignment.BottomEnd).padding(16.dp).shadow(6.dp, CircleShape).clip(CircleShape)
+                .background(Palette.surface).border(1.dp, Palette.line, CircleShape)
+                .clickable { sheet = LibrarySheet.New }.padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Glyph.Wave, Palette.accent)
+            T("Create Songs", Modifier.padding(start = 8.dp), size = 14.sp, weight = FontWeight.SemiBold, color = Palette.brown)
+        }
+
         when (val open = sheet) {
+            LibrarySheet.Voice -> VoiceSheet(app, null, { sheet = null }) { text ->
+                val song = songFrom(parseSong(text), "Voice song")
+                repo.save(song)
+                sheet = null
+                app.screen = Screen.View(song.id)
+            }
+            LibrarySheet.Menu -> Sheet("Library", { sheet = null }) {
+                MenuItem("Collections") { sheet = LibrarySheet.Collections }
+                MenuItem("Sort by last edited") { repo.setDisplay(repo.display.copy(sortByTitle = false)); sheet = null }
+                MenuItem("Sort by title") { repo.setDisplay(repo.display.copy(sortByTitle = true)); sheet = null }
+                MenuItem("Perform these songs") {
+                    sheet = null
+                    if (songs.isNotEmpty()) app.screen = Screen.Perform(songs.map { it.id }, 0)
+                }
+                MenuItem("Download all songs") {
+                    sheet = null
+                    if (repo.songs.isNotEmpty()) app.downloadSongs(repo.songs)
+                }
+            }
             LibrarySheet.New -> Sheet("New song", { sheet = null }) {
                 NameForm("", "Untitled song", "Create song", { sheet = null }) { name ->
                     val song = Song(title = name.ifBlank { "Untitled song" })
@@ -192,6 +225,7 @@ fun LibraryScreen(app: AppState) {
                 T("Works offline. Choose several screenshots together for a long song.", size = 13.sp, color = Palette.muted)
                 failure?.let { T(it, size = 13.sp, color = Palette.red) }
                 Spacer(Modifier.height(12.dp))
+                Toggle("Text or PDF uses the Preeti Nepali font", preeti) { preeti = it }
                 Btn("Photos or screenshots", Modifier.fillMaxWidth(), filled = true) {
                     if (!busy) app.platform.pickImages(::photographed)
                 }
@@ -262,4 +296,18 @@ fun NameForm(initial: String, placeholder: String, action: String, onCancel: () 
     Btn(action, Modifier.fillMaxWidth(), filled = true) { onDone(name.trim()) }
     Spacer(Modifier.height(8.dp))
     Btn("Cancel", Modifier.fillMaxWidth(), onClick = onCancel)
+}
+
+@Composable
+private fun VoiceRow(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(Palette.surface).border(1.dp, Palette.line, shape)
+            .clickable(onClick = onClick).padding(14.dp),
+        Arrangement.Center,
+        Alignment.CenterVertically,
+    ) {
+        Icon(Glyph.Mic, Palette.accent)
+        T("Convert voice recording to lyrics", Modifier.padding(start = 10.dp), size = 14.sp)
+    }
 }

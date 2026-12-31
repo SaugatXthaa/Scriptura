@@ -28,6 +28,7 @@ import platform.Foundation.*
 import platform.PDFKit.*
 import platform.PhotosUI.*
 import platform.UIKit.*
+import platform.Speech.*
 import platform.UniformTypeIdentifiers.UTTypeItem
 import platform.Vision.*
 import platform.darwin.NSObject
@@ -382,11 +383,120 @@ private class PickerDelegate(val onPicked: (String, ByteArray) -> Unit) : NSObje
     }
 }
 
+/** Apple's speech recognition, kept on the device, with the same audio used for pitches. */
+private class Dictation {
+    private var engine: AVAudioEngine? = null
+    private var speech: SFSpeechRecognizer? = null
+    private var request: SFSpeechAudioBufferRecognitionRequest? = null
+    private var task: SFSpeechRecognitionTask? = null
+    private var listener: DictationListener? = null
+    private var errors = 0
+
+    fun start(language: String, listener: DictationListener) {
+        stop()
+        this.listener = listener
+        SFSpeechRecognizer.requestAuthorization { status ->
+            onMain {
+                if (this.listener !== listener) return@onMain
+                if (status != SFSpeechRecognizerAuthorizationStatus.SFSpeechRecognizerAuthorizationStatusAuthorized) {
+                    listener.failed("Speech recognition is off. Allow it in Settings.")
+                    return@onMain
+                }
+                AVAudioSession.sharedInstance().requestRecordPermission { allowed ->
+                    onMain {
+                        if (this.listener !== listener) return@onMain
+                        if (allowed) begin(language) else listener.failed("Microphone access is off. Allow it in Settings.")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun begin(language: String) {
+        val recognizer = SFSpeechRecognizer(locale = NSLocale(localeIdentifier = language))
+        if (!recognizer.supportsOnDeviceRecognition) {
+            listener?.failed("This iPhone has no offline speech recognition for this language.")
+            return
+        }
+        speech = recognizer
+        val session = AVAudioSession.sharedInstance()
+        session.setCategory(AVAudioSessionCategoryPlayAndRecord, AVAudioSessionCategoryOptionDefaultToSpeaker, null)
+        session.setActive(true, error = null)
+        val next = AVAudioEngine()
+        val input = next.inputNode
+        val format = input.outputFormatForBus(0u)
+        if (format.sampleRate <= 0.0) {
+            listener?.failed("No microphone is available.")
+            return
+        }
+        listen()
+        val rate = format.sampleRate.toInt()
+        input.installTapOnBus(0u, 4096u, format) { buffer, _ ->
+            if (buffer != null) {
+                request?.appendAudioPCMBuffer(buffer)
+                val channel = buffer.floatChannelData?.get(0)
+                if (channel != null) {
+                    val count = minOf(buffer.frameLength.toInt(), 4096)
+                    val samples = FloatArray(count) { channel[it] }
+                    onMain { listener?.samples(samples, rate) }
+                }
+            }
+        }
+        next.prepare()
+        next.startAndReturnError(null)
+        engine = next
+    }
+
+    private fun listen() {
+        val recognizer = speech ?: return
+        val next = SFSpeechAudioBufferRecognitionRequest()
+        next.requiresOnDeviceRecognition = true
+        next.shouldReportPartialResults = true
+        request = next
+        task = recognizer.recognitionTaskWithRequest(next) { result, error ->
+            onMain {
+                if (request !== next) return@onMain
+                if (result != null) {
+                    errors = 0
+                    val text = result.bestTranscription.formattedString
+                    if (result.isFinal()) {
+                        listener?.phrase(text)
+                        listen()
+                    } else {
+                        listener?.partial(text)
+                    }
+                } else if (error != null) {
+                    // Silence ends a task with an error; give up only if it keeps failing.
+                    if (++errors <= 3) listen() else listener?.failed(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    fun finishPhrase() {
+        request?.endAudio()
+    }
+
+    fun stop() {
+        listener = null
+        errors = 0
+        task?.cancel()
+        task = null
+        request = null
+        val current = engine ?: return
+        engine = null
+        current.inputNode.removeTapOnBus(0u)
+        current.stop()
+        AVAudioSession.sharedInstance().setCategory(AVAudioSessionCategoryPlayback, error = null)
+    }
+}
+
 private class IosPlatform : Platform {
     override val files: FileStore = IosFiles()
     override val audio: AudioOut = IosAudio()
     override val measure: Measure = iosMeasure
     private val microphone = Microphone(documentsDirectory())
+    private val dictation = Dictation()
 
     /** UIKit holds delegates weakly, so keep a reference. */
     private var delegate: PickerDelegate? = null
@@ -467,6 +577,10 @@ private class IosPlatform : Platform {
             onMain { onResult(words) }
         }
     }
+
+    override fun startDictation(language: String, listener: DictationListener) = dictation.start(language, listener)
+    override fun finishPhrase() = dictation.finishPhrase()
+    override fun stopDictation() = dictation.stop()
 
     override fun words(): List<String> = wordList
 }

@@ -1,6 +1,9 @@
 package com.createsongs.smart
 
+import com.createsongs.theory.clusterStart
+import com.createsongs.theory.fixVisualMatra
 import com.createsongs.theory.isChordLine
+import com.createsongs.theory.isMark
 import com.createsongs.theory.tokens
 import kotlin.math.roundToInt
 
@@ -45,7 +48,8 @@ private fun rows(glyphs: List<PdfGlyph>, cell: Float): List<Row> {
         var end = margin
         for (glyph in group.sortedBy { it.x }) {
             val gap = glyph.x - end
-            if (gap > cell * .3f) {
+            // Never split a Nepali syllable with a space.
+            if (gap > cell * .3f && !isMark(glyph.text.first())) {
                 val count = maxOf(1, (gap / cell).roundToInt())
                 repeat(count) { i ->
                     text.append(' ')
@@ -80,6 +84,7 @@ private fun align(chords: Row, lyric: Row, cell: Float): String {
     for (token in tokens(chords.text)) {
         val x = chords.left[token.start]
         var column = lyric.right.indexOfFirst { it > x + cell * .25f }
+        if (column > 0) column = clusterStart(lyric.text, column)
         if (column < 0) column = lyric.text.length + maxOf(0, ((x - (lyric.right.lastOrNull() ?: x)) / cell).roundToInt())
         if (out.isNotEmpty()) column = maxOf(column, out.length + 1)
         while (out.length < column) out.append(' ')
@@ -117,5 +122,5 @@ fun pdfText(glyphs: List<PdfGlyph>): String {
             output.append('\n')
         }
     }
-    return output.toString().trim('\n')
+    return fixVisualMatra(output.toString().trim('\n'))
 }

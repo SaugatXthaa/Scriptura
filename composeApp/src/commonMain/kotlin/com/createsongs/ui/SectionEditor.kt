@@ -13,6 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -91,9 +94,6 @@ fun SectionEditor(
     focusTarget: FocusTarget?,
     onCursor: (Int) -> Unit,
     onText: (String) -> Unit,
-    /** Add a block at the cursor line: [label] null means a tab block. */
-    onSplit: (before: String, after: String, label: String?) -> Unit,
-    onCustom: (before: String, after: String) -> Unit,
     /** Text holding chords, headings or tabs was pasted between [before] and [after]. */
     onPaste: (before: String, pasted: String, after: String) -> Unit,
 ) {
@@ -109,7 +109,6 @@ fun SectionEditor(
     var tapped by remember { mutableStateOf<Chord?>(null) }
     var variant by remember { mutableStateOf(0) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    var typeMenu by remember { mutableStateOf(false) }
     val requester = remember { FocusRequester() }
     val scroll = rememberScrollState()
 
@@ -125,8 +124,6 @@ fun SectionEditor(
     val lineStart = if (cursor == 0) 0 else text.lastIndexOf('\n', cursor - 1) + 1
     val lineEnd = text.indexOf('\n', cursor).let { if (it < 0) text.length else it }
     val line = text.substring(lineStart, lineEnd)
-    val before = text.substring(0, lineStart).trimEnd('\n')
-    val after = text.substring(lineEnd).trimStart('\n')
 
     val fontSize = when (display.textSize) {
         TextSize.Small -> 13.sp
@@ -160,7 +157,6 @@ fun SectionEditor(
         if (textChanged) {
             typing = true
             tapped = null
-            typeMenu = false
             onText(next.text)
         } else if (moved) {
             typing = false
@@ -173,7 +169,15 @@ fun SectionEditor(
         }
     }
 
-    Row(Modifier.fillMaxWidth()) {
+    Row(
+        Modifier.fillMaxWidth().drawBehind {
+            val current = layout
+            if (focused && current != null) {
+                val rect = current.getCursorRect(cursor.coerceAtMost(current.layoutInput.text.length))
+                drawRect(Palette.chip.copy(alpha = .6f), Offset(0f, rect.top), Size(size.width, rect.height))
+            }
+        },
+    ) {
         // Syllable counts, beside each lyric line.
         Box(Modifier.width(30.dp)) {
             val result = layout
@@ -227,16 +231,27 @@ fun SectionEditor(
                 if (suggestions != null) {
                     val (token, options) = suggestions
                     Floating(IntOffset(x, below)) {
-                        Column(Modifier.width(96.dp)) {
+                        Column(Modifier.width(176.dp).padding(5.dp)) {
                             options.forEachIndexed { i, option ->
-                                Box(
-                                    Modifier.fillMaxWidth().background(if (i == 0) Palette.blue else Color.White)
+                                val first = i == 0
+                                val selected = if (Palette.isDark) Palette.accent else Palette.accentSoft
+                                Row(
+                                    Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(7.dp))
+                                        .background(if (first) selected else Color.Transparent)
                                         .clickable {
                                             val next = text.replaceRange(lineStart + token.start, lineStart + token.end, option)
                                             change(TextFieldValue(next, TextRange(lineStart + token.start + option.length)))
                                             typing = false
-                                        }.padding(horizontal = 10.dp, vertical = 7.dp),
-                                ) { T(option, size = 13.sp, mono = true, color = if (i == 0) Color.White else Palette.ink) }
+                                        }.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    T(option, Modifier.weight(1f), size = 15.sp, color = if (first && Palette.isDark) Color.White else Palette.ink)
+                                    val preview = Chord.parse(option)
+                                    if (preview != null && song.instrument != Instrument.Piano) {
+                                        ChordDiagram(preview, song.instrument, song.tuning, 28.dp, numbers = false)
+                                    }
+                                }
+                                if (i < options.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.line))
                             }
                         }
                     }
@@ -261,30 +276,6 @@ fun SectionEditor(
                         }
                     }
                 }
-
-                if (line.isBlank()) {
-                    val top = rect.top.toInt() - with(density) { 6.dp.roundToPx() }
-                    Popup(Alignment.TopEnd, IntOffset(0, top), null, PopupProperties(focusable = false)) {
-                        Column(horizontalAlignment = Alignment.End) {
-                            Card {
-                                Row {
-                                    Box(Modifier.clickable { typeMenu = !typeMenu }.padding(10.dp)) { T("Section", size = 12.sp) }
-                                    Box(Modifier.clickable { onSplit(before, after, null) }.padding(10.dp)) { T("Tab block", size = 12.sp) }
-                                }
-                            }
-                            if (typeMenu) {
-                                Card {
-                                    Column(Modifier.width(150.dp).padding(4.dp)) {
-                                        SECTION_TYPES.forEach { type ->
-                                            MenuItem(type) { typeMenu = false; onSplit(before, after, type) }
-                                        }
-                                        MenuItem("Custom…") { typeMenu = false; onCustom(before, after) }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -294,7 +285,7 @@ fun SectionEditor(
 private fun Card(content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
     Box(
-        Modifier.padding(4.dp).shadow(6.dp, shape).clip(shape).background(Color.White).border(1.dp, Palette.line, shape),
+        Modifier.padding(4.dp).shadow(6.dp, shape).clip(shape).background(Palette.surface).border(1.dp, Palette.line, shape),
     ) { content() }
 }
 

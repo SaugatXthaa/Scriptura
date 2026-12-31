@@ -73,6 +73,7 @@ import com.scriptura.metropulse.core.copyToClipboard
 import com.scriptura.metropulse.core.shareText
 import com.scriptura.metropulse.core.crossRefsFor
 import com.scriptura.metropulse.core.scripturaTheme
+import com.scriptura.metropulse.ui.SvDualVerseIcon
 
 /* Bible tab — port of the web reader (u7 + WH picker):
  * top book/chapter pill, translation picker, single/side-by-side toggle,
@@ -382,9 +383,13 @@ fun BibleScreen(
                         }
                     }
                 }
-                // single / side-by-side toggle (web: ghost icon button)
+                // single / side-by-side toggle (web: ghost icon button).
+                // v1.70.0 (user request): the DUAL VERSE logo marks the dual
+                // bible verse mode — the same two-facing-pages icon that the
+                // pill bar used to carry; the single state keeps the bible
+                // (open book) logo
                 ScIconButton(
-                    { m2, c2 -> if (sideBySide) ScLyricsIcon(m2, c2) else ScBibleIcon(m2, c2) },
+                    { m2, c2 -> if (sideBySide) SvDualVerseIcon(m2, c2) else ScBibleIcon(m2, c2) },
                     {
                         sideBySide = !sideBySide
                         showChapters = false; showVerses = false

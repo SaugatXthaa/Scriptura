@@ -46,7 +46,7 @@ private fun DrawScope.centered(measurer: TextMeasurer, text: String, center: Off
 }
 
 @Composable
-fun ChordDiagram(chord: Chord, instrument: Instrument, tuning: String, width: Dp, variant: Int = 0) {
+fun ChordDiagram(chord: Chord, instrument: Instrument, tuning: String, width: Dp, variant: Int = 0, numbers: Boolean = true) {
     if (instrument == Instrument.Piano) {
         Keyboard(chord, width)
         return
@@ -56,12 +56,12 @@ fun ChordDiagram(chord: Chord, instrument: Instrument, tuning: String, width: Dp
     if (voicing == null) {
         T("No shape", size = 12.sp, color = Palette.muted)
     } else {
-        Fretboard(voicing, width)
+        Fretboard(voicing, width, numbers)
     }
 }
 
 @Composable
-private fun Fretboard(voicing: Voicing, width: Dp) {
+private fun Fretboard(voicing: Voicing, width: Dp, numbers: Boolean) {
     val measurer = rememberTextMeasurer()
     Canvas(Modifier.size(width, width * 1.15f)) {
         val strings = voicing.frets.size
@@ -79,20 +79,20 @@ private fun Fretboard(voicing: Voicing, width: Dp) {
 
         for (i in 0..5) {
             val fy = top + fretHeight * i
-            drawLine(Color(0xFFD5D5D5), Offset(left, fy), Offset(left + boardWidth, fy), hair * 2)
+            drawLine(Palette.line, Offset(left, fy), Offset(left + boardWidth, fy), hair * 2)
         }
-        for (s in 0 until strings) drawLine(Palette.dark, Offset(x(s), top), Offset(x(s), top + boardHeight), hair)
-        if (base == 1) drawLine(Palette.dark, Offset(left, top), Offset(left + boardWidth, top), hair * 3)
-        centered(measurer, "$base", Offset(left * .35f, top + fretHeight * .5f), Palette.ink, size.width * .1f)
+        for (s in 0 until strings) drawLine(Palette.ink, Offset(x(s), top), Offset(x(s), top + boardHeight), hair)
+        if (base == 1) drawLine(Palette.ink, Offset(left, top), Offset(left + boardWidth, top), hair * 3)
+        if (numbers) centered(measurer, "$base", Offset(left * .35f, top + fretHeight * .5f), Palette.ink, size.width * .1f)
 
         val radius = minOf(gap, fretHeight) * .43f
         voicing.frets.forEachIndexed { s, fret ->
             val above = Offset(x(s), top * .45f)
-            if (fret == 0) drawCircle(Palette.dark, radius * .65f, above, style = Stroke(hair * 1.3f))
+            if (fret == 0) drawCircle(Palette.ink, radius * .65f, above, style = Stroke(hair * 1.3f))
             if (fret < 0) {
                 val r = radius * .65f
-                drawLine(Palette.dark, above + Offset(-r, -r), above + Offset(r, r), hair * 1.3f)
-                drawLine(Palette.dark, above + Offset(r, -r), above + Offset(-r, r), hair * 1.3f)
+                drawLine(Palette.ink, above + Offset(-r, -r), above + Offset(r, r), hair * 1.3f)
+                drawLine(Palette.ink, above + Offset(r, -r), above + Offset(-r, r), hair * 1.3f)
             }
         }
         // A finger used on several strings of one fret is a barre.
@@ -100,7 +100,7 @@ private fun Fretboard(voicing: Voicing, width: Dp) {
         if (barred.size > 1) {
             val fy = y(voicing.frets[barred.first()])
             drawRoundRect(
-                Palette.dark,
+                Palette.ink,
                 Offset(x(barred.first()) - radius, fy - radius),
                 Size(x(barred.last()) - x(barred.first()) + radius * 2, radius * 2),
                 CornerRadius(radius),
@@ -108,9 +108,9 @@ private fun Fretboard(voicing: Voicing, width: Dp) {
         }
         voicing.frets.forEachIndexed { s, fret ->
             if (fret > 0) {
-                drawCircle(Palette.dark, radius, Offset(x(s), y(fret)))
+                drawCircle(Palette.ink, radius, Offset(x(s), y(fret)))
                 val finger = voicing.fingers[s]
-                if (finger > 0) centered(measurer, "$finger", Offset(x(s), y(fret)), Color.White, radius * 1.3f)
+                if (numbers && finger > 0) centered(measurer, "$finger", Offset(x(s), y(fret)), Palette.bg, radius * 1.3f)
             }
         }
     }
@@ -133,14 +133,14 @@ private fun Keyboard(chord: Chord, width: Dp) {
             for (i in 0 until 14) {
                 val key = whites[i % 7] + 12 * (i / 7)
                 if (key in pressed) drawRect(Palette.blueSoft, Offset(w * i, 0f), Size(w, size.height))
-                drawRect(Palette.dark, Offset(w * i, 0f), Size(w, size.height), style = Stroke(1.dp.toPx()))
+                drawRect(Palette.ink, Offset(w * i, 0f), Size(w, size.height), style = Stroke(1.dp.toPx()))
                 if (key in pressed) drawCircle(Palette.blue, w * .28f, Offset(w * (i + .5f), size.height * .82f))
             }
             for (i in 0 until 14) {
                 if (i % 7 == 2 || i % 7 == 6) continue
                 val key = whites[i % 7] + 1 + 12 * (i / 7)
                 val x = w * (i + .68f)
-                drawRect(if (key in pressed) Palette.blue else Palette.dark, Offset(x, 0f), Size(w * .64f, size.height * .6f))
+                drawRect(if (key in pressed) Palette.blue else Palette.ink, Offset(x, 0f), Size(w * .64f, size.height * .6f))
             }
         }
         T(chord.notes.joinToString("  ") { it.name }, size = 10.sp, color = Palette.muted)
@@ -186,14 +186,14 @@ fun TabGrid(
     tab: Block.Tab,
     beatsPerBar: Int,
     cursor: Pair<Int, Int>?,
-    colors: TabColors = TabColors.Light,
+    colors: TabColors = themedTabColors(),
     onTap: (column: Int, string: Int) -> Unit,
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val strings = tab.strings.size
     val label = 24.dp
-    val column = if (cursor != null) 44.dp else 40.dp
+    val column = if (cursor != null) 58.dp else 54.dp
     val row = if (cursor != null) 30.dp else 22.dp
     // Editing shows every column; reading stops shortly after the last note.
     val last = if (cursor != null) tab.columns.lastIndex
@@ -242,4 +242,11 @@ fun TabGrid(
             }
         }
     }
+}
+
+/** The staff colours for the current theme. */
+fun themedTabColors(): TabColors = if (Palette.isDark) {
+    TabColors.Dark.copy(stage = 0xFF1F1A17, showBars = true, bar = 0xFF5A504A)
+} else {
+    TabColors.Light.copy(stage = 0xFFFCF9F6, active = 0xFFE8593B)
 }

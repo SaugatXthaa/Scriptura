@@ -1,6 +1,7 @@
 package com.createsongs.smart
 
 import com.createsongs.theory.Chord
+import com.createsongs.theory.clusters
 import com.createsongs.theory.tokens
 
 /**
@@ -26,9 +27,11 @@ fun ocrGlyphs(words: List<OcrWord>): List<PdfGlyph> =
         val slope = median(page.filter { it.width > it.height * 2 }.map { it.slope })
         val height = median(page.map { it.height })
         page.flatMap { word ->
-            val step = word.width / word.text.length
+            // One slot per written unit, so Nepali vowel signs stay with their letter.
+            val units = clusters(word.text)
+            val step = word.width / units.size
             val y = word.y - slope * word.x
-            word.text.mapIndexed { i, c -> PdfGlyph(word.page, word.x + step * i, y, step, height, c.toString()) }
+            units.mapIndexed { i, unit -> PdfGlyph(word.page, word.x + step * i, y, step, height, unit) }
         }
     }
 

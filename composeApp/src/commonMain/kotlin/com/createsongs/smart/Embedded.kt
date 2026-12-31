@@ -2,6 +2,8 @@ package com.createsongs.smart
 
 import com.createsongs.theory.Chord
 import com.createsongs.theory.isChordLine
+import com.createsongs.theory.isDevanagari
+import com.createsongs.theory.isMark
 import com.createsongs.theory.plainChord
 
 /*
@@ -38,6 +40,8 @@ private fun isChordAt(line: String, range: IntRange): Boolean {
     if (word.length > 2 && word.all { it.isUpperCase() }) return false
 
     if (before != null && !before.isWhitespace()) return true
+    // A Latin capital stuck to Nepali text can only be a chord.
+    if (after != null && isDevanagari(after)) return true
     if (found.any { it in MARKS || it == '/' || it == '#' || it.isDigit() }) return true
     // "A day" is a word; "D  I don't" is a chord standing before the line.
     if (found == "A" && after == ' ' && line.getOrNull(range.last + 2)?.isLowerCase() == true) return false
@@ -63,7 +67,8 @@ private fun skip(line: String): Boolean =
     '[' in line || isTabLine(line) || isChordLine(line) || isHeading(line)
 
 private fun isInsideWord(line: String, range: IntRange): Boolean =
-    line.getOrNull(range.first - 1)?.let { it.isLetter() } == true
+    line.getOrNull(range.first - 1)?.let { it.isLetter() || isMark(it) } == true ||
+        line.getOrNull(range.last + 1)?.let(::isDevanagari) == true
 
 /** True when several chords are stuck inside words. */
 fun hasEmbeddedChords(lines: List<String>): Boolean {

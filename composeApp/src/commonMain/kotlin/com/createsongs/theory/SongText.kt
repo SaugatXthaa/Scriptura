@@ -43,6 +43,7 @@ fun transposeText(text: String, semitones: Int, preferFlats: Boolean? = null): S
 private val VOWELS = Regex("[aeiouy]+")
 
 fun syllables(line: String): Int = tokens(line.lowercase()).sumOf { token ->
+    if (token.text.any(::isDevanagari)) return@sumOf devanagariSyllables(token.text)
     val word = token.text.filter { it.isLetter() }
     if (word.isEmpty()) return@sumOf 0
     var count = VOWELS.findAll(word).count()
@@ -52,10 +53,12 @@ fun syllables(line: String): Int = tokens(line.lowercase()).sumOf { token ->
 
 /** Rough spelling-based rhyme key: from the last vowel group of the last word. */
 fun rhymeKey(line: String): String? {
+    val last = tokens(line).lastOrNull()?.text?.filter { it.isLetter() || isMark(it) }
+    if (last != null && last.any(::isDevanagari)) return clusters(last).takeLast(1).joinToString("")
     var word = tokens(line.lowercase()).lastOrNull()?.text?.filter { it.isLetter() } ?: return null
     if (word.length > 2 && word.endsWith("e")) word = word.dropLast(1)
-    val last = VOWELS.findAll(word).lastOrNull() ?: return null
-    return word.substring(last.range.first)
+    val vowel = VOWELS.findAll(word).lastOrNull() ?: return null
+    return word.substring(vowel.range.first)
 }
 
 private val PREFIX = Regex("^[A-Ga-g](#|b)?(m|ma|maj|maj7|m7|mi|min|d|di|dim|a|au|aug|s|su|sus|sus2|sus4|ad|add|add9|7|6|9)?$")

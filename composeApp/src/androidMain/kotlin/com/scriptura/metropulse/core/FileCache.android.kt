@@ -7,33 +7,44 @@ import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/* Android file cache under cacheDir. */
+/* Android PERSISTENT file store under filesDir.
+
+ * v1.70.0 (user request: "save created and saved songs and lyrics stays in
+ * local storage until user deletes ... all saved songs and lyrics and tabs
+ * stays in used local storage"): this store used to live in cacheDir, which
+ * the OS may PURGE AT ANY TIME — downloaded bible chapters, song packs and
+ * audio recordings would silently vanish and offline reading broke.
+ * Everything now persists in filesDir (the same persistent root the
+ * CreateSongs store already uses): downloaded once, available offline
+ * FOREVER until the user deletes it. The names are app-namespaced
+ * (bible2_ / song_ / audio_ / crossref_ prefixes), so they cannot collide
+ * with the song files. */
 
 actual fun cacheReadFile(name: String): String? = runCatching {
-    val f = File(AppContext.get().cacheDir, name)
+    val f = File(AppContext.get().filesDir, name)
     if (f.exists()) f.readText() else null
 }.getOrNull()
 
 actual fun cacheWriteFile(name: String, content: String) {
     runCatching {
-        File(AppContext.get().cacheDir, name).writeText(content)
+        File(AppContext.get().filesDir, name).writeText(content)
     }
 }
 
 actual fun cacheDeleteFile(name: String) {
     runCatching {
-        File(AppContext.get().cacheDir, name).delete()
+        File(AppContext.get().filesDir, name).delete()
     }
 }
 
 /* ── binary cache (Audio Bible recordings) ─────────────────────────────── */
 
 actual fun cacheBinaryPath(name: String): String? = runCatching {
-    File(AppContext.get().cacheDir, name).absolutePath
+    File(AppContext.get().filesDir, name).absolutePath
 }.getOrNull()
 
 actual fun cacheFileExists(name: String): Boolean = runCatching {
-    val f = File(AppContext.get().cacheDir, name)
+    val f = File(AppContext.get().filesDir, name)
     f.exists() && f.length() > 0
 }.getOrNull() ?: false
 
@@ -43,8 +54,8 @@ actual suspend fun httpDownloadToFile(
     onProgress: (Float) -> Unit,
 ): Boolean = withContext(Dispatchers.IO) {
     runCatching {
-        val f = File(AppContext.get().cacheDir, name)
-        val tmp = File(AppContext.get().cacheDir, "$name.part")
+        val f = File(AppContext.get().filesDir, name)
+        val tmp = File(AppContext.get().filesDir, "$name.part")
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
         c.readTimeout = 60_000

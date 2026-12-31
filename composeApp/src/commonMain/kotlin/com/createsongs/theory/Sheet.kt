@@ -52,3 +52,35 @@ fun wrap(line: SheetLine, width: Int): List<SheetLine> {
     }
     return result
 }
+
+/**
+ * Like [wrap], but by measured width, so it is right for any script and font.
+ * [widthOf] gives the drawn width of a piece of the lyric.
+ */
+fun wrapMeasured(line: SheetLine, maxWidth: Float, widthOf: (String) -> Float): List<SheetLine> {
+    val length = maxOf(line.lyric.length, line.chords.maxOfOrNull { it.column + 1 } ?: 0)
+    val text = line.lyric.padEnd(length)
+    if (widthOf(text) <= maxWidth) return listOf(line)
+    val result = mutableListOf<SheetLine>()
+    var start = 0
+    while (start < text.length) {
+        var end = start
+        var next = start
+        while (next < text.length) {
+            next++
+            while (next < text.length && clusterStart(text, next) != next) next++
+            if (end > start && widthOf(text.substring(start, next)) > maxWidth) break
+            end = next
+        }
+        if (end < text.length) {
+            val space = text.lastIndexOf(' ', end - 1)
+            if (space > start) end = space + 1
+        }
+        val chords = line.chords
+            .filter { it.column >= start && (it.column < end || end >= text.length) }
+            .map { it.copy(column = it.column - start) }
+        result += SheetLine(text.substring(start, end).trimEnd(), chords)
+        start = end
+    }
+    return result
+}

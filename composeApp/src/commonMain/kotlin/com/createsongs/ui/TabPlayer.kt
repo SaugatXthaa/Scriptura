@@ -48,7 +48,8 @@ private fun time(seconds: Float): String {
 
 /** Full-screen playback: the tab scrolls past a fixed playhead. Tap the tab to play or pause. */
 @Composable
-fun TabPlayer(app: AppState, song: Song, tab: Block.Tab, onClose: () -> Unit) {
+fun TabPlayer(app: AppState, song: Song, tab: Block.Tab, onBpm: (Int) -> Unit, onClose: () -> Unit) {
+    var bpm by remember { mutableStateOf(song.bpm) }
     val total = (tab.columns.indexOfLast { !it.isEmpty } + 3).coerceIn(1, tab.columns.size)
     var position by remember { mutableStateOf(0f) } // in columns
     var playing by remember { mutableStateOf(false) }
@@ -72,10 +73,10 @@ fun TabPlayer(app: AppState, song: Song, tab: Block.Tab, onClose: () -> Unit) {
     LaunchedEffect(playing, run) {
         app.platform.audio.stop()
         if (!playing) return@LaunchedEffect
-        val step = samplesPerStep(song.bpm, speed)
+        val step = samplesPerStep(bpm, speed)
         val start = position
         val sound = withContext(Dispatchers.Default) {
-            val all = tabSound(tab, song.bpm, speed)
+            val all = tabSound(tab, bpm, speed)
             val from = (start * step).toInt().coerceIn(0, all.size - 1)
             all.copyOfRange(from, all.size)
         }
@@ -100,7 +101,7 @@ fun TabPlayer(app: AppState, song: Song, tab: Block.Tab, onClose: () -> Unit) {
     val struck = (position.toInt().coerceIn(0, total - 1) downTo 0).firstOrNull { !tab.columns[it].isEmpty }
     val cells = struck?.let { tab.columns[it].cells }.orEmpty()
     val frets = cells.filterNotNull().reversed().joinToString(" · ") { noteText(it) }
-    val columnSeconds = samplesPerStep(song.bpm, speed).toFloat() / SAMPLE_RATE
+    val columnSeconds = samplesPerStep(bpm, speed).toFloat() / SAMPLE_RATE
     val strings = tab.strings.size
 
     Column(Modifier.fillMaxSize().background(STAGE).clickable(none, null) {}) {
@@ -114,7 +115,7 @@ fun TabPlayer(app: AppState, song: Song, tab: Block.Tab, onClose: () -> Unit) {
         Spacer(Modifier.weight(.6f))
 
         val measurer = rememberTextMeasurer()
-        val column = 46.dp
+        val column = 60.dp
         val row = 34.dp
         Canvas(
             Modifier.fillMaxWidth().height(row * (strings + 2)).clipToBounds()
@@ -165,6 +166,20 @@ fun TabPlayer(app: AppState, song: Song, tab: Block.Tab, onClose: () -> Unit) {
             ) {
                 Box(Modifier.fillMaxWidth().height(3.dp).background(Color(TabColors.Dark.string)))
                 Box(Modifier.width(maxWidth * (position / total).coerceIn(0f, 1f)).height(3.dp).background(GOLD))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.Center, Alignment.CenterVertically) {
+                fun tempo(to: Int) {
+                    bpm = to.coerceIn(30, 300)
+                    onBpm(bpm)
+                    run++ // carry on from the same place at the new tempo
+                }
+                PlayerChip("− 5", false) { tempo(bpm - 5) }
+                Spacer(Modifier.width(8.dp))
+                PlayerChip("−", false) { tempo(bpm - 1) }
+                T("$bpm BPM", Modifier.padding(horizontal = 16.dp), size = 14.sp, color = CREAM, weight = FontWeight.Bold)
+                PlayerChip("+", false) { tempo(bpm + 1) }
+                Spacer(Modifier.width(8.dp))
+                PlayerChip("+ 5", false) { tempo(bpm + 5) }
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 listOf(.5f to "0.5×", .75f to "0.75×", 1f to "1×").forEach { (value, label) ->

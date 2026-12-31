@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,6 +36,8 @@ private class PadKey(val text: String, val on: Boolean = false, val press: () ->
 fun TabEditor(
     tab: Block.Tab,
     beatsPerBar: Int,
+    bpm: Int,
+    onBpm: (Int) -> Unit,
     onChange: (Block.Tab) -> Unit,
     onPlay: () -> Unit,
     onDelete: () -> Unit,
@@ -114,7 +115,7 @@ fun TabEditor(
     )
 
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().background(Color.White).clickable(none, null) {}) {
+    Column(Modifier.fillMaxSize().background(Palette.bg).clickable(none, null) {}) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             T("Edit tab", Modifier.weight(1f), weight = FontWeight.Bold)
             Box(Modifier.clickable { pasting = true }.padding(12.dp)) { T("Paste tab", color = Palette.blue, size = 14.sp) }
@@ -122,6 +123,7 @@ fun TabEditor(
             Btn("Done", filled = true, onClick = onDone)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.line))
+        Box(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) { Stepper("Tempo (BPM)", bpm, 30..300, onBpm) }
         Column(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 6.dp)) {
             TabGrid(tab, beatsPerBar, at to string) { c, s -> column = c; string = s; hint = null }
             val text = hint ?: caption(tab, at)
@@ -135,7 +137,7 @@ fun TabEditor(
                         val shape = RoundedCornerShape(7.dp)
                         Box(
                             Modifier.weight(1f).height(40.dp).clip(shape)
-                                .background(if (key.on) Palette.blueSoft else Color.White)
+                                .background(if (key.on) Palette.blueSoft else Palette.surface)
                                 .border(1.dp, if (key.on) Palette.blue else Palette.line, shape)
                                 .clickable(onClick = key.press),
                             Alignment.Center,

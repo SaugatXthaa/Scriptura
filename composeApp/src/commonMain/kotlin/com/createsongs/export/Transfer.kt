@@ -94,12 +94,18 @@ fun isImage(bytes: ByteArray): Boolean {
  * Reads any supported file: a PDF made by this app, a .csong file, ChordPro or
  * chords-over-lyrics text. Imported songs never replace existing ones.
  */
-fun importFile(name: String, bytes: ByteArray, readPdf: (ByteArray) -> List<PdfGlyph> = { emptyList() }): List<Song> {
+fun importFile(
+    name: String,
+    bytes: ByteArray,
+    readPdf: (ByteArray) -> List<PdfGlyph> = { emptyList() },
+    /** Applied to text taken from a PDF or text file, e.g. the Preeti font conversion. */
+    convert: (String) -> String = { it },
+): List<Song> {
     val songs = if (latin1(bytes.copyOf(minOf(5, bytes.size))).startsWith("%PDF")) {
         songsInPdf(bytes) ?: run {
             val text = pdfText(readPdf(bytes))
             if (text.isBlank()) throw ScannedPdf()
-            listOf(importSong(name, text))
+            listOf(importSong(name, convert(text)))
         }
     } else {
         val text = utf16(bytes) ?: run {
@@ -113,7 +119,7 @@ fun importFile(name: String, bytes: ByteArray, readPdf: (ByteArray) -> List<PdfG
                 val page = requireNotNull(readWebPage(text)) { "No chords found in that saved page." }
                 listOf(songFrom(parseSong(page.text), page.title ?: name.substringBeforeLast('.')))
             }
-            else -> listOf(importSong(name, text))
+            else -> listOf(importSong(name, convert(text)))
         }
     }
     return songs.map { it.copy(id = newId(), updatedAt = now()) }

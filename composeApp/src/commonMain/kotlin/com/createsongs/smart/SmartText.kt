@@ -3,6 +3,7 @@ package com.createsongs.smart
 import com.createsongs.data.Block
 import com.createsongs.theory.Chord
 import com.createsongs.theory.isChordLine
+import com.createsongs.theory.isMark
 import com.createsongs.theory.plainChord
 import com.createsongs.theory.tokens
 
@@ -34,6 +35,10 @@ private val HEADER = Regex(
     "^[\\[({]?\\s*(intro|verse|pre[- ]?chorus|post[- ]?chorus|chorus|refrain|hook|bridge|solo|interlude|" +
         "instrumental|outro|ending|coda|break)(?![a-z])\\s*(?:\\d+|[ivx]+(?![a-z]))?\\s*(?:\\(?x\\s*\\d+\\)?|\\(\\d+x\\))?\\s*[\\])}]?\\s*[:\\-–]?\\s*(.*)$",
     RegexOption.IGNORE_CASE,
+)
+/** कोरस (chorus), अन्तरा and पद (verse), स्थायी (refrain); the Nepali word is kept as the heading. */
+private val NEPALI_HEADER = Regex(
+    "^[\\[({]?\\s*(कोरस|अन्तरा|अंतरा|स्थायी|पद|मुखडा|ब्रिज|इन्ट्रो|आउट्रो)\\s*[०-९0-9]*\\s*[\\])}]?\\s*[:\\-–।]?\\s*(.*)$",
 )
 private val BRACKET = Regex("\\[([^\\[\\]]*)\\]")
 private val PARENS = Regex("\\(([^()\\s]{1,10})\\)")
@@ -84,6 +89,10 @@ private fun isDetail(line: String): Boolean =
 
 /** (label, chords written on the same line) if the line is a section heading. */
 private fun header(line: String): Pair<String, String>? {
+    NEPALI_HEADER.matchEntire(line.trim())?.let { match ->
+        val rest = match.groupValues[2].trim()
+        return if (rest.isEmpty() || isChordLine(rest)) match.groupValues[1] to rest else null
+    }
     val match = HEADER.matchEntire(line.trim()) ?: return null
     val rest = match.groupValues[2].trim()
     if (rest.isNotEmpty() && !isChordLine(rest)) return null
@@ -139,7 +148,7 @@ private fun cleanChordLine(line: String): String {
 private class Part(var label: String?, val lines: MutableList<String> = mutableListOf())
 
 private fun words(part: Part): Set<String> = part.lines.filterNot(::isChordLine)
-    .map { line -> line.lowercase().filter { it.isLetter() } }.filter { it.length > 3 }.toSet()
+    .map { line -> line.lowercase().filter { it.isLetter() || isMark(it) } }.filter { it.length > 3 }.toSet()
 
 /** Without headings: stanzas that repeat are choruses, chord-only ones are intro or outro. */
 private fun guessLabels(parts: List<Part>) {

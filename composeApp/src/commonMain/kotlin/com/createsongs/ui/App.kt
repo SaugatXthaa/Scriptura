@@ -1,5 +1,6 @@
 package com.createsongs.ui
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -17,7 +18,11 @@ sealed class Screen {
     data class Perform(val ids: List<String>, val index: Int) : Screen()
 }
 
-class AppState(val platform: Platform) {
+class AppState(
+    val platform: Platform,
+    /** Leaves this feature for the screen that opened it; null when there is none. */
+    val onExit: (() -> Unit)? = null,
+) {
     val repo = Repository(platform.files)
     var screen by mutableStateOf<Screen>(Screen.Library)
 
@@ -51,7 +56,8 @@ fun OnBack(app: AppState, handler: () -> Boolean) {
 
 @Composable
 fun App(app: AppState) {
-    Box(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding()) {
+    Palette.isDark = isSystemInDarkTheme()
+    Box(Modifier.fillMaxSize().background(Palette.bg).safeDrawingPadding()) {
         when (val screen = app.screen) {
             Screen.Library -> LibraryScreen(app)
             is Screen.View -> key(screen.id) { SongScreen(app, screen.id) }

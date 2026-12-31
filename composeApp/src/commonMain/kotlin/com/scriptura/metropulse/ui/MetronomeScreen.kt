@@ -140,6 +140,9 @@ fun MetronomeScreen(
     settings: SettingsStore,
     full: Boolean = false,
     onToggleFull: () -> Unit = {},
+    // v1.70.0 (user request): visible Back option before the modify-sound
+    // entry — the host decides the walk (Tools tab: tile menu)
+    onBack: () -> Unit = {},
 ) {
     var st by remember { mutableStateOf(loadMetroState(settings)) }
     val playing by engine.playing.collectAsState()
@@ -193,7 +196,7 @@ fun MetronomeScreen(
         // status bar is padded at the App root; the tab bar below handles the
         // navigation bar inset — no systemBarsPadding here
         Column(Modifier.fillMaxSize()) {
-            MetroTopBar(palette, full, onToggleFull, onModify = { modOpen = true }, onOptions = { sheet = "sig" })
+            MetroTopBar(palette, full, onToggleFull, onModify = { modOpen = true }, onOptions = { sheet = "sig" }, onBack = onBack)
             // time signature
             Text(
                 TS_LIST[st.tsIdx],
@@ -355,16 +358,28 @@ private fun MetroTopBar(
     onToggleFull: () -> Unit,
     onModify: () -> Unit,
     onOptions: () -> Unit,
+    onBack: () -> Unit = {},
 ) {
     Row(
         Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // full-screen: the back arrow replaces the faders (modify sound is a
-        // normal-mode control); otherwise the web's "Modify sound" opens
-        Box(Modifier.size(36.dp).clickable { if (full) onToggleFull() else onModify() }, contentAlignment = Alignment.Center) {
-            if (full) BackArrowIcon(Modifier.size(19.dp), palette.dim)
-            else FadersIcon(Modifier.size(19.dp), palette.dim)
+        // v1.70.0 (user request): a visible BACK option sits BEFORE the
+        // modify-sound entry — same walk as the chord library's back option
+        // (Tools tab: tile menu). In full-screen the left slot is already the
+        // exit-full arrow, so the option only shows in the normal layout,
+        // exactly where the modify-sound (faders) control is visible.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!full) {
+                Box(Modifier.size(36.dp).clickable { onBack() }, contentAlignment = Alignment.Center) {
+                    BackArrowIcon(Modifier.size(19.dp), palette.dim)
+                }
+                Spacer(Modifier.width(6.dp))
+            }
+            Box(Modifier.size(36.dp).clickable { if (full) onToggleFull() else onModify() }, contentAlignment = Alignment.Center) {
+                if (full) BackArrowIcon(Modifier.size(19.dp), palette.dim)
+                else FadersIcon(Modifier.size(19.dp), palette.dim)
+            }
         }
         Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) {

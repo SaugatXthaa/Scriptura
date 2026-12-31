@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -28,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -85,11 +88,11 @@ import com.scriptura.metropulse.ui.FavoritesScreen
 import com.scriptura.metropulse.ui.GuitarScreen
 import com.scriptura.metropulse.ui.HomeScreen
 import com.scriptura.metropulse.ui.NotesScreen
+import com.scriptura.metropulse.ui.ScBibleIcon
 import com.scriptura.metropulse.ui.ScGuitarIcon
 import com.scriptura.metropulse.ui.ScHomeIcon
 import com.scriptura.metropulse.ui.ScSongsIcon
 import com.scriptura.metropulse.ui.ScToolsIcon
-import com.scriptura.metropulse.ui.SvDualVerseIcon
 import com.scriptura.metropulse.ui.SongsScreen
 import com.scriptura.metropulse.ui.ToolsScreen
 import com.scriptura.metropulse.update.BuildInfo
@@ -111,9 +114,10 @@ import kotlinx.coroutines.launch
 
 private enum class AppTab(val id: String, val label: String, val nepaliLabel: String, val icon: @Composable (Modifier, Color) -> Unit) {
     DAILY("daily", "Home", "गृह", { m2, c2 -> ScHomeIcon(m2, c2) }),
-    // v1.68.0 (user request): the Bible pill's circled logo is the dual-verse
-    // icon (two facing pages) instead of the single open book
-    READ("read", "Bible", "बाइबल", { m2, c2 -> SvDualVerseIcon(m2, c2) }),
+    // v1.70.0 (user request): the Bible pill carries the BIBLE (open book)
+    // logo again; the dual-verse icon moved to the reader's side-by-side
+    // toggle — the place it actually describes
+    READ("read", "Bible", "बाइबल", { m2, c2 -> ScBibleIcon(m2, c2) }),
     SONGS("songs", "Songs", "भजन", { m2, c2 -> ScSongsIcon(m2, c2) }),
     // pill-bar label "Tuner" (user request); the id stays "guitar" — every
     // persisted tuner pref / crash report is keyed on it, no migration
@@ -139,6 +143,23 @@ private enum class AppScreen { MAIN, SETTINGS, SEARCH }
 private class TabSel {
     var idx by androidx.compose.runtime.mutableIntStateOf(0)
 }
+
+/* v1.70.0 SPEED (user: "still changing from any tabs to other tabs in the
+ * floating pill bar doesn't instantly change and it's laggy and slow
+ * loading"): the two-phase commit fixed the HIGHLIGHT, but the screen swap
+ * itself still recomposed the incoming section FROM SCRATCH on every tap —
+ * `when (tab)` threw the old screen's composition away and built the new
+ * one frame-of-tap, every single time, even for tabs the user had already
+ * opened. This keep-alive host parks every visited tab's composition at
+ * zero size instead of destroying it: switching to an already-built tab is
+ * a layout flip (one measure pass), not a composition — the screen is
+ * ALREADY THERE, so the content lands in the very same frame as the
+ * highlight. The Guitar tab is deliberately NOT parked (its tuner starts
+ * the microphone on composition and stops it on dispose — the parked
+ * screen would keep the mic open on other tabs; it also has its own
+ * off-thread head-art warm-up). The Tools tab is parked but receives an
+ * [active] flag so the metronome click stops the moment the user leaves,
+ * byte-for-byte preserving the old onDispose behavior. */
 
 @Composable
 fun App() {
@@ -168,6 +189,9 @@ fun App() {
     var crashReport by remember { mutableStateOf(CrashBox.collect()) }
 
     var tab by remember { mutableStateOf(AppTab.DAILY) }
+    // v1.70.0 keep-alive: the tabs whose compositions are parked when hidden
+    // (grows as the user visits sections; Guitar never parks — mic policy)
+    val visitedTabs = remember { mutableStateListOf(AppTab.DAILY) }
     // SPEED: the pill highlight state — commits ONE FRAME AHEAD of the heavy
     // content swap (see TabSel above). Tapping a section moves the highlight
     // in the very next frame (only the small bar recomposes); the new screen
@@ -229,6 +253,7 @@ fun App() {
         screen != AppScreen.MAIN -> { screen = AppScreen.MAIN; true }
         overlay != Overlay.NONE -> { overlay = Overlay.NONE; true }
         tab != AppTab.DAILY -> { tab = AppTab.DAILY; tabSel.idx = AppTab.DAILY.ordinal; true }
+        // DAILY is always in visitedTabs, so the back walk just flips
         else -> false
     }
     // the ONE platform back entry point (Android: system gesture/button; iOS:
@@ -332,6 +357,7 @@ fun App() {
         screen = AppScreen.MAIN
         tab = AppTab.READ
         tabSel.idx = AppTab.READ.ordinal
+        if (!visitedTabs.contains(AppTab.READ)) visitedTabs.add(AppTab.READ)
     }
 
     fun setDark(v: Boolean) {
@@ -433,40 +459,71 @@ fun App() {
                                     onClose = { screen = AppScreen.MAIN },
                                     onOpenChapter = ::openChapter,
                                 )
-                                AppScreen.MAIN -> when (tab) {
-                                    AppTab.DAILY -> HomeScreen(
-                                        store,
-                                        dark,
-                                        nepaliNames = translation(bibleTransId).nepali,
-                                        onReadChapter = ::openChapter,
-                                        onOpenTab = { route ->
-                                            when (route) {
-                                                "favorites" -> overlay = Overlay.FAVORITES
-                                                "notes" -> overlay = Overlay.NOTES
+                                AppScreen.MAIN -> {
+                                    // v1.70.0 keep-alive tab host: every visited
+                                    // tab stays composed (parked at zero size — no
+                                    // draw, no hit-test, no layout cost) and
+                                    // re-entry is a pure measure flip. The Guitar
+                                    // tab composes on demand below — its tuner
+                                    // owns the microphone through composition
+                                    // lifecycle and must never keep it open on
+                                    // other tabs.
+                                    Box(Modifier.fillMaxSize()) {
+                                        visitedTabs.forEach { parked ->
+                                            val active = parked == tab
+                                            key(parked) {
+                                                Box(
+                                                    Modifier
+                                                        .then(
+                                                            if (active) Modifier.fillMaxSize()
+                                                            else Modifier.size(0.dp),
+                                                        )
+                                                ) {
+                                                    when (parked) {
+                                                        AppTab.DAILY -> HomeScreen(
+                                                            store,
+                                                            dark,
+                                                            nepaliNames = translation(bibleTransId).nepali,
+                                                            onReadChapter = ::openChapter,
+                                                            onOpenTab = { route ->
+                                                                when (route) {
+                                                                    "favorites" -> overlay = Overlay.FAVORITES
+                                                                    "notes" -> overlay = Overlay.NOTES
+                                                                }
+                                                            },
+                                                        )
+                                                        AppTab.READ -> {
+                                                            val book = BIBLE_ALL_BOOKS.firstOrNull { it.id == bibleBookId }
+                                                            BibleScreen(
+                                                                store, dark, book, bibleChapter,
+                                                                initialTransId = bibleTransId,
+                                                                onTransIdChanged = {
+                                                                    bibleTransId = it
+                                                                    settings.putString("bible_trans", it)
+                                                                },
+                                                                // the reader's book pill opens the same slide-in
+                                                                // sidebar the header logo toggles (user request:
+                                                                // "make the books selection for slide menu")
+                                                                onOpenSidebar = { sidebarOpen = true },
+                                                            )
+                                                        }
+                                                        AppTab.SONGS -> SongsScreen(store, dark)
+                                                        // Tools parked with an active gate: the
+                                                        // metronome click stops the moment the
+                                                        // user leaves (was onDispose)
+                                                        AppTab.TOOLS -> ToolsScreen(engine, settings, dark, active = active)
+                                                        // never parked (mic policy) — unreachable
+                                                        AppTab.GUITAR -> {}
+                                                    }
+                                                }
                                             }
-                                        },
-                                    )
-                                    AppTab.READ -> {
-                                        val book = BIBLE_ALL_BOOKS.firstOrNull { it.id == bibleBookId }
-                                        BibleScreen(
-                                            store, dark, book, bibleChapter,
-                                            initialTransId = bibleTransId,
-                                            onTransIdChanged = {
-                                                bibleTransId = it
-                                                settings.putString("bible_trans", it)
-                                            },
-                                            // the reader's book pill opens the same slide-in
-                                            // sidebar the header logo toggles (user request:
-                                            // "make the books selection for slide menu")
-                                            onOpenSidebar = { sidebarOpen = true },
-                                        )
+                                        }
+                                        if (tab == AppTab.GUITAR) {
+                                            Box(Modifier.fillMaxSize()) {
+                                                GuitarScreen(guitarView, tunerController, engine, settings, dark)
+                                            }
+                                        }
                                     }
-                                    AppTab.SONGS -> SongsScreen(store, dark)
-                                    AppTab.GUITAR -> GuitarScreen(guitarView, tunerController, engine, settings, dark)
-                                    // Tools — chords library + metronome (moved from
-                                    // Home's Quick Access, user request); the screen
-                                    // hosts its own tool views + back walk
-                                    AppTab.TOOLS -> ToolsScreen(engine, settings, dark)
                                 }
                             }
                         }
@@ -554,6 +611,9 @@ fun App() {
                         screen = AppScreen.MAIN
                         sidebarOpen = false
                         tab = t
+                        // keep-alive: park this tab's composition for instant
+                        // re-entry (Guitar is never parked — mic policy)
+                        if (t != AppTab.GUITAR && !visitedTabs.contains(t)) visitedTabs.add(t)
                     }
                 }
             },

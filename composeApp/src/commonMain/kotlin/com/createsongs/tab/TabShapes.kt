@@ -23,7 +23,7 @@ data class TabColors(
 ) {
     companion object {
         val Light = TabColors(0xFFD6D8DD, 0xFF9A9EA6, 0xFF6E737C, 0xFF1B1B1F, 0xFF555A63, 0xFFD98300, 0xFF8A8F98, 0xFFFFFFFF, true)
-        val Dark = TabColors(0xFF2C2738, 0x00000000, 0xFFB3A6A0, 0xFFFFF4E0, 0xFFD9CFC4, 0xFFF5B942, 0xFFA8888A, 0xFF0E0A16, false)
+        val Dark = TabColors(0xFF3A322D, 0x00000000, 0xFFA89C93, 0xFFF5EEE8, 0xFFD9CFC4, 0xFFF0694A, 0xFF9B857C, 0xFF1F1A17, false)
     }
 }
 
@@ -134,6 +134,11 @@ fun tabShapes(
         else -> upcoming
     }
 
+    // Every line runs until the next note is struck, on this string or any other.
+    val events = tab.columns.indices.filter { !tab.columns[it].isEmpty }
+    fun halfAt(column: Int) = tab.columns[column].cells.filterNotNull().maxOfOrNull { noteWidth(it, m.row) / 2 } ?: 0f
+    val gap = m.row * .14f
+
     // Tails, bends, slides and waves first; the numbers go on top.
     for (s in 0 until strings) {
         val y = m.y(s, strings)
@@ -142,53 +147,48 @@ fun tabShapes(
             val color = colour(c, colors.line)
             val x = m.x(c)
             val half = noteWidth(note, m.row) / 2
-            val gap = m.row * .14f
             val from = x + half + gap
 
-            val previous = (c - 1 downTo columns.first).firstOrNull { tab.columns[it].cells.getOrNull(s) != null }
-            val next = (c + 1..columns.last).firstOrNull { tab.columns[it].cells.getOrNull(s) != null }
-            val nextNote = next?.let { tab.columns[it].cells[s] }
-            val nextLeft = if (next != null && nextNote != null) m.x(next) - noteWidth(nextNote, m.row) / 2 - gap else null
-
+            val previous = (c - 1 downTo 0).firstOrNull { tab.columns[it].cells.getOrNull(s) != null }
             if (note.link != Link.None) {
                 val before = previous?.let { tab.columns[it].cells[s] }
-                val left = if (previous != null && before != null) {
-                    m.x(previous) + noteWidth(before, m.row) / 2 + gap
-                } else {
-                    x - m.column
-                }
                 val right = x - half - gap
                 if (note.link == Link.Slide) {
                     // A slanted line: rising for a slide up, falling for a slide down.
+                    val left = maxOf(x - m.column * .65f, previous?.let { m.x(it) + halfAt(it) + gap } ?: (x - m.column))
                     val lift = m.row * if (before == null || before.fret <= note.fret) .26f else -.26f
                     out += segment(left, y + lift, right, y - lift, stroke, color)
                 } else {
-                    // An arc above both numbers. After a bend there is no room for it,
-                    // so only the letter is written.
+                    // An arc above both numbers. After a bend there is no room for it.
                     val letter = if (note.link == Link.Hammer) "H" else "P"
                     var middle = x - half
                     if (before == null || before.bend == 0f) {
-                        val begin = if (previous != null) m.x(previous) else left
+                        val begin = previous?.let { m.x(it) } ?: (x - m.column)
                         out += Shape.Line(arc(begin, x, y - m.row * .38f, m.row * .2f), stroke, color)
                         middle = (begin + x) / 2
-                        out += segment(left, y, right, y, stroke, color)
                     }
                     out += Shape.Label(middle, y - m.row * .8f, letter, m.row * .38f, color, bold = true, centered = true)
                 }
             }
             if (note.slideIn != SlideIn.None) {
                 val lift = m.row * if (note.slideIn == SlideIn.Up) .3f else -.3f
-                out += segment(x - half - m.column * .55f, y + lift, x - half - gap, y, stroke, color)
+                out += segment(x - half - m.column * .28f, y + lift, x - half - gap, y, stroke, color)
             }
 
-            // The tail leads towards the next note; a linked next note draws its own line.
-            val linked = nextNote != null && nextNote.link != Link.None
-            var to = when {
-                note.hold > 0 -> minOf(x + m.column * (note.hold + .6f), nextLeft ?: Float.MAX_VALUE)
-                linked -> from
-                next != null && nextLeft != null && next - c <= 2 -> nextLeft
-                else -> minOf(x + m.column * .95f, nextLeft ?: Float.MAX_VALUE)
+            // Where this note's line stops: just short of the next note played.
+            val event = events.firstOrNull { it > c }
+            var to = if (event == null) {
+                x + m.column * (1.6f + note.hold)
+            } else {
+                var limit = m.x(event) - halfAt(event) - gap
+                val there = tab.columns[event].cells.getOrNull(s)
+                // Leave room for a slide into the next note on this string.
+                if (there != null && there.link == Link.Slide) limit = minOf(limit, m.x(event) - m.column * .65f)
+                if (there != null && there.slideIn != SlideIn.None) limit -= m.column * .3f
+                limit
             }
+            to = maxOf(to, from)
+            val room = to - from
 
             var at = from
             var height = y
@@ -198,8 +198,7 @@ fun tabShapes(
                     0.5f -> .32f
                     else -> .45f
                 }
-                val peak = from + m.column * .6f
-                to = maxOf(to, peak + m.column * .5f)
+                val peak = from + minOf(m.column * .55f, room * if (note.release) .35f else .5f)
                 height = y - rise
                 out += segment(from, y, peak, height, stroke, color)
                 val label = when (note.bend) {
@@ -211,26 +210,25 @@ fun tabShapes(
                 out += Shape.Label((from + peak) / 2, y - rise - m.row * .3f, label, m.row * .38f, color, bold = true, centered = true)
                 at = peak
                 if (note.push) {
-                    val pushed = peak + m.column * .4f
+                    val pushed = peak + (to - peak) * .3f
                     out += segment(at, height, pushed, height - m.row * .16f, stroke, color)
                     height -= m.row * .16f
                     at = pushed
-                    to = maxOf(to, pushed + m.column * .3f)
                 }
                 if (note.release) {
-                    val turn = maxOf(at, to - m.column * .6f)
+                    val turn = at + (to - at) * .45f
                     out += segment(at, height, turn, height, stroke, color)
-                    to = maxOf(to, turn + m.column * .5f)
                     out += segment(turn, height, to, y, stroke, color)
                     at = to
                     height = y
                 }
             }
-            if (note.vibrato) {
-                to = maxOf(to, at + m.column * 1.4f)
-                out += Shape.Line(zigzag(at, to, height, m.row), stroke, color)
-            } else if (to > at) {
-                out += segment(at, height, to, height, stroke, color)
+            if (to > at) {
+                out += if (note.vibrato) {
+                    Shape.Line(zigzag(at, to, height, m.row), stroke, color)
+                } else {
+                    segment(at, height, to, height, stroke, color)
+                }
             }
 
             val tags = listOfNotNull(

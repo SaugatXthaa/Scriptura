@@ -7,10 +7,7 @@ import com.createsongs.theory.transposeText
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.random.Random
-// Scriptura build note: the standalone project used kotlin.time.Clock (a
-// Kotlin 2.1+ stdlib API); this app compiles on Kotlin 2.0.21, whose
-// identical Clock.System lives in kotlinx.datetime — same now() semantics.
-import kotlinx.datetime.Clock
+import kotlinx.datetime.Clock  // NOTE(port): kotlin.time.Clock needs Kotlin 2.1+; this app builds on 2.0.21
 
 fun newId(): String = Random.nextLong().toULong().toString(36)
 fun now(): Long = Clock.System.now().toEpochMilliseconds()
@@ -166,4 +163,6 @@ data class Display(
     val rhymeColors: Boolean = false,
     val diagramsAbove: Boolean = false,
     val sortByTitle: Boolean = false,
+    /** Lyric size in the saved-song view. */
+    val viewFont: Int = 16,
 )

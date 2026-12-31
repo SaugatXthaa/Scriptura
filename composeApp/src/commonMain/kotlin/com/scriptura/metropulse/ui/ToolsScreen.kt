@@ -52,7 +52,7 @@ import com.scriptura.metropulse.core.ne
  * then tool → menu), so both tools behave byte-for-byte like before. */
 
 @Composable
-fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean) {
+fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean, active: Boolean) {
     // NO scripturaTheme() call here — like the Tuner tab, the Tools tab
     // follows the App Theme selected in Settings through the root's
     // CompositionLocalProvider (palette included); scColors() reads it
@@ -65,6 +65,13 @@ fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean)
     // quick-access path applied whenever Chords/Metronome opened (the
     // metronome click / chord strums must not fight the chapter audio)
     LaunchedEffect(view) { if (view != "menu") AudioBible.pause() }
+
+    /* v1.70.0 keep-alive gate: the Tools tab's composition is parked when the
+     * user switches to another section (instant re-entry), so the metronome's
+     * old onDispose stop no longer fires on tab leave — this replicates it:
+     * the moment the tab goes inactive the click and any reference tone stop,
+     * exactly like the dispose did. */
+    LaunchedEffect(active) { if (!active) engine.stop() }
 
     /* BACK GESTURE — same walk as GuitarScreen's: full-screen mode first,
      * then the open tool back to the tile menu. The App root's handler then
@@ -93,7 +100,7 @@ fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean)
             // background extends below the floating pill bar and its volume /
             // play / click row already carries the nav + 68dp clearance, so
             // the controls sit just ABOVE the glass bar (metronome-style)
-            "metronome" -> MetronomeScreen(engine, settings, full = full, onToggleFull = { full = !full })
+            "metronome" -> MetronomeScreen(engine, settings, full = full, onToggleFull = { full = !full }, onBack = { view = "menu" })
             // music theory — the Harmonic Spatial Studio dashboard: fills the
             // whole tab edge-to-edge (its own palette paints under the floating
             // pill bar), scrolls above the bar, back arrow returns to the menu

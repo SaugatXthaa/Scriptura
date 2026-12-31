@@ -1,7 +1,7 @@
 package com.scriptura.metropulse.core
 
 import kotlinx.cinterop.ExperimentalForeignApi
-import platform.Foundation.NSCachesDirectory
+import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHTTPURLResponse
@@ -19,10 +19,20 @@ import platform.Foundation.writeToFile
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-/* iOS file cache under NSCachesDirectory. */
+/* iOS file store under NSDocumentDirectory.
+ *
+ * v1.70.0 (user request: "save created and saved songs and lyrics stays in
+ * local storage until user deletes ... all saved songs and lyrics and tabs
+ * stays in used local storage"): this cache used to live in NSCachesDirectory,
+ * which the OS may PURGE AT ANY TIME — downloaded bible chapters, song packs
+ * and audio recordings would silently vanish and offline reading broke.
+ * Everything now persists in Documents (same place the CreateSongs store
+ * already uses): downloaded once, available offline FOREVER until the user
+ * deletes it. The names are app-namespaced (bible2_ / song_ / audio_ /
+ * crossref_ prefixes), so they cannot collide with the song files. */
 
 private fun cachePath(name: String): String? = runCatching {
-    val dir = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true)
+    val dir = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true)
         .firstOrNull() as? String ?: return null
     dir.trimEnd('/') + "/" + name
 }.getOrNull()

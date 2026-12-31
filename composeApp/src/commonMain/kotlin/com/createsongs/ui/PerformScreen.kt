@@ -24,7 +24,7 @@ import com.createsongs.theory.sheetLines
 
 /** Scrolls steadily down while [running]; calls [onEnd] at the bottom. */
 @Composable
-fun AutoScroll(scroll: ScrollState, running: Boolean, speed: Int, onEnd: () -> Unit) {
+fun AutoScroll(scroll: ScrollState, running: Boolean, speed: Float, onEnd: () -> Unit) {
     val density = LocalDensity.current
     val end by rememberUpdatedState(onEnd)
     LaunchedEffect(running, speed) {
@@ -80,7 +80,7 @@ fun PerformScreen(app: AppState, ids: List<String>, start: Int) {
         }
         key(song.id) {
             val scroll = rememberScrollState()
-            AutoScroll(scroll, running, speed) { running = false }
+            AutoScroll(scroll, running, speed.toFloat()) { running = false }
             val style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = size.sp, color = Color.White)
             Column(
                 Modifier.weight(1f).fillMaxWidth()
@@ -100,10 +100,10 @@ fun PerformScreen(app: AppState, ids: List<String>, start: Int) {
                                     spacing = 3.sp,
                                 )
                             }
-                            ChordSheet(sheetLines(block.text), style, -1, {}, {})
+                            ChordSheet(sheetLines(block.text), style) {}
                         }
                         is Block.Tab -> Box(Modifier.padding(16.dp)) {
-                            TabGrid(block, song.beatsPerBar, null, TabColors.Dark) { _, _ -> }
+                            TabGrid(block, song.beatsPerBar, null, TabColors.Dark.copy(showBars = true)) { _, _ -> }
                         }
                     }
                 }

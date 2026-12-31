@@ -40,10 +40,15 @@ fun AppState.deleteSong(id: String) {
  * Turns a picked file into songs, using text recognition for pictures and scanned
  * PDFs. [onDone] gets the songs, whether they were read from a picture, or an error.
  */
-fun AppState.readFile(name: String, content: ByteArray, onDone: (songs: List<Song>, fromPicture: Boolean, error: String?) -> Unit) {
+fun AppState.readFile(
+    name: String,
+    content: ByteArray,
+    onDone: (songs: List<Song>, fromPicture: Boolean, error: String?) -> Unit,
+    convert: (String) -> String = { it },
+) {
     if (isImage(content)) return readPictures(listOf(content), isPdf = false, name, onDone)
     try {
-        onDone(importFile(name, content, platform::readPdf), false, null)
+        onDone(importFile(name, content, platform::readPdf, convert), false, null)
     } catch (e: ScannedPdf) {
         readPictures(listOf(content), isPdf = true, name, onDone)
     } catch (e: Exception) {

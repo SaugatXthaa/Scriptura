@@ -8,7 +8,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
@@ -32,8 +34,11 @@ import com.createsongs.data.TabColumn
 import com.createsongs.data.TextSize
 import com.createsongs.data.exportChordPro
 import com.createsongs.data.newId
+import com.createsongs.data.songFrom
 import com.createsongs.smart.parseSong
 import com.createsongs.theory.Chord
+import com.createsongs.theory.clusterStart
+import com.createsongs.theory.isChordLine
 import com.createsongs.theory.Key
 import kotlinx.coroutines.delay
 
@@ -46,6 +51,8 @@ private sealed class EditorSheet {
     data object Leave : EditorSheet()
     data object Delete : EditorSheet()
     data object More : EditorSheet()
+    data object Voice : EditorSheet()
+    data object Sections : EditorSheet()
     data class Use(val tool: Tool) : EditorSheet()
     data class BlockMenu(val id: String) : EditorSheet()
     data class Custom(val sectionId: String, val before: String, val after: String) : EditorSheet()
@@ -132,7 +139,7 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
         if (ticking) app.platform.audio.play(metronomeBar(song.bpm, song.beatsPerBar), loop = true, volume = volume)
         else app.platform.audio.stop()
     }
-    AutoScroll(scroll, scrolling, speed) { scrolling = false }
+    AutoScroll(scroll, scrolling, speed.toFloat()) { scrolling = false }
 
     fun close(to: Screen) {
         closed = true
@@ -226,11 +233,38 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
         }
     }
 
+    /** The focused section split after the cursor's line: id, text before, text after. */
+    fun splitAtCursor(): Triple<String, String, String>? {
+        val section = song.sections.firstOrNull { it.id == focusedId } ?: song.sections.lastOrNull() ?: return null
+        val text = section.text
+        val at = cursor.coerceIn(0, text.length)
+        val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
+        return Triple(section.id, text.substring(0, end).trimEnd('\n'), text.substring(end).trimStart('\n'))
+    }
+
     /** Inserts a chord at the cursor, or a chord line at the cursor's line. */
     fun insert(value: String, wholeLine: Boolean) {
         val section = song.sections.firstOrNull { it.id == focusedId } ?: song.sections.lastOrNull() ?: return
         val text = section.text
         var at = cursor.coerceIn(0, text.length)
+        if (!wholeLine) {
+            val start = if (at == 0) 0 else text.lastIndexOf('\n', at - 1) + 1
+            val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
+            val line = text.substring(start, end)
+            if (line.isNotBlank() && !isChordLine(line)) {
+                val column = clusterStart(line, at - start)
+                val aboveStart = if (start >= 2) text.lastIndexOf('\n', start - 2) + 1 else 0
+                val above = if (start > 0) text.substring(aboveStart, start - 1) else ""
+                val existing = if (start > 0 && isChordLine(above)) above else null
+                var chords = (existing ?: "").padEnd(column)
+                val tail = chords.drop(column + value.length).trimStart()
+                chords = chords.take(column) + value + if (tail.isEmpty()) "" else " $tail"
+                val head = if (existing != null) text.substring(0, aboveStart) else text.substring(0, start)
+                update(song.replace(section.copy(text = head + chords + "\n" + text.substring(start))))
+                focus(section.id, head.length + chords.length + 1 + (at - start))
+                return
+            }
+        }
         val piece: String
         if (wholeLine) {
             val start = if (at == 0) 0 else text.lastIndexOf('\n', at - 1) + 1
@@ -256,12 +290,19 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             // Header
-            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(Glyph.Back) { back() }
-                Column(Modifier.weight(1f)) {
-                    T("Songs", size = 15.sp, weight = FontWeight.SemiBold)
-                    T(if (isNew) "${song.title} · autosaved" else song.title, size = 11.sp, color = Palette.muted, maxLines = 1)
+            Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)) {
+                Row(Modifier.align(Alignment.CenterStart).clickable { back() }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Glyph.Back, Palette.brown, 15.dp)
+                    T("Songs", Modifier.padding(start = 4.dp), size = 15.sp, color = Palette.brown)
                 }
+                Column(Modifier.align(Alignment.Center).widthIn(max = if (isNew) 170.dp else 110.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    T(song.title, size = 15.sp, weight = FontWeight.Bold, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(Palette.green))
+                        T(if (isNew) "Autosaved" else "Draft saved", Modifier.padding(start = 5.dp), size = 11.sp, color = Palette.muted)
+                    }
+                }
+                Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
                 if (!isNew) Btn("Save", filled = true) { save() }
                 IconButton(Glyph.Share) { app.platform.share(song.title, exportChordPro(song)) }
                 Box {
@@ -272,6 +313,7 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
                             popover = null
                             repo.save(song.copy(id = newId(), title = "${song.title} copy"))
                         }
+                        MenuItem("Voice to lyrics") { popover = null; focusManager.clearFocus(); ticking = false; sheet = EditorSheet.Voice }
                         fun open(tool: Tool) { popover = null; focusManager.clearFocus(); sheet = EditorSheet.Use(tool) }
                         MenuItem("Add from photos") {
                             popover = null
@@ -298,6 +340,7 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
                         MenuItem("Delete song", Palette.red) { popover = null; sheet = EditorSheet.Delete }
                     }
                 }
+                }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.line))
 
@@ -307,7 +350,7 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box {
-                    Segment({ popover = Popover.Key }) { T(keyLabel, size = 12.sp, weight = FontWeight.SemiBold) }
+                    Segment({ popover = Popover.Key }) { T("Key: $keyLabel", size = 12.sp) }
                     if (popover == Popover.Key) Menu({ popover = null }, 220.dp, Alignment.TopStart) {
                         var query by remember { mutableStateOf("") }
                         Input(query, { query = it }, "Search keys")
@@ -322,7 +365,7 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
                     }
                 }
                 Box {
-                    Segment({ popover = Popover.Tempo }) { T("${song.bpm} · ${song.signature}", size = 12.sp, weight = FontWeight.SemiBold) }
+                    Segment({ popover = Popover.Tempo }) { T("${song.bpm} · ${song.signature}", size = 12.sp) }
                     if (popover == Popover.Tempo) Menu({ popover = null }, 240.dp, Alignment.TopStart) {
                         Stepper("BPM", song.bpm, 30..300) { update(song.copy(bpm = it)) }
                         Spacer(Modifier.height(10.dp))
@@ -332,7 +375,7 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
                                 row.forEach { sig ->
                                     Box(
                                         Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
-                                            .background(if (sig == song.signature) Palette.blueSoft else Color.White)
+                                            .background(if (sig == song.signature) Palette.blueSoft else Palette.surface)
                                             .clickable { update(song.copy(signature = sig)) }.padding(vertical = 10.dp),
                                         Alignment.Center,
                                     ) { T(sig, size = 13.sp) }
@@ -357,9 +400,17 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
                         }
                     }
                 }
-                Segment({ scrolling = false; ticking = !ticking }) { Icon(if (ticking) Glyph.Pause else Glyph.Play, size = 13.dp) }
+                Segment({ scrolling = false; ticking = !ticking }, filled = true) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (ticking) Glyph.Pause else Glyph.Play, Color.White, 11.dp)
+                        T(if (ticking) "Stop" else "Play", Modifier.padding(start = 6.dp), size = 12.sp, color = Color.White)
+                    }
+                }
                 Segment({ focusManager.clearFocus(); sheet = EditorSheet.Instruments }) {
-                    T(song.instrument.name, size = 12.sp, weight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        T(song.instrument.name, Modifier.padding(end = 6.dp), size = 12.sp)
+                        Icon(Glyph.Down, size = 10.dp)
+                    }
                 }
                 if (song.instrument != Instrument.Piano) {
                     Segment({ focusManager.clearFocus(); ticking = false; sheet = EditorSheet.Use(Tool.Tuner) }) {
@@ -393,7 +444,7 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
             }
 
             notice?.let {
-                Row(Modifier.fillMaxWidth().background(Color(0xFFFFF3CD)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().background(Palette.notice).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     T(it, Modifier.weight(1f).padding(vertical = 8.dp), size = 13.sp)
                     IconButton(Glyph.Close, Palette.muted) { notice = null }
                 }
@@ -409,7 +460,8 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
             }
 
             // Body
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(end = 12.dp)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(end = 12.dp)) {
                 if (repo.display.diagramsAbove) {
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         song.chords().distinctBy { it.symbol }.forEach { chord ->
@@ -431,12 +483,7 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
                                     app, song, block, focusTarget,
                                     onCursor = { focusedId = block.id; cursor = it },
                                     onText = { text -> update(song.replace(block.copy(text = text))) },
-                                    onSplit = { before, after, label -> addBlock(block.id, before, after, label) },
                                     onPaste = { before, pasted, after -> paste(block.id, before, pasted, after) },
-                                    onCustom = { before, after ->
-                                        focusManager.clearFocus()
-                                        sheet = EditorSheet.Custom(block.id, before, after)
-                                    },
                                 )
                             }
                             is Block.Tab -> Column {
@@ -456,6 +503,18 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
                 )
             }
 
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.End,
+            ) {
+                Pill("Section") { sheet = EditorSheet.Sections }
+                Pill("Tab block") {
+                    splitAtCursor()?.let { (sectionId, before, after) -> addBlock(sectionId, before, after, null) }
+                }
+            }
+            }
+
             // Bottom bar
             Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.line))
             Row(Modifier.fillMaxWidth()) {
@@ -465,10 +524,18 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
                     "Recordings" to EditorSheet.Use(Tool.Recordings),
                     "More" to EditorSheet.More,
                 ).forEach { (label, target) ->
-                    Box(
-                        Modifier.weight(1f).clickable { focusManager.clearFocus(); sheet = target }.padding(vertical = 14.dp),
-                        Alignment.Center,
-                    ) { T(label, size = 13.sp) }
+                    // Chords is the resting tab, as in the design.
+                    val active = if (sheet == null) target == EditorSheet.Chords else sheet == target
+                    Column(
+                        Modifier.weight(1f).clickable { focusManager.clearFocus(); sheet = target },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Row(Modifier.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (label == "More") Box(Modifier.padding(end = 5.dp)) { Icon(Glyph.Wave, Palette.muted, 14.dp) }
+                            T(label, size = 13.sp, color = if (active) Palette.accent else Palette.muted)
+                        }
+                        Box(Modifier.width(56.dp).height(2.dp).background(if (active) Palette.accent else Color.Transparent))
+                    }
                 }
             }
         }
@@ -478,12 +545,14 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
             TabEditor(
                 tab,
                 song.beatsPerBar,
+                bpm = song.bpm,
+                onBpm = { update(song.copy(bpm = it)) },
                 onChange = { update(song.replace(it)) },
                 onPlay = { ticking = false; playingTab = true },
                 onDelete = { update(song.remove(tab.id)); tabId = null },
                 onDone = { persist(); tabId = null },
             )
-            if (playingTab) TabPlayer(app, song, tab) { playingTab = false }
+            if (playingTab) TabPlayer(app, song, tab, { update(song.copy(bpm = it)) }) { playingTab = false }
         }
 
         fun dismiss() { sheet = null }
@@ -530,7 +599,7 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
             }
             EditorSheet.Chords -> Sheet("Chords", ::dismiss) {
                 val used = songKey ?: Key("C", false)
-                T("In ${used.label}. Tap to insert.", size = 13.sp, color = Palette.muted)
+                T("In ${used.label}. Put the cursor on a word, then tap a chord.", size = 13.sp, color = Palette.muted)
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     used.chords().mapNotNull(Chord::parse).forEach { chord ->
                         Column(
@@ -608,6 +677,21 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
                     addBlock(open.sectionId, open.before, open.after, it.ifBlank { "Section" })
                 }
             }
+            EditorSheet.Sections -> Sheet("Add section", ::dismiss) {
+                SECTION_TYPES.forEach { type ->
+                    MenuItem(type) {
+                        dismiss()
+                        splitAtCursor()?.let { (sectionId, before, after) -> addBlock(sectionId, before, after, type) }
+                    }
+                }
+                MenuItem("Custom…") {
+                    splitAtCursor()?.let { (sectionId, before, after) -> sheet = EditorSheet.Custom(sectionId, before, after) }
+                }
+            }
+            EditorSheet.Voice -> VoiceSheet(app, song.effectiveKey(), ::dismiss) { text ->
+                dismiss()
+                append(listOf(songFrom(parseSong(text), "Voice")), false, null)
+            }
             EditorSheet.More -> Sheet("More", ::dismiss) {
                 MenuItem("Progressions") { sheet = EditorSheet.Progressions }
                 MenuItem("Notes") { sheet = EditorSheet.Notes }
@@ -626,10 +710,11 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
 }
 
 @Composable
-private fun Segment(onClick: () -> Unit, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(7.dp)
+private fun Segment(onClick: () -> Unit, filled: Boolean = false, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
     Box(
-        Modifier.height(34.dp).clip(shape).border(1.dp, Palette.line, shape).clickable(onClick = onClick).padding(horizontal = 11.dp),
+        Modifier.height(34.dp).clip(shape).background(if (filled) Palette.accent else Palette.chip)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp),
         Alignment.Center,
     ) { content() }
 }
@@ -637,10 +722,22 @@ private fun Segment(onClick: () -> Unit, content: @Composable () -> Unit) {
 @Composable
 private fun BlockHeader(title: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 30.dp, top = 16.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, top = 16.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        T(title.uppercase(), size = 11.sp, weight = FontWeight.Bold, color = Palette.muted)
+        Badge(title.uppercase(), strong = true)
         Box(Modifier.padding(start = 10.dp).weight(1f).height(1.dp).background(Palette.line))
+    }
+}
+
+@Composable
+private fun Pill(text: String, onClick: () -> Unit) {
+    Row(
+        Modifier.shadow(3.dp, CircleShape).clip(CircleShape).background(Palette.surface)
+            .border(1.dp, Palette.line, CircleShape).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyph.Plus, Palette.brown, 11.dp)
+        T(text, Modifier.padding(start = 6.dp), size = 13.sp, color = Palette.brown)
     }
 }
