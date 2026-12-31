@@ -1,6 +1,7 @@
 package com.scriptura.metropulse.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -43,6 +44,10 @@ fun ChordsScreen(
         dark = dark,
         onBack = onBack,
         modifier = Modifier.fillMaxSize()
-            .then(if (full) Modifier.padding(bottom = 100.dp) else Modifier),
+            // v1.69.0: full-screen mode owns its own bottom clearance — nav
+            // inset + 68dp, the same tail every screen uses (the library no
+            // longer pads insets itself, so the old bare 100dp would have
+            // let the play row slide UNDER the pill bar on tall insets)
+            .then(if (full) Modifier.navigationBarsPadding().padding(bottom = 68.dp) else Modifier),
     )
 }

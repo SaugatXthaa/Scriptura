@@ -82,7 +82,10 @@ fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean)
             // full-screen
             "chords" -> Box(
                 Modifier.fillMaxSize()
-                    .background(if (dark) Color(0xFF1C1D1F) else Color(0xFFF7F7F5))
+                    // light = the app-wide Warm Alabaster bg so the strip below
+                    // the floating pill bar matches the library's own light
+                    // theme (user: one white theme for the whole app)
+                    .background(if (dark) Color(0xFF1C1D1F) else Color(0xFFF8F5EE))
                     .navigationBarsPadding()
                     .then(if (full) Modifier else Modifier.padding(bottom = 68.dp)),
             ) { ChordsScreen(engine = engine, full = full, onToggleFull = { full = !full }, dark = dark, onBack = { view = "menu" }) }

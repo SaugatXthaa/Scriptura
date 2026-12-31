@@ -35,11 +35,17 @@ private val COLD_DARK = MetroPalette(
     tick = Color(0x66FFFFFF),
 )
 
+/* LIGHT surfaces (user: "use same white themes from the music theory
+ * section for our white themes for whole apps and whole section"): both
+ * metro palettes' light mode now sits on the Music Theory "Warm Alabaster"
+ * surfaces (bg #F8F5EE / sheet #FFFDF9 / knob #EDE6D6, near-black ink) —
+ * the accent colors stay per-palette so COLD BLUES / METAL remain distinct.
+ * Ink-derived dim/faint/tick follow the ink color they fade. */
 private val COLD_LIGHT = MetroPalette(
-    bg = Color(0xFFF2F3F7), sheet = Color(0xFFFFFFFF), ink = Color(0xFF3B4262),
-    dim = Color(0x9E3B4262), faint = Color(0x4D3B4262),
-    acc = Color(0xFF7B6FEA), knobHi = Color(0xFFFFFFFF), knobLo = Color(0xFFE2E4EF),
-    tick = Color(0x4D3B4262),
+    bg = Color(0xFFF8F5EE), sheet = Color(0xFFFFFDF9), ink = Color(0xFF18181B),
+    dim = Color(0x9E18181B), faint = Color(0x4D18181B),
+    acc = Color(0xFF7B6FEA), knobHi = Color(0xFFFFFDF9), knobLo = Color(0xFFEDE6D6),
+    tick = Color(0x4D18181B),
 )
 
 private val METAL_DARK = MetroPalette(
@@ -50,10 +56,12 @@ private val METAL_DARK = MetroPalette(
 )
 
 private val METAL_LIGHT = MetroPalette(
-    bg = Color(0xFFECEEF1), sheet = Color(0xFFFFFFFF), ink = Color(0xFF454F5E),
-    dim = Color(0x9E454F5E), faint = Color(0x4D454F5E),
-    acc = Color(0xFF8FE7F7), knobHi = Color(0xFF67737F), knobLo = Color(0xFFDCE0E6),
-    tick = Color(0x4D454F5E),
+    // same Warm Alabaster white theme as COLD (user request — one white theme
+    // app-wide); the metal accent + steel knob cap stay METAL's own
+    bg = Color(0xFFF8F5EE), sheet = Color(0xFFFFFDF9), ink = Color(0xFF18181B),
+    dim = Color(0x9E18181B), faint = Color(0x4D18181B),
+    acc = Color(0xFF8FE7F7), knobHi = Color(0xFF67737F), knobLo = Color(0xFFEDE6D6),
+    tick = Color(0x4D18181B),
 )
 
 fun metroPalette(pal: String, theme: String): MetroPalette =
@@ -95,9 +103,12 @@ data class TunerPalette(
     val mint: Color,
 )
 
-/* LIGHT — the original reference palette (IMG_5907 / IMG_6254), unchanged */
+/* LIGHT — the reference layout with the app-wide Warm Alabaster page
+ * (user: "use same white themes from the music theory section for our white
+ * themes for whole apps and whole section"); gauge panel internals stay the
+ * black instrument display, pixel-identical to the reference */
 private val TUNER_LIGHT = TunerPalette(
-    pageBg = Color(0xFFECEDEF),
+    pageBg = Color(0xFFF8F5EE),
     ink = Color(0xFF1B1F24),
     titleInk = Color(0xFF111827),
     pillBg = Color(0xFFFFFFFF),
@@ -168,6 +179,6 @@ fun tunerColors(dark: Boolean, pal: String? = null): TunerPalette {
         sheetBg = Color(0xFF10151B),
         sheetCard = Color(0xFF181F27),
     ) else base.copy(
-        pageBg = Color(0xFFECEEF1),
+        pageBg = Color(0xFFF8F5EE), // METAL light = the same Warm Alabaster white theme
     )
 }

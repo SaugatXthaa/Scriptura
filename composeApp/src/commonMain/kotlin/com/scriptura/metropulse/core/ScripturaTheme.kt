@@ -24,18 +24,23 @@ data class ScripturaColors(
     val isDark: Boolean,
 )
 
-/* HSL(40 30% 97%) … exact hex conversions of the web tokens */
+/* LIGHT — the Music Theory section's white theme ("Warm Alabaster &
+ * Champagne Parchment", MusicTheoryScreen.MT_LIGHT exact hexes), now the
+ * WHOLE app's light mode (user: "use same white themes from the music
+ * theory section for our white themes for whole apps and whole section").
+ * Warm alabaster surfaces, near-black ink, champagne-gold primary/accent —
+ * identical tokens in every tab so light mode looks like one screen. */
 val SCRIPTURA_LIGHT = ScripturaColors(
-    background = Color(0xFFFAF8F5),
-    foreground = Color(0xFF0F1729),
-    card = Color(0xFFFDFDFC),
-    primary = Color(0xFF1F2B51),
-    primaryFg = Color(0xFFFAF8F5),
-    secondary = Color(0xFFF5EDE0),
-    muted = Color(0xFFF3F1ED),
-    mutedFg = Color(0xFF6A7181),
-    accent = Color(0xFFD99726),
-    border = Color(0xFFE7E2DA),
+    background = Color(0xFFF8F5EE),
+    foreground = Color(0xFF18181B),
+    card = Color(0xFFFFFDF9),
+    primary = Color(0xFFD97706),
+    primaryFg = Color(0xFFFFFFFF),
+    secondary = Color(0xFFF1ECE1),
+    muted = Color(0xFFF1ECE1),
+    mutedFg = Color(0xFF64748B),
+    accent = Color(0xFFD97706),
+    border = Color(0xFFE4DCCB),
     isDark = false,
 )
 
@@ -81,17 +86,12 @@ val SCRIPTURA_METAL_DARK = SCRIPTURA_DARK.copy(
     border = Color(0xFF2A333D),
 )
 
-val SCRIPTURA_METAL_LIGHT = SCRIPTURA_LIGHT.copy(
-    background = Color(0xFFECEEF1),
-    card = Color(0xFFF8F9FA),
-    secondary = Color(0xFFE0E4E8),
-    muted = Color(0xFFE7EAED),
-    border = Color(0xFFD5DBDF),
-    foreground = Color(0xFF3A434E),
-    primary = Color(0xFF454F5E),
-    primaryFg = Color(0xFFECEEF1),
-    mutedFg = Color(0xFF6B7682),
-)
+/* METAL light — the user asked for the SAME white theme everywhere
+ * ("use same white themes from the music theory section … whole apps and
+ * whole section"), so the METAL palette's light mode is now the identical
+ * Warm Alabaster surfaces; the palette families stay distinguishable in
+ * DARK mode only (the metronome dial + tuner keep their distinct accents). */
+val SCRIPTURA_METAL_LIGHT = SCRIPTURA_LIGHT
 
 /** User-selectable app theme: "dark" | "light" mode × "cold" | "metal"
  * palette. [pal] defaults to the App-root-provided [LocalMetroPal], so every

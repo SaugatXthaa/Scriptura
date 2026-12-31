@@ -724,6 +724,12 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
                     Spacer(Modifier.width(6.dp))
                     val audioActive = media == "audio"
                     Box(
+                        // v1.69.0 (user: "use same audio icon from audio bible
+                        // logo to inside of songs lyrics audio songs icon"):
+                        // the toggle now draws the Audio Bible's speaker glyph
+                        // (ScSpeakerIcon — the same one the audio-bible mini
+                        // bar and the reader's audio button use) instead of
+                        // the old hand-drawn volume glyph
                         Modifier
                             .size(36.dp)
                             .clip(RoundedCornerShape(9.dp))
@@ -731,7 +737,7 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
                             .clickable { media = if (audioActive) null else "audio" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        ScVolumeGlyph(
+                        ScSpeakerIcon(
                             Modifier.size(20.dp),
                             if (audioActive) scColors().primary else scColors().mutedFg,
                         )
@@ -1329,36 +1335,9 @@ private fun ScYoutubeGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color) {
     }
 }
 
-@Composable
-private fun ScVolumeGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color) {
-    androidx.compose.foundation.Canvas(m) {
-        val w = size.width
-        val h = size.height
-        val body = androidx.compose.ui.graphics.Path().apply {
-            moveTo(w * 0.06f, h * 0.40f)
-            lineTo(w * 0.28f, h * 0.40f)
-            lineTo(w * 0.52f, h * 0.20f)
-            lineTo(w * 0.52f, h * 0.80f)
-            lineTo(w * 0.28f, h * 0.60f)
-            lineTo(w * 0.06f, h * 0.60f)
-            close()
-        }
-        drawPath(body, c)
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        drawArc(
-            c, startAngle = -55f, sweepAngle = 55f, useCenter = false,
-            topLeft = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.34f),
-            size = androidx.compose.ui.geometry.Size(w * 0.26f, h * 0.32f),
-            style = stroke,
-        )
-        drawArc(
-            c, startAngle = -55f, sweepAngle = 55f, useCenter = false,
-            topLeft = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.24f),
-            size = androidx.compose.ui.geometry.Size(w * 0.42f, h * 0.52f),
-            style = stroke,
-        )
-    }
-}
+/* ScVolumeGlyph removed in v1.69.0 — the song audio toggle draws the Audio
+ * Bible's ScSpeakerIcon now (user request); the old hand-drawn volume glyph
+ * had no other call site. */
 
 @Composable
 private fun ScSlidersGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color) {

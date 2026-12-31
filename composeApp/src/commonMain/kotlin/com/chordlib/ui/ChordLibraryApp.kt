@@ -4,13 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -92,8 +89,15 @@ private fun ChordLibraryContent(modifier: Modifier, sideways: Boolean, onBack: (
     ScBackHandler(enabled = !chordsView) { chordsView = true }
 
     Box(
-        modifier.fillMaxSize().background(LocalChordColors.current.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+        // v1.69.0 (user: "move the sounds icon and dots and hand icon little
+        // bit down and little above of floating pill bars"): the safeDrawing
+        // padding DOUBLE-INSETED the library — the App root already pads the
+        // status bar and the host screen already pads the navigation bar, so
+        // this second inset pushed the bottom play row (speaker · voicing
+        // dots · hand) ~2 nav-insets too HIGH, far above the floating pill
+        // bar. Insets now come only from the App root (top) and the host
+        // (bottom), so the row lands just above the bar like the metronome's.
+        modifier.fillMaxSize().background(LocalChordColors.current.background),
         contentAlignment = Alignment.TopCenter,
     ) {
         val loaded = library ?: return@Box

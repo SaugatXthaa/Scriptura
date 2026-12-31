@@ -128,6 +128,18 @@ private enum class Overlay { NONE, FAVORITES, NOTES }
 /* full-screen overlays the header opens (web: settings q6, full search) */
 private enum class AppScreen { MAIN, SETTINGS, SEARCH }
 
+/* v1.69.0 SPEED (user: "fix the floating pill bar changing any sections
+ * stuck some times and freezes"): the pill bar's highlight state lives in
+ * this tiny holder instead of an App-root `barSel` State. Writing it from a
+ * tap used to recompose the WHOLE App composable (every screen, the header,
+ * the sidebar check — all re-skipped/re-run) BEFORE the one-frame phase-2
+ * swap; now only GlassTabBar recomposes (its selectedProvider reads the
+ * holder inside the bar's composition), so the highlight always lands on
+ * the very next frame even when the app is busy. */
+private class TabSel {
+    var idx by androidx.compose.runtime.mutableIntStateOf(0)
+}
+
 @Composable
 fun App() {
     /* Audio hardware must NEVER be touched at app startup — on iOS an eager
@@ -156,12 +168,12 @@ fun App() {
     var crashReport by remember { mutableStateOf(CrashBox.collect()) }
 
     var tab by remember { mutableStateOf(AppTab.DAILY) }
-    // SPEED (user: "floating pill bar is too slow when selecting any section"):
-    // the pill bar's highlight state — commits ONE FRAME AHEAD of the heavy
-    // content swap. Tapping a section moves the highlight in the very next
-    // frame (only the small bar recomposes); the new screen is built one
-    // frame later, so its compose cost never lands in the pill's response.
-    var barSel by remember { mutableStateOf(AppTab.DAILY.ordinal) }
+    // SPEED: the pill highlight state — commits ONE FRAME AHEAD of the heavy
+    // content swap (see TabSel above). Tapping a section moves the highlight
+    // in the very next frame (only the small bar recomposes); the new screen
+    // is built one frame later, so its compose cost never lands in the
+    // pill's response.
+    val tabSel = remember { TabSel() }
     var guitarView by remember { mutableStateOf("tuner") }
     var overlay by remember { mutableStateOf(Overlay.NONE) }
     // pending "open chapter" target for the Bible tab (Home → Read Chapter)
@@ -216,7 +228,7 @@ fun App() {
         sidebarOpen -> { sidebarOpen = false; true }
         screen != AppScreen.MAIN -> { screen = AppScreen.MAIN; true }
         overlay != Overlay.NONE -> { overlay = Overlay.NONE; true }
-        tab != AppTab.DAILY -> { tab = AppTab.DAILY; barSel = AppTab.DAILY.ordinal; true }
+        tab != AppTab.DAILY -> { tab = AppTab.DAILY; tabSel.idx = AppTab.DAILY.ordinal; true }
         else -> false
     }
     // the ONE platform back entry point (Android: system gesture/button; iOS:
@@ -319,7 +331,7 @@ fun App() {
         sidebarOpen = false
         screen = AppScreen.MAIN
         tab = AppTab.READ
-        barSel = AppTab.READ.ordinal
+        tabSel.idx = AppTab.READ.ordinal
     }
 
     fun setDark(v: Boolean) {
@@ -511,27 +523,33 @@ fun App() {
         }
         GlassTabBar(
             tabs = glassTabs,
-            selected = if (overlay == Overlay.NONE && screen == AppScreen.MAIN) barSel else -1,
+            // v1.69.0: read INSIDE the bar — the highlight no longer
+            // recomposes the whole App on every tap (TabSel above)
+            selectedProvider = {
+                if (overlay == Overlay.NONE && screen == AppScreen.MAIN) tabSel.idx else -1
+            },
             onSelect = { idx ->
                 val t = AppTab.entries[idx]
-                if (t == AppTab.GUITAR) {
-                    // the tuner's microphone must own this tab — the audio
-                    // bible pauses the moment the user enters the Guitar tab
-                    AudioBible.pause()
-                    guitarView = "tuner"
-                }
                 // ── two-phase tab commit (user: "pill bar is too slow when
                 // selecting any section") ──
                 // PHASE 1 (this frame): the pill highlight moves — only the
                 // small bar recomposes, so the tap response is instant even
-                // when the incoming section is expensive to build.
-                barSel = idx
+                // when the incoming section is expensive to build. Phase 1
+                // is PURE state writes: the audio-bible pause (a platform
+                // player call that can block the frame) moved to phase 2.
+                tabSel.idx = idx
                 // PHASE 2 (next frame): the heavy part — the screen swap.
                 // A stale tap (the user moved on before this frame) commits
                 // nothing, so rapid multi-taps stay consistent.
                 scope.launch {
                     androidx.compose.runtime.withFrameNanos { }
-                    if (barSel == idx) {
+                    if (tabSel.idx == idx) {
+                        if (t == AppTab.GUITAR) {
+                            // the tuner's microphone must own this tab — the
+                            // audio bible pauses when the Tuner tab opens
+                            AudioBible.pause()
+                            guitarView = "tuner"
+                        }
                         overlay = Overlay.NONE
                         screen = AppScreen.MAIN
                         sidebarOpen = false

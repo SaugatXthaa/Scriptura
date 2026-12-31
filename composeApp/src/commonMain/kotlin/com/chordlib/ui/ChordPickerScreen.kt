@@ -210,7 +210,12 @@ fun ChordPickerScreen(
             }
 
             Row(
-                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 20.dp),
+                // v1.69.0 (user: "move the sounds icon and dots and hand icon
+                // little bit down and little above of floating pill bars"):
+                // the row now sits ~26dp above the pill bar's top edge — the
+                // double nav inset is gone (ChordLibraryApp) and this tail is
+                // 14dp instead of 20dp
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.width(76.dp)) {
@@ -220,7 +225,10 @@ fun ChordPickerScreen(
                         contentAlignment = Alignment.Center,
                     ) { SpeakerIcon() }
                 }
-                val dot = if (count > 9) 12.dp else 18.dp
+                // v1.69.0 (user: "make the dots smaller its too big size"):
+                // the voicing dots shrank ~35% — long lists now read as
+                // subtle position markers instead of heavy buttons
+                val dot = if (count > 9) 8.dp else 11.dp
                 FlowRow(
                     Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),

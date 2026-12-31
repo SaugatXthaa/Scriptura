@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Canvas
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toIntSize
+import kotlin.math.roundToInt
 import com.scriptura.metropulse.core.ScBody
 
 /* ── Liquid Glass design system ──────────────────────────────────────────
@@ -99,8 +101,7 @@ class GlassBackdrop internal constructor(
     val frostLayer: GraphicsLayer,
 ) {
     /* Top-left of the recording node in root coordinates — glass surfaces
-     * translate the frost by (contentOrigin - ownOrigin) so the blur lines
-     * up with what sits behind them. */
+     * translate the frost so the blur lines up with what sits behind them. */
     var contentOrigin by mutableStateOf(Offset.Zero)
     internal var blurPx by mutableStateOf(0f)
 
@@ -110,20 +111,71 @@ class GlassBackdrop internal constructor(
     var consumers: Int = 0
 
     /* last frost refresh timestamp — the frosted blur cannot resolve
-     * per-frame motion anyway, so it refreshes at FROST_REFRESH_MS instead
-     * of every single frame (the tuner ticks 15×/s; the frost simply does
-     * not need to) */
+     * per-frame motion anyway, so it refreshes on a cadence instead of
+     * every single frame */
     internal var lastFrost: TimeMark? = null
+
+    /* ── CROPPED FROST WINDOW (v1.69.0 perf) ──────────────────────────────
+     * The old pipeline blurred the FULL SCREEN: frostLayer recorded every
+     * pixel of the app and the 25dp BlurEffect render effect processed all
+     * of it every refresh — the single biggest GPU cost in the app and the
+     * root cause of the ~30fps feel. The only backdrop consumer in the app
+     * is the 58dp floating pill bar, so now every backdrop surface
+     * registers its window below; the recorder records the frost layer
+     * ONLY over the union of those windows (+ blur spill), i.e. a thin
+     * strip (~5% of the pixels), and the blur render effect therefore
+     * processes only that strip. Consumers align the cropped layer with
+     * [frostWindow] (root coordinates) when drawing. */
+    internal class Slot { val bounds = mutableStateOf(Rect.Zero) }
+    internal val slots = mutableListOf<Slot>()
+    internal var slotsVersion by mutableStateOf(0)
+
+    /* The area the current frostLayer covers, in ROOT coordinates. Zero =
+     * no frost recorded yet (consumers skip the layer draw). */
+    var frostWindow by mutableStateOf(Rect.Zero)
+        internal set
+
+    internal fun newSlot(): Slot {
+        val s = Slot()
+        slots += s
+        slotsVersion += 1
+        return s
+    }
+
+    internal fun dropSlot(s: Slot) {
+        slots.remove(s)
+        slotsVersion += 1
+    }
+
+    /** Union of the registered consumer windows (root coords) or null. */
+    internal fun consumersRootRect(): Rect? {
+        var r = Rect.Zero
+        var first = true
+        for (s in slots) {
+            val b = s.bounds.value
+            if (b == Rect.Zero) continue
+            // manual bounding box (Rect.union is not in every Compose
+            // version this app builds against)
+            r = if (first) b else Rect(
+                left = minOf(r.left, b.left),
+                top = minOf(r.top, b.top),
+                right = maxOf(r.right, b.right),
+                bottom = maxOf(r.bottom, b.bottom),
+            )
+            first = false
+        }
+        return if (first) null else r
+    }
 }
 
 val LocalGlassBackdrop = compositionLocalOf<GlassBackdrop?> { null }
 
 /* Frost refresh cadence: a blurred, tinted frost cannot resolve per-frame
- * motion, so re-recording it every frame was pure waste — the old pipeline
- * re-blitted the entire app into the frost layer on EVERY frame (plus a
- * full-screen blur), which was the single biggest source of the tuner-tab
- * jank/freezing. ~20 Hz refresh is visually identical behind the tint. */
-private const val FROST_REFRESH_MS = 50L
+ * motion, so re-recording it every frame was pure waste. 120ms (~8Hz) is
+ * still visually identical behind the 40% tint + 25dp blur, and costs 2.4×
+ * less than the old 50ms — on top of the cropped window (≈20× less blur
+ * area) and the gated content mirror (≈2× less per-frame CPU). */
+private const val FROST_REFRESH_MS = 120L
 
 /* Create the backdrop pair. Call once at the app root, provide it through
  * LocalGlassBackdrop, and put the returned recorder modifier on the content
@@ -141,28 +193,65 @@ fun rememberGlassBackdrop(blur: Dp = 25.dp): Pair<GlassBackdrop, Modifier> {
         frostLayer.renderEffect = BlurEffect(blurPx, blurPx, TileMode.Decal)
     }
     val recorder = Modifier.drawWithContent {
-        // mirror the content (this IS the app's visible draw path — runs every
-        // frame anything changed, as before)
-        holder.contentLayer.record(
-            density = this,
-            layoutDirection = layoutDirection,
-            size = size.toIntSize(),
-        ) { this@drawWithContent.drawContent() }
-        // the frost mirror only exists while a backdrop consumer is mounted,
-        // and refreshes at ~20 Hz instead of every frame — same frost, a
-        // fraction of the previous cost
-        if (holder.consumers > 0) {
-            val now = TimeSource.Monotonic.markNow()
-            if (holder.lastFrost == null || holder.lastFrost!!.elapsedNow().inWholeMilliseconds >= FROST_REFRESH_MS) {
-                holder.lastFrost = now
-                holder.frostLayer.record(
-                    density = this,
-                    layoutDirection = layoutDirection,
-                    size = size.toIntSize(),
-                ) { drawLayer(holder.contentLayer) }
+        /* v1.69.0 GATED MIRROR (user: "our app is too slow like 30 fps"):
+         * the old recorder re-recorded the WHOLE app into contentLayer on
+         * EVERY invalidated frame — the app paid every frame twice (once
+         * into the layer, once from it) even though the frost copy only
+         * needs fresh pixels at the refresh cadence. Now:
+         *   • frost-refresh frames (~8Hz, consumers mounted): record the
+         *     content layer, refresh the CROPPED frost window over the
+         *     consumers, draw the layer;
+         *   • every other frame: drawContent() directly — ONE draw, zero
+         *     offscreen work. Static frames never reach this lambda at all.
+         * Identical pixels either way. */
+        val holder2 = holder
+        val due = holder2.consumers > 0 &&
+            (holder2.lastFrost == null ||
+                holder2.lastFrost!!.elapsedNow().inWholeMilliseconds >= FROST_REFRESH_MS)
+        // touching the registry keeps the recorder subscribed to consumer
+        // add/remove + window moves even on non-refresh frames
+        holder2.slotsVersion
+        if (due) {
+            holder2.contentLayer.record(
+                density = this,
+                layoutDirection = layoutDirection,
+                size = size.toIntSize(),
+            ) { this@drawWithContent.drawContent() }
+
+            // frost = the consumers' union (+ blur spill), clamped to the
+            // recorded content — a thin strip instead of the full screen
+            val pad = holder2.blurPx * 2f
+            val rootRect = holder2.consumersRootRect()
+            if (rootRect != null) {
+                val o = holder2.contentOrigin
+                var left = rootRect.left - o.x - pad
+                var top = rootRect.top - o.y - pad
+                var right = rootRect.right - o.x + pad
+                var bottom = rootRect.bottom - o.y + pad
+                left = left.coerceAtLeast(0f); top = top.coerceAtLeast(0f)
+                right = right.coerceAtMost(size.width); bottom = bottom.coerceAtMost(size.height)
+                val w = right - left
+                val h = bottom - top
+                if (w >= 1f && h >= 1f) {
+                    // store the window in ROOT coordinates (the space the
+                    // consumers' positionInRoot origins live in) — the
+                    // recorded layer itself is recorder-local
+                    holder2.frostWindow =
+                        Rect(o.x + left, o.y + top, o.x + right, o.y + bottom)
+                    holder2.frostLayer.record(
+                        density = this,
+                        layoutDirection = layoutDirection,
+                        size = IntSize(w.roundToInt(), h.roundToInt()),
+                    ) {
+                        translate(-left, -top) { drawLayer(holder2.contentLayer) }
+                    }
+                }
             }
+            holder2.lastFrost = TimeSource.Monotonic.markNow()
+            drawLayer(holder2.contentLayer)
+        } else {
+            drawContent()
         }
-        drawLayer(holder.contentLayer)
     }
     return holder to recorder
 }
@@ -323,22 +412,51 @@ fun GlassSurface(
     val t = glassTokens(dark)
     val holder = if (backdrop) LocalGlassBackdrop.current else null
     var origin by remember { mutableStateOf(Offset.Zero) }
-    // register/unregister as a frost consumer so the root recorder skips the
-    // per-frame frost blit entirely when no frosted surface is on screen
+    // CROPPED FROST (v1.69.0): backdrop consumers register their window so
+    // the root recorder records the frost layer only over the glass that
+    // actually samples it — the blur render effect then processes that thin
+    // strip instead of every pixel of the screen. Plain (backdrop=false)
+    // surfaces skip the position tracking entirely: nothing reads their
+    // origin, so the old per-layout positionInRoot write on every card was
+    // pure overhead.
+    val slot = remember(holder) { holder?.newSlot() }
+    // register/unregister as a frost consumer so the root recorder skips
+    // the frost blit entirely when no frosted surface is on screen
     androidx.compose.runtime.DisposableEffect(holder) {
         if (holder != null) holder.consumers += 1
-        onDispose { if (holder != null) holder.consumers -= 1 }
+        onDispose {
+            if (holder != null) {
+                holder.consumers -= 1
+                slot?.let { holder.dropSlot(it) }
+            }
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(holder) {
+        onDispose { slot?.let { it.bounds.value = Rect.Zero } }
     }
     Box(
         modifier
-            .onGloballyPositioned { origin = it.positionInRoot() }
+            .then(
+                if (holder != null) Modifier.onGloballyPositioned { coords ->
+                    val p = coords.positionInRoot()
+                    origin = p
+                    slot?.bounds?.value =
+                        Rect(p.x, p.y, p.x + coords.size.width, p.y + coords.size.height)
+                } else Modifier
+            )
             .shadow(t.elevation * elevation.value / 22f, shape, clip = false)
             .clip(shape)
             .then(
                 if (holder != null) Modifier.drawBehind {
-                    // blurred copy of what sits behind this surface, in sync
-                    val d = holder.contentOrigin - origin
-                    translate(d.x, d.y) { drawLayer(holder.frostLayer) }
+                    // blurred copy of what sits behind this surface: the
+                    // frost layer covers holder.frostWindow (root coords) —
+                    // place its top-left at that root point in local space
+                    val w = holder.frostWindow
+                    if (w != Rect.Zero) {
+                        translate(w.left - origin.x, w.top - origin.y) {
+                            drawLayer(holder.frostLayer)
+                        }
+                    }
                 } else Modifier
             )
             .background(t.fill.copy(alpha = t.fill.alpha * fillAlpha))
@@ -364,13 +482,19 @@ data class GlassTab(val label: String, val icon: @Composable (Modifier, Color) -
 @Composable
 fun GlassTabBar(
     tabs: List<GlassTab>,
-    selected: Int,
+    // v1.69.0 SPEED: a provider read HERE (inside the bar's composition)
+    // instead of an Int computed in the App root — moving the highlight now
+    // recomposes ONLY this small bar, never the whole App composable
+    // (user: "fix the floating pill bar changing any sections stuck some
+    // times and freezes")
+    selectedProvider: () -> Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val dark = scColors().isDark
     val theme = scColors()
     val t = glassTokens(dark)
+    val selected = selectedProvider()
     Box(
         modifier
             .fillMaxWidth()

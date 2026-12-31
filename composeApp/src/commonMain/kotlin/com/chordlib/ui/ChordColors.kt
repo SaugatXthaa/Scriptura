@@ -49,26 +49,32 @@ data class ChordColors(
     }
 }
 
+/* LIGHT (user: "use same white themes from the music theory section for our
+ * white themes for whole apps and whole section"): the library's light mode
+ * now sits on the app-wide "Warm Alabaster" surfaces — bg #F8F5EE, card
+ * #FFFDF9, lines/pills/hand chip from the MT_LIGHT border/pill/fret tints,
+ * ink #18181B and dim ink #64748B. Accents, finger colors and the dark play
+ * button stay the library's own. */
 val LightChordColors = ChordColors(
-    background = Color(0xFFF7F7F5),
-    line = Color(0xFFDEDED9),
-    dim = Color(0xFF5F6166),
-    foreground = Color(0xFF17181A),
+    background = Color(0xFFF8F5EE),
+    line = Color(0xFFE4DCCB),
+    dim = Color(0xFF64748B),
+    foreground = Color(0xFF18181B),
     accent = Color(0xFF0A7D51),
     onAccent = Color(0xFFFFFFFF),
     button = Color(0xFF3A3C40),
-    pill = Color(0xFFE8E8E3),
+    pill = Color(0xFFF1ECE1),
     progressionChip = Color(0xFFC2460F),
-    card = Color(0xFFFFFFFF),
-    cycleButton = Color(0xFFE8E8E3),
-    inactiveDot = Color(0xFFC2C3BF),
-    handOn = Color(0xFFE2E2DD),
+    card = Color(0xFFFFFDF9),
+    cycleButton = Color(0xFFF1ECE1),
+    inactiveDot = Color(0xFFC9C2B2),
+    handOn = Color(0xFFEFE8D8),
     board = Color(0xFFF1E7D0),
     fretLine = Color(0xFFB3A683),
     string = Color(0xFF6F7073),
     muted = Color(0xFFA52A2A),
-    stringName = Color(0xFF5F6166),
-    fretNumber = Color(0xFF5F6166),
+    stringName = Color(0xFF64748B),
+    fretNumber = Color(0xFF64748B),
     nut = Color(0xFF2A2B2E),
     pianoEdge = Color(0xFF9B9C98),
     handFill = Color(0xFF3A3C40),
