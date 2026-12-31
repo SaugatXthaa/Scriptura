@@ -456,8 +456,11 @@ private class Dictation {
         }
     }
 
-    /** Transcribes an imported recording or music file, entirely on device. */
-    fun startFile(audio: ByteArray, language: String, listener: DictationListener) {
+    /** Transcribes an imported recording or music file, entirely on device.
+     *  [name] keeps the picked file's extension: AVAudioFile opens by content,
+     *  but a wrong extension (everything used to land as .aac) can make the
+     *  open fail for wav/mp3/flac files on some iOS builds. */
+    fun startFile(audio: ByteArray, name: String, language: String, listener: DictationListener) {
         stop()
         this.listener = listener
         fileMode = true
@@ -469,7 +472,7 @@ private class Dictation {
                     listener.failed("Speech recognition is off. Allow it in Settings.")
                     return@onMain
                 }
-                beginFile(audio, language)
+                beginFile(audio, name, language)
             }
         }
     }
@@ -524,15 +527,15 @@ private class Dictation {
         engine = next
     }
 
-    private fun beginFile(audio: ByteArray, language: String) {
+    private fun beginFile(audio: ByteArray, name: String, language: String) {
         try {
-            beginFileUnsafe(audio, language)
+            beginFileUnsafe(audio, name, language)
         } catch (e: Exception) {
             listener?.failed("Speech recognition couldn't start on this iPhone.")
         }
     }
 
-    private fun beginFileUnsafe(audio: ByteArray, language: String) {
+    private fun beginFileUnsafe(audio: ByteArray, name: String, language: String) {
         val recognizer = recognizerFor(language)
         if (recognizer == null || !recognizer.isAvailable()) {
             listener?.failed("Speech recognition is not available for this language.")
@@ -545,7 +548,14 @@ private class Dictation {
         speech = recognizer
         // The bytes arrive as a ByteArray; the speech engine reads a file URL.
         val stamp = (NSDate().timeIntervalSince1970 * 1000.0).toLong()
-        val path = NSTemporaryDirectory() + "cs-import-$stamp.aac"
+        // keep the picked file's real extension (mp3/m4a/wav/flac/…); a bare or
+        // exotic one falls back to the raw name without a dot — Core Audio
+        // sniffs the content either way
+        val dot = name.lastIndexOf('.')
+        val ext = if (dot > 0 && dot < name.length - 1 && name.length - dot <= 6 &&
+            name.substring(dot + 1).all { it.isLetterOrDigit() }
+        ) name.substring(dot) else ""
+        val path = NSTemporaryDirectory() + "cs-import-$stamp$ext"
         if (!audio.toData().writeToFile(path, true)) {
             listener?.failed("Couldn't read this audio file.")
             return
@@ -747,7 +757,7 @@ private class IosPlatform : Platform {
 
     override fun startDictation(language: String, listener: DictationListener) = dictation.start(language, listener)
     override fun startFileDictation(name: String, audio: ByteArray, language: String, listener: DictationListener) =
-        dictation.startFile(audio, language, listener)
+        dictation.startFile(audio, name, language, listener)
     override fun finishPhrase() = dictation.finishPhrase()
     override fun stopDictation() = dictation.stop()
 

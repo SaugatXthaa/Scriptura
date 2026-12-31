@@ -684,11 +684,22 @@ private class Dictation(private val context: Context) : RecognitionListener {
         main.post { listener?.samples(samples, RATE) }
     }
 
+    /** Reports an import failure and tears the recogniser down atomically:
+     *  the listener is detached BEFORE the message is posted, so exactly one
+     *  failure is ever delivered — the stale recogniser can neither leak nor
+     *  fire a late completed()/onResults/onError AFTER it (it used to stay
+     *  alive, fileMode still set, listening to a dead pipe). */
     private fun deliverFailure(message: String) {
-        main.post {
-            listener?.failed(message)
-        }
         feeding = false
+        fileMode = false
+        val notify = listener
+        listener = null
+        closePipe()
+        main.post {
+            notify?.failed(message)
+            recognizer?.destroy()
+            recognizer = null
+        }
     }
 
     fun stop() {

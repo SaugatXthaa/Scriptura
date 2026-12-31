@@ -37,7 +37,13 @@
         <key>MinimumOSVersion</key>
         <string>14.0</string>
         <key>NSMicrophoneUsageDescription</key>
-        <string>MetroPulse listens to your instrument to tune it.</string>
+        <string>MetroPulse uses the microphone to tune your instrument, keep the metronome in time with your playing, and turn your voice into lyrics (Voice to Lyrics).</string>
+        <!-- REQUIRED by SFSpeechRecognizer.requestAuthorization — without this
+             key iOS TERMINATES the app on the first speech-recognition
+             request, which is exactly how Voice to Lyrics (live dictation and
+             imported-file transcription) died on device. -->
+        <key>NSSpeechRecognitionUsageDescription</key>
+        <string>MetroPulse transcribes your voice — and audio files you import — into lyrics, entirely on this device.</string>
         <!-- audio-bible / song playback must survive the screen locking or the
              app being backgrounded (the AVAudioSession playback category is
              already set; this flag lets iOS keep the process running) -->

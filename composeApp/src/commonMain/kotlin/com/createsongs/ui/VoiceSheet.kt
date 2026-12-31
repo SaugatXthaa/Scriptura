@@ -126,6 +126,9 @@ fun BoxScope.VoiceSheet(app: AppState, key: Key?, onDismiss: () -> Unit, onInser
             }
             val audio = importAudio
             if (audio != null) {
+                // a resumed/switched-language import re-transcribes the file
+                // from the top — restart the clock with it
+                seconds = 0
                 app.platform.startFileDictation(importName ?: "imported audio", audio, language, listener)
             } else {
                 app.platform.startDictation(language, listener)
