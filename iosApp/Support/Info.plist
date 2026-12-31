@@ -37,7 +37,7 @@
         <key>MinimumOSVersion</key>
         <string>14.0</string>
         <key>NSMicrophoneUsageDescription</key>
-        <string>MetroPulse uses the microphone to tune your instrument, keep the metronome in time with your playing, and turn your voice into lyrics (Voice to Lyrics).</string>
+        <string>MetroPulse uses the microphone to tune your instrument, keep the metronome in time with your playing, light up your playing on the Fretboard, and turn your voice into lyrics (Voice to Lyrics).</string>
         <!-- REQUIRED by SFSpeechRecognizer.requestAuthorization — without this
              key iOS TERMINATES the app on the first speech-recognition
              request, which is exactly how Voice to Lyrics (live dictation and

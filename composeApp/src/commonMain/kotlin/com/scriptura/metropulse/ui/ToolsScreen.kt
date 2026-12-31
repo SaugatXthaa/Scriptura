@@ -38,6 +38,7 @@ import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
 import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.ne
+import com.scriptura.metropulse.ui.visualizer.FretboardScreen
 
 /* Tools tab — the NEW section that sits right AFTER the Tuner one in the
  * floating pill bar (user: "add tools sections after Tuner section"). The
@@ -47,16 +48,22 @@ import com.scriptura.metropulse.core.ne
  * nothing looks foreign. Picking a tile opens that tool in place (the
  * tuner-free tools own this tab); the back gesture walks tool → tile menu.
  *
+ * v1.73.0: the reference guitar visualizer joined the Tools tab as the
+ * "Fretboard" section (user: "implement guitar visualizer ... rename it to
+ * fretboard") — hosted like the other full-tab tools, with the keep-alive
+ * [active] gate passed through so its mic and auto-player stop the moment
+ * the user leaves the tab.
+ *
  * Hosting mirrors GuitarScreen's chords/metronome hosting exactly (same
  * `full` full-screen mode, same ScBackHandler order: full-screen first,
- * then tool → menu), so both tools behave byte-for-byte like before. */
+ * then tool → menu), so all tools behave byte-for-byte like before. */
 
 @Composable
 fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean, active: Boolean) {
     // NO scripturaTheme() call here — like the Tuner tab, the Tools tab
     // follows the App Theme selected in Settings through the root's
     // CompositionLocalProvider (palette included); scColors() reads it
-    var view by remember { mutableStateOf("menu") } // menu | chords | metronome
+    var view by remember { mutableStateOf("menu") } // menu | chords | metronome | fretboard | theory | createsongs
     // full-screen mode (like the tuner's full-page heads): content owns the
     // whole tab and scrolls under the floating glass bar
     var full by remember { mutableStateOf(false) }
@@ -109,6 +116,16 @@ fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean,
             // with New / Import + every saved song below, offline editor, tabs,
             // imports, exports); its own back walk runs first, then the menu
             "createsongs" -> CreateSongsScreen(onBack = { view = "menu" })
+            // fretboard — the reference guitar visualizer (v1.73.0, user:
+            // "implement guitar visualizer to our app same to same everything
+            // ... rename it to fretboard"): fills the whole tab edge-to-edge
+            // (its own black & white palette paints under the floating pill
+            // bar), chord-library ‹ back glyph returns to the menu. [active]
+            // parks the mic + auto-player when the tab is parked.
+            "fretboard" -> FretboardScreen(
+                engine, settings, dark = dark, active = active,
+                onClose = { view = "menu" },
+            )
             else -> ToolsMenu(onOpen = { view = it })
         }
     }
@@ -143,6 +160,8 @@ private fun ToolsMenu(onOpen: (String) -> Unit) {
             ToolsTile("metronome", ne("Metronome", "मेट्रोनोम"), Color(0xFF6366F1)) { m, c -> ScClockIcon(m, c) },
             ToolsTile("theory", ne("Music Theory", "सङ्गीत सिद्धान्त"), Color(0xFFEAB308)) { m, c -> ScMusicNoteIcon(m, c) },
             ToolsTile("createsongs", ne("Create Songs", "गीत बनाउनुहोस्"), Color(0xFF10B981)) { m, c -> ScLyricsIcon(m, c) },
+            // v1.73.0 — the guitar visualizer, renamed (user request)
+            ToolsTile("fretboard", ne("Fretboard", "फ्रेटबोर्ड"), Color(0xFF27C8E8)) { m, c -> ScFretboardIcon(m, c) },
         )
         tiles.chunked(2).forEach { rowTiles ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

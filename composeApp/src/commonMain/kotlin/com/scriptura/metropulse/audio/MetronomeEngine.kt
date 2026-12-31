@@ -38,4 +38,9 @@ expect class MetronomeEngine() {
      *  when the app goes to the background / the screen closes so the string
      *  sound never keeps playing without the tuner in front (user request) */
     fun stopReferenceTone()
+    /** chord strum — one already-mixed PCM buffer played as a single
+     *  one-shot; a new strum REPLACES the previous one, so rapid taps never
+     *  stack overlapping sounds (the Fretboard's plucks and strums run
+     *  through this) */
+    fun playChordStrum(pcm: ShortArray)
 }

@@ -243,3 +243,22 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
 
 /* the Tools tab icon — wrench glyph replaced by the user's tools1 SVG */
 @Composable fun ScToolsIcon(m: Modifier, c: Color) = SvToolsIcon(m, c)
+
+/* Fretboard — the Tools tile glyph for the new Fretboard section (the
+ * renamed guitar visualizer): a guitar neck seen straight on — rounded
+ * outline, nut, three frets and two inlay dots. Hand-drawn in the same
+ * stroke style as the other section logos so it tints BLACK in the light
+ * theme and WHITE in the dark one. */
+@Composable fun ScFretboardIcon(m: Modifier, c: Color) = scDraw(m, c, {
+    // neck outline
+    moveTo(7.2f, 2.6f); lineTo(16.8f, 2.6f); lineTo(16.8f, 21.4f); lineTo(7.2f, 21.4f); close()
+    // frets
+    moveTo(7.2f, 7.4f); lineTo(16.8f, 7.4f)
+    moveTo(7.2f, 12f); lineTo(16.8f, 12f)
+    moveTo(7.2f, 16.6f); lineTo(16.8f, 16.6f)
+}, {
+    // nut (thicker band under the top edge) + inlay dots
+    drawLine(c, Offset(7.2f, 4.6f), Offset(16.8f, 4.6f), 2.6f, cap = StrokeCap.Butt)
+    drawCircle(c, 0.95f, Offset(10.1f, 9.9f))
+    drawCircle(c, 0.95f, Offset(13.9f, 14.5f))
+})
