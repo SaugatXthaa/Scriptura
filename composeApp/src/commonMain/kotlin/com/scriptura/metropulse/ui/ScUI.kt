@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.core.trackedFor
@@ -139,6 +140,33 @@ fun ScIconButton(
         icon(Modifier.size(size * 0.55f), tint ?: scColors().mutedFg)
     }
 }
+
+/* v1.71.0 (user request): ONE back control everywhere — the chord library's
+ * visible "‹" glyph button (v1.68.0), now shared by every screen and sheet
+ * that walks back. Borderless, 38×44 dp tap target, 30 sp glyph; pass a
+ * smaller [glyph] for compact bars. */
+@Composable
+fun ScBackButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    color: Color = scColors().foreground,
+    glyph: TextUnit = 30.sp,
+    box: DpPair = ScBackButtonDefaults,
+) {
+    Box(
+        modifier
+            .size(box.width, box.height)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("‹", fontSize = glyph, fontWeight = FontWeight.Normal, color = color)
+    }
+}
+
+/** The default 38×44 dp proportions of the chord-library back button. */
+data class DpPair(val width: Dp, val height: Dp)
+val ScBackButtonDefaults = DpPair(38.dp, 44.dp)
+val ScBackButtonCompact = DpPair(30.dp, 34.dp)
 
 /* Primary action button — web: bg-primary text-primary-foreground rounded-xl */
 @Composable

@@ -19,6 +19,9 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.ExifInterface
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
@@ -67,6 +70,8 @@ import android.annotation.SuppressLint
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import kotlin.concurrent.Volatile
+import kotlin.concurrent.thread
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -435,6 +440,11 @@ private class Dictation(private val context: Context) : RecognitionListener {
     @Volatile private var sink: OutputStream? = null
     private var source: ParcelFileDescriptor? = null
     private var microphone: Thread? = null
+    // v1.71.0: imported audio (a recorded take / music track) is decoded and
+    // fed through the same audio-injection pipe — no microphone involved.
+    @Volatile private var fileMode = false
+    @Volatile private var heardAnything = false
+    private var feeder: Thread? = null
 
     fun start(language: String, listener: DictationListener) {
         stop()
@@ -446,10 +456,27 @@ private class Dictation(private val context: Context) : RecognitionListener {
         this.language = language
         recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also { it.setRecognitionListener(this) }
         if (Build.VERSION.SDK_INT >= 33) startMicrophone()
-        listen()
+        listen(RATE)
     }
 
-    private fun listen() {
+    /** v1.71.0 (user request): transcribe an imported recording or music file. */
+    fun startFile(language: String, listener: DictationListener, audio: ByteArray) {
+        stop()
+        if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+            listener.failed("This phone has no offline file transcription (Android 13 or later is needed).")
+            return
+        }
+        this.listener = listener
+        this.language = language
+        fileMode = true
+        heardAnything = false
+        recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also { it.setRecognitionListener(this) }
+        listen(RATE)
+        feeding = true
+        feeder = thread(name = "cs-file-dictation") { feedFile(audio) }
+    }
+
+    private fun listen(rate: Int) {
         val current = recognizer ?: return
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -464,7 +491,7 @@ private class Dictation(private val context: Context) : RecognitionListener {
             intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, ends[0])
                 .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
                 .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, rate)
         }
         current.startListening(intent)
     }
@@ -507,6 +534,178 @@ private class Dictation(private val context: Context) : RecognitionListener {
         recognizer?.stopListening()
     }
 
+    /** Decodes an imported audio file (mp3/m4a/wav) and feeds it to the recogniser pipe. */
+    private fun feedFile(audio: ByteArray) {
+        val stamp = System.currentTimeMillis()
+        val temp = File(context.cacheDir, "cs-import-$stamp.bin")
+        var extractor: MediaExtractor? = null
+        var codec: MediaCodec? = null
+        try {
+            FileOutputStream(temp).use { it.write(audio) }
+            val ex = MediaExtractor()
+            extractor = ex
+            ex.setDataSource(temp.absolutePath)
+            var trackIndex = -1
+            var format: MediaFormat? = null
+            for (i in 0 until ex.trackCount) {
+                val f = ex.getTrackFormat(i)
+                val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) {
+                    trackIndex = i
+                    format = f
+                    break
+                }
+            }
+            val audioFormat = format ?: return deliverFailure("This audio format can't be read on this phone.")
+            val inRate = if (audioFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) audioFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE) else 44100
+            val channels = if (audioFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) audioFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 1
+            val mime = audioFormat.getString(MediaFormat.KEY_MIME) ?: return deliverFailure("This audio format can't be read on this phone.")
+            ex.selectTrack(trackIndex)
+            val decoder = MediaCodec.createDecoderByType(mime)
+            codec = decoder
+            decoder.configure(audioFormat, null, null, 0)
+            decoder.start()
+
+            // Streaming linear resampler to RATE/mono — the recogniser pipe is
+            // declared 16 kHz, whatever the file's native shape is.
+            var carry = ShortArray(0)
+            var carryStart = 0 // consumed prefix of carry
+            var frac = 0.0     // fractional position between carry samples
+            val step = inRate.toDouble() / RATE
+
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            var outputDone = false
+            while (feeding && !outputDone) {
+                if (!inputDone) {
+                    val inIndex = decoder.dequeueInputBuffer(10_000)
+                    if (inIndex >= 0) {
+                        val buffer = decoder.getInputBuffer(inIndex)
+                        if (buffer == null) {
+                            decoder.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            val sampleSize = ex.readSampleData(buffer, 0)
+                            if (sampleSize < 0) {
+                                decoder.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                decoder.queueInputBuffer(inIndex, 0, sampleSize, ex.sampleTime, 0)
+                                ex.advance()
+                            }
+                        }
+                    }
+                }
+                val outIndex = decoder.dequeueOutputBuffer(info, 10_000)
+                if (outIndex >= 0) {
+                    val out = decoder.getOutputBuffer(outIndex)
+                    if (out != null && info.size > 0) {
+                        out.position(info.offset)
+                        out.limit(info.offset + info.size)
+                        // PCM16 little-endian → ShortArray, stereo mixed to mono
+                        val frames = info.size / 2 / channels
+                        val incoming = ShortArray(frames)
+                        for (i in 0 until frames) {
+                            var sum = 0
+                            for (c in 0 until channels) {
+                                val lo = out.get().toInt() and 0xFF
+                                val hi = out.get().toInt()
+                                sum += (hi shl 8) or lo
+                            }
+                            incoming[i] = (sum / channels).toShort()
+                        }
+                        decoder.releaseOutputBuffer(outIndex, false)
+
+                        // append to the carry buffer and emit resampled mono blocks
+                        carry = if (carryStart > 0) {
+                            val rest = carry.copyOfRange(carryStart, carry.size)
+                            carryStart = 0
+                            rest + incoming
+                        } else {
+                            carry + incoming
+                        }
+                        // number of whole-sample pairs available
+                        val available = carry.size - carryStart
+                        if (available > 2) {
+                            val emit = ShortArray(2048)
+                            var produced = 0
+                            while (produced < emit.size) {
+                                val position = frac
+                                val index = position.toInt()
+                                if (index + 1 >= carry.size - carryStart) break
+                                val s0 = carry[carryStart + index].toFloat()
+                                val s1 = carry[carryStart + index + 1].toFloat()
+                                emit[produced] = (s0 + (s1 - s0) * (position - index).toFloat()).toInt().toShort()
+                                produced++
+                                frac = position + step
+                            }
+                            val consumed = frac.toInt()
+                            carryStart += consumed
+                            frac -= consumed
+                            if (produced > 0) emitBlock(emit, produced)
+                        }
+                    } else {
+                        decoder.releaseOutputBuffer(outIndex, false)
+                    }
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                } else if (outIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED || outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED || outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    // keep draining — the EOS output buffer still has to come out
+                }
+            }
+        } catch (e: Exception) {
+            deliverFailure("Couldn't read this audio file (${e.javaClass.simpleName}).")
+        } finally {
+            try { codec?.stop() } catch (_: Exception) {}
+            try { codec?.release() } catch (_: Exception) {}
+            try { extractor?.release() } catch (_: Exception) {}
+            temp.delete()
+            if (feeding) closePipe() // end of stream → the recogniser finalises
+            feeding = false
+        }
+    }
+
+    /** Writes one resampled block into the pipe and reports it as samples. */
+    private fun emitBlock(block: ShortArray, count: Int) {
+        val current = listener ?: return
+        val sinkNow = sink ?: return
+        val bytes = ByteArray(count * 2)
+        for (i in 0 until count) {
+            val v = block[i].toInt()
+            bytes[i * 2] = (v and 0xFF).toByte()
+            bytes[i * 2 + 1] = (v shr 8).toByte()
+        }
+        try {
+            sinkNow.write(bytes) // backpressure against the service's read speed
+        } catch (e: IOException) {
+            return
+        }
+        heardAnything = true
+        val samples = FloatArray(count) { block[it] / 32768f }
+        main.post { listener?.samples(samples, RATE) }
+    }
+
+    private fun deliverFailure(message: String) {
+        main.post {
+            listener?.failed(message)
+        }
+        feeding = false
+    }
+
+    fun stop() {
+        listener = null
+        feeding = false
+        fileMode = false
+        closePipe()
+        microphone?.join(500)
+        microphone = null
+        feeder?.join(500)
+        feeder = null
+        recognizer?.destroy()
+        recognizer = null
+    }
+
+    private fun text(results: Bundle?) = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+
     private fun closePipe() {
         try {
             sink?.close()
@@ -518,25 +717,17 @@ private class Dictation(private val context: Context) : RecognitionListener {
         source = null
     }
 
-    fun stop() {
-        listener = null
-        feeding = false
-        closePipe()
-        microphone?.join(500)
-        microphone = null
-        recognizer?.destroy()
-        recognizer = null
-    }
-
-    private fun text(results: Bundle?) = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-
     private fun again() {
-        main.postDelayed({ if (listener != null) listen() }, 120)
+        main.postDelayed({ if (listener != null && !fileMode) listen(RATE) }, 120)
     }
 
     override fun onResults(results: Bundle?) {
         listener?.phrase(text(results))
-        again()
+        if (fileMode) {
+            listener?.completed()
+        } else {
+            again()
+        }
     }
 
     override fun onPartialResults(partialResults: Bundle?) {
@@ -545,6 +736,13 @@ private class Dictation(private val context: Context) : RecognitionListener {
     }
 
     override fun onError(error: Int) {
+        if (fileMode) {
+            // End-of-stream with no recognisable speech lands here; if nothing
+            // was heard at all say so, otherwise treat it as a normal finish.
+            if (heardAnything) listener?.completed()
+            else listener?.failed("No words were recognised in this audio.")
+            return
+        }
         when (error) {
             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> again()
             // 12 and 13: the language isn't supported or not downloaded.
@@ -586,6 +784,7 @@ actual fun rememberCreateSongsPlatform(): Platform {
 
     var fileCallback by remember { mutableStateOf<((String, ByteArray) -> Unit)?>(null) }
     var imagesCallback by remember { mutableStateOf<((List<ByteArray>) -> Unit)?>(null) }
+    var audioFileCallback by remember { mutableStateOf<((String, ByteArray) -> Unit)?>(null) }
     var pendingSave by remember { mutableStateOf<ByteArray?>(null) }
     var onGranted by remember { mutableStateOf<(() -> Unit)?>(null) }
     var onRefused by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -625,6 +824,18 @@ actual fun rememberCreateSongsPlatform(): Platform {
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) read(uri)
+    }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) else null
+                } ?: "Imported audio"
+                audioFileCallback?.invoke(name, bytesOf(uri))
+            } catch (e: Exception) {
+                toast("Couldn't import: ${e.message}")
+            }
+        }
     }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
@@ -720,6 +931,10 @@ actual fun rememberCreateSongsPlatform(): Platform {
                     { listener.failed("Microphone access is off. Allow it in Settings.") },
                 )
 
+            // v1.71.0: an imported file needs no microphone — decode and inject.
+            override fun startFileDictation(name: String, audio: ByteArray, language: String, listener: DictationListener) =
+                dictation.startFile(language, listener, audio)
+
             override fun finishPhrase() = dictation.finishPhrase()
 
             override fun stopDictation() {
@@ -730,6 +945,13 @@ actual fun rememberCreateSongsPlatform(): Platform {
             override fun pickImages(onPicked: (List<ByteArray>) -> Unit) {
                 imagesCallback = onPicked
                 imagePicker.launch(arrayOf("image/*"))
+            }
+
+            // v1.71.0 (user request): import recorded songs and music for
+            // recording-to-lyrics — audio documents from Files / Drive.
+            override fun pickAudioFile(onPicked: (name: String, bytes: ByteArray) -> Unit) {
+                audioFileCallback = onPicked
+                audioPicker.launch(arrayOf("audio/*"))
             }
 
             override fun recognize(files: List<ByteArray>, isPdf: Boolean, onResult: (List<OcrWord>?) -> Unit) {

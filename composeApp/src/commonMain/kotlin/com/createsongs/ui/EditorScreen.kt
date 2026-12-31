@@ -292,7 +292,8 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
             // Header
             Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)) {
                 Row(Modifier.align(Alignment.CenterStart).clickable { back() }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Glyph.Back, Palette.brown, 15.dp)
+                    // v1.71.0: the chord-library "‹" back glyph (one back control)
+                    T("‹", size = 26.sp, color = Palette.brown)
                     T("Songs", Modifier.padding(start = 4.dp), size = 15.sp, color = Palette.brown)
                 }
                 Column(Modifier.align(Alignment.Center).widthIn(max = if (isNew) 170.dp else 110.dp), horizontalAlignment = Alignment.CenterHorizontally) {

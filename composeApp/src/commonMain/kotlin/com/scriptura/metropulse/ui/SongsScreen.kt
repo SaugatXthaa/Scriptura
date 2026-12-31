@@ -311,7 +311,8 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
                     Modifier.clickable { artist = null }.padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ScArrowLeft(Modifier.size(14.dp), scColors().primary)
+                    // v1.71.0: the shared "‹" back glyph (chord-library style)
+                    Text("‹", fontSize = 20.sp, color = scColors().primary)
                     Spacer(Modifier.width(6.dp))
                     Text("All Artists", fontFamily = ScBody, fontSize = 13.sp, color = scColors().primary)
                 }
@@ -675,7 +676,8 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ScIconButton({ m2, c2 -> ScArrowLeft(m2, c2) }, onClose, size = 36.dp)
+                // v1.71.0: the shared "‹" back glyph (chord-library style)
+                ScBackButton(onClose, color = scColors().foreground)
                 Text(
                     song.title,
                     fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
@@ -1036,7 +1038,8 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.clickable { media = null }) {
-                    ScArrowLeft(Modifier.size(20.dp), androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f))
+                    // v1.71.0: the shared "‹" back glyph (chord-library style)
+                    Text("‹", fontSize = 26.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f))
                 }
                 Spacer(Modifier.width(10.dp))
                 Box(

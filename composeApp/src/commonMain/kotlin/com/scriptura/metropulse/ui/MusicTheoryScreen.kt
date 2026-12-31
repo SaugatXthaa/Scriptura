@@ -330,10 +330,9 @@ fun MusicTheoryScreen(onBack: () -> Unit, dark: Boolean) {
             Modifier.fillMaxWidth().padding(top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier.size(34.dp).clip(CircleShape).clickable { onBack() },
-                contentAlignment = Alignment.Center,
-            ) { ScArrowLeft(Modifier.size(20.dp), p.gold) }
+            // v1.71.0: the chord-library "‹" back glyph (one back control
+            // across the app) replaced the circled vector arrow
+            ScBackButton(onBack, color = p.gold)
             Spacer(Modifier.width(10.dp))
             Column {
                 Text("Music Theory", fontFamily = FontFamily.Default, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.fg)

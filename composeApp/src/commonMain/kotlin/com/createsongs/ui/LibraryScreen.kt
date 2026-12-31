@@ -97,7 +97,7 @@ fun LibraryScreen(app: AppState) {
         Column(Modifier.fillMaxSize()) {
             // Top bar
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                app.onExit?.let { exit -> IconButton(Glyph.Back, onClick = exit) }
+                app.onExit?.let { exit -> BackGlyphButton { exit() } }
                 IconButton(Glyph.Menu) { sheet = LibrarySheet.Menu }
                 Spacer(Modifier.weight(1f))
                 IconButton(Glyph.Search) { search = if (search == null) "" else null }

@@ -49,6 +49,20 @@ interface Platform {
 
     /** On-device speech recognition; stops with [stopDictation]. */
     fun startDictation(language: String, listener: DictationListener)
+
+    /**
+     * Transcribes an imported audio file — a recorded take or a music track —
+     * into the same [DictationListener] flow as live dictation, entirely on
+     * device. Stops with [stopDictation].
+     */
+    fun startFileDictation(name: String, audio: ByteArray, language: String, listener: DictationListener)
+
+    /**
+     * Lets the user import a recorded song or a music file (m4a/mp3/wav) —
+     * app takes live in the app's Documents folder, music anywhere in Files.
+     */
+    fun pickAudioFile(onPicked: (name: String, bytes: ByteArray) -> Unit)
+
     /** Asks the recogniser to finish the current phrase now. */
     fun finishPhrase()
     fun stopDictation()

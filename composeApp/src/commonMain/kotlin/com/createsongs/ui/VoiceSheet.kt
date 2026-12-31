@@ -40,6 +40,8 @@ interface DictationListener {
     /** A finished phrase. */
     fun phrase(text: String)
     fun failed(message: String)
+    /** An imported file has been fully transcribed (file dictation only). */
+    fun completed() {}
 }
 
 private const val BARS = 42
@@ -58,6 +60,12 @@ fun BoxScope.VoiceSheet(app: AppState, key: Key?, onDismiss: () -> Unit, onInser
     var partial by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var take by remember { mutableStateOf(0) }
+    // v1.71.0 (user request): "for recording to lyrics also add option for
+    // import recorded songs and music" — the source is either the live
+    // microphone (null) or an imported audio file (a recorded take or a
+    // music track, picked from Files).
+    var importName by remember { mutableStateOf<String?>(null) }
+    var importAudio by remember { mutableStateOf<ByteArray?>(null) }
     val levels = remember { mutableStateListOf<Float>() }
     val lines = remember { mutableStateListOf<String>() }
     // Pitches of the phrase being sung, and of the whole take.
@@ -72,40 +80,56 @@ fun BoxScope.VoiceSheet(app: AppState, key: Key?, onDismiss: () -> Unit, onInser
         partial = ""
     }
 
+    fun clearTake() {
+        lines.clear()
+        levels.clear()
+        phrasePitches.clear()
+        allPitches.clear()
+        partial = ""
+        seconds = 0
+    }
+
     DisposableEffect(listening, language, take) {
         if (listening) {
             problem = null
-            app.platform.startDictation(
-                language,
-                object : DictationListener {
-                    override fun level(value: Float) {
-                        levels += value.coerceIn(0f, 1f)
-                        while (levels.size > BARS) levels.removeAt(0)
-                    }
+            val listener = object : DictationListener {
+                override fun level(value: Float) {
+                    levels += value.coerceIn(0f, 1f)
+                    while (levels.size > BARS) levels.removeAt(0)
+                }
 
-                    override fun samples(samples: FloatArray, sampleRate: Int) {
-                        var energy = 0f
-                        for (v in samples) energy += v * v
-                        level(sqrt(energy / maxOf(1, samples.size)) * 6f)
-                        detectPitch(samples, sampleRate)?.let {
-                            val pitch = nearestNote(it).midi % 12
-                            phrasePitches += pitch
-                            allPitches += pitch
-                        }
+                override fun samples(samples: FloatArray, sampleRate: Int) {
+                    var energy = 0f
+                    for (v in samples) energy += v * v
+                    level(sqrt(energy / maxOf(1, samples.size)) * 6f)
+                    detectPitch(samples, sampleRate)?.let {
+                        val pitch = nearestNote(it).midi % 12
+                        phrasePitches += pitch
+                        allPitches += pitch
                     }
+                }
 
-                    override fun partial(text: String) {
-                        partial = text
-                    }
+                override fun partial(text: String) {
+                    partial = text
+                }
 
-                    override fun phrase(text: String) = addLine(text)
+                override fun phrase(text: String) = addLine(text)
 
-                    override fun failed(message: String) {
-                        problem = message
-                        listening = false
-                    }
-                },
-            )
+                override fun failed(message: String) {
+                    problem = message
+                    listening = false
+                }
+
+                override fun completed() {
+                    listening = false
+                }
+            }
+            val audio = importAudio
+            if (audio != null) {
+                app.platform.startFileDictation(importName ?: "imported audio", audio, language, listener)
+            } else {
+                app.platform.startDictation(language, listener)
+            }
         }
         onDispose { app.platform.stopDictation() }
     }
@@ -138,6 +162,47 @@ fun BoxScope.VoiceSheet(app: AppState, key: Key?, onDismiss: () -> Unit, onInser
         }
         Spacer(Modifier.height(10.dp))
 
+        // v1.71.0: import a recorded take or a music file and turn it into
+        // lyrics — the transcription itself stays fully on device.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (importName != null) {
+                Box(
+                    Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(Palette.chip)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(Palette.blue))
+                        T(
+                            importName ?: "", Modifier.padding(start = 7.dp),
+                            size = 12.sp, color = Palette.ink, maxLines = 1,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+            Btn(
+                if (importName == null) "Import recording or music" else "Use microphone",
+                filled = importName == null,
+            ) {
+                if (importName == null) {
+                    app.platform.pickAudioFile { name, bytes ->
+                        clearTake()
+                        importName = name
+                        importAudio = bytes
+                        take++
+                        listening = true
+                    }
+                } else {
+                    clearTake()
+                    importName = null
+                    importAudio = null
+                    take++
+                    listening = true
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
         val card = RoundedCornerShape(14.dp)
         Column(
             Modifier.fillMaxWidth().clip(card).background(Palette.card).border(1.dp, Palette.line, card).padding(14.dp),
@@ -155,7 +220,13 @@ fun BoxScope.VoiceSheet(app: AppState, key: Key?, onDismiss: () -> Unit, onInser
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(if (listening) Palette.accent else Palette.muted))
                 T(
-                    problem ?: if (listening) "Listening & formatting verses..." else "Paused",
+                    problem
+                        ?: when {
+                            !listening && importName != null -> "Finished"
+                            !listening -> "Paused"
+                            importName != null -> "Transcribing \"$importName\" on device..."
+                            else -> "Listening & formatting verses..."
+                        },
                     Modifier.padding(start = 7.dp),
                     size = 12.sp,
                 )
@@ -177,7 +248,7 @@ fun BoxScope.VoiceSheet(app: AppState, key: Key?, onDismiss: () -> Unit, onInser
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Badge("VERSE 1", strong = true)
-                if (listening) Badge("● Live", strong = false)
+                if (listening) Badge(if (importName == null) "● Live" else "● On-device", strong = false)
             }
             Spacer(Modifier.height(6.dp))
             val style = TextStyle(fontSize = 15.sp, color = Palette.ink)
@@ -191,13 +262,8 @@ fun BoxScope.VoiceSheet(app: AppState, key: Key?, onDismiss: () -> Unit, onInser
             if (lines.isNotEmpty()) onInsert(lines.joinToString("\n"))
         }
         Spacer(Modifier.height(8.dp))
-        Btn("Re-record", Modifier.fillMaxWidth()) {
-            lines.clear()
-            levels.clear()
-            phrasePitches.clear()
-            allPitches.clear()
-            partial = ""
-            seconds = 0
+        Btn(if (importName == null) "Re-record" else "Transcribe again", Modifier.fillMaxWidth()) {
+            clearTake()
             listening = true
             take++
         }

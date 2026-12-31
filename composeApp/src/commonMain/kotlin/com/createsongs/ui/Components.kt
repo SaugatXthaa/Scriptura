@@ -156,6 +156,16 @@ fun IconButton(glyph: Glyph, color: Color = Palette.ink, onClick: () -> Unit) {
     Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClick), Alignment.Center) { Icon(glyph, color) }
 }
 
+/** v1.71.0 (user request): the ONE back control across the app — the chord
+ *  library's borderless "‹" glyph button (38×44 dp tap target, 30 sp). */
+@Composable
+fun BackGlyphButton(color: Color = Palette.ink, onClick: () -> Unit) {
+    Box(
+        Modifier.size(width = 38.dp, height = 44.dp).clickable(onClick = onClick),
+        Alignment.Center,
+    ) { T("‹", size = 30.sp, color = color) }
+}
+
 @Composable
 fun Btn(
     text: String,

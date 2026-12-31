@@ -29,6 +29,7 @@ import platform.PDFKit.*
 import platform.PhotosUI.*
 import platform.UIKit.*
 import platform.Speech.*
+import platform.UniformTypeIdentifiers.UTTypeAudio
 import platform.UniformTypeIdentifiers.UTTypeItem
 import platform.Vision.*
 import platform.darwin.NSObject
@@ -36,6 +37,8 @@ import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_global_queue
 import platform.darwin.dispatch_get_main_queue
 import platform.posix.memcpy
+import kotlin.concurrent.Volatile
+import kotlin.concurrent.thread
 
 /* Scriptura host of the CreateSongs platform on iOS — the standalone
  * MainViewController.kt's IosPlatform and every private helper it needs,
@@ -346,7 +349,12 @@ private class Microphone(private val directory: String) {
             AVSampleRateKey to 44100.0,
             AVNumberOfChannelsKey to 1,
         )
-        val next = AVAudioRecorder(uRL = url(name), settings = settings, error = null)
+        // A failed failable init surfaces as a Kotlin NPE — never let it crash.
+        val next = try {
+            AVAudioRecorder(uRL = url(name), settings = settings, error = null)
+        } catch (_: Exception) {
+            null
+        } ?: return false
         if (!next.record()) return false
         recorder = next
         return true
@@ -361,7 +369,13 @@ private class Microphone(private val directory: String) {
 
     fun play(name: String) {
         stopPlayback()
-        player = AVAudioPlayer(contentsOfURL = url(name), error = null).also { it.play() }
+        // A missing/undecodable file makes the failable init return nil —
+        // keep that a silent no-op instead of a NullPointerException.
+        player = try {
+            AVAudioPlayer(contentsOfURL = url(name), error = null)?.also { it.play() }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun stopPlayback() {
@@ -378,12 +392,24 @@ private class PickerDelegate(val onPicked: (String, ByteArray) -> Unit) : NSObje
     override fun documentPicker(controller: UIDocumentPickerViewController, didPickDocumentsAtURLs: List<*>) {
         val url = didPickDocumentsAtURLs.firstOrNull() as? NSURL ?: return
         val data = NSData.dataWithContentsOfURL(url) ?: return
-        if (data.length > 8u * 1024u * 1024u) return
+        // 32MB: imported songs and music tracks comfortably fit; anything
+        // larger can't be speech anyway.
+        if (data.length > 32u * 1024u * 1024u) return
         onPicked(url.lastPathComponent ?: "Imported song", data.toBytes())
     }
 }
 
-/** Apple's speech recognition, kept on the device, with the same audio used for pitches. */
+/** Apple's speech recognition, kept on the device, with the same audio used for pitches.
+ *
+ * v1.71.0 crash fix: `SFSpeechRecognizer(locale:)` is a failable Objective-C
+ * initializer — for a locale without a speech model (Nepali!) it returns nil,
+ * and Kotlin surfaces nil from a failable init as a NullPointerException.
+ * That exception flew out of the authorization lambda chain and killed the
+ * app the instant dictation started (video 16-12, `ThrowNullPointerException`
+ * inside `Dictation.$start$lambda…`, dispatched from `Platform.ios.kt`'s
+ * knbridge). The recognizer is now built defensively and any failure becomes
+ * a spoken message instead of a crash. The class also transcribes imported
+ * audio files (recorded takes, music) through the same on-device engine. */
 private class Dictation {
     private var engine: AVAudioEngine? = null
     private var speech: SFSpeechRecognizer? = null
@@ -391,10 +417,26 @@ private class Dictation {
     private var task: SFSpeechRecognitionTask? = null
     private var listener: DictationListener? = null
     private var errors = 0
+    private var fileMode = false
+    private var filePhrases = 0
+    @Volatile private var feeding = false
+
+    /** Builds a recognizer without ever letting a nil-backed init throw. */
+    private fun recognizerFor(language: String): SFSpeechRecognizer? = try {
+        SFSpeechRecognizer(locale = NSLocale(localeIdentifier = language))
+    } catch (_: Exception) {
+        null
+    } ?: try {
+        // Fall back to the device's own locale before giving up.
+        SFSpeechRecognizer()
+    } catch (_: Exception) {
+        null
+    }
 
     fun start(language: String, listener: DictationListener) {
         stop()
         this.listener = listener
+        fileMode = false
         SFSpeechRecognizer.requestAuthorization { status ->
             onMain {
                 if (this.listener !== listener) return@onMain
@@ -412,8 +454,41 @@ private class Dictation {
         }
     }
 
+    /** Transcribes an imported recording or music file, entirely on device. */
+    fun startFile(audio: ByteArray, language: String, listener: DictationListener) {
+        stop()
+        this.listener = listener
+        fileMode = true
+        filePhrases = 0
+        SFSpeechRecognizer.requestAuthorization { status ->
+            onMain {
+                if (this.listener !== listener) return@onMain
+                if (status != SFSpeechRecognizerAuthorizationStatus.SFSpeechRecognizerAuthorizationStatusAuthorized) {
+                    listener.failed("Speech recognition is off. Allow it in Settings.")
+                    return@onMain
+                }
+                beginFile(audio, language)
+            }
+        }
+    }
+
     private fun begin(language: String) {
-        val recognizer = SFSpeechRecognizer(locale = NSLocale(localeIdentifier = language))
+        // Every failure becomes a message, never a crash: the failable
+        // ObjC initializers below throw Kotlin NullPointerException when
+        // the platform answers nil.
+        try {
+            beginLive(language)
+        } catch (e: Exception) {
+            listener?.failed("Speech recognition couldn't start on this iPhone.")
+        }
+    }
+
+    private fun beginLive(language: String) {
+        val recognizer = recognizerFor(language)
+        if (recognizer == null || !recognizer.isAvailable) {
+            listener?.failed("Speech recognition is not available for this language.")
+            return
+        }
         if (!recognizer.supportsOnDeviceRecognition) {
             listener?.failed("This iPhone has no offline speech recognition for this language.")
             return
@@ -447,6 +522,80 @@ private class Dictation {
         engine = next
     }
 
+    private fun beginFile(audio: ByteArray, language: String) {
+        try {
+            beginFileUnsafe(audio, language)
+        } catch (e: Exception) {
+            listener?.failed("Speech recognition couldn't start on this iPhone.")
+        }
+    }
+
+    private fun beginFileUnsafe(audio: ByteArray, language: String) {
+        val recognizer = recognizerFor(language)
+        if (recognizer == null || !recognizer.isAvailable) {
+            listener?.failed("Speech recognition is not available for this language.")
+            return
+        }
+        if (!recognizer.supportsOnDeviceRecognition) {
+            listener?.failed("This iPhone has no offline speech recognition for this language.")
+            return
+        }
+        speech = recognizer
+        // The bytes arrive as a ByteArray; the speech engine reads a file URL.
+        val stamp = (NSDate().timeIntervalSince1970 * 1000.0).toLong()
+        val path = NSTemporaryDirectory() + "cs-import-$stamp.aac"
+        if (!audio.toData().writeToFile(path, true)) {
+            listener?.failed("Couldn't read this audio file.")
+            return
+        }
+        val file = try {
+            AVAudioFile(forReading = NSURL.fileURLWithPath(path), error = null)
+        } catch (_: Exception) {
+            null
+        }
+        if (file == null) {
+            listener?.failed("This audio format can't be read on this iPhone.")
+            return
+        }
+        listen()
+        val rate = file.processingFormat.sampleRate.toInt()
+        feeding = true
+        thread {
+            val capacity = 8192u
+            val buffer = try {
+                AVAudioPCMBuffer(pCMFormat = file.processingFormat, frameCapacity = capacity)
+            } catch (_: Exception) {
+                null
+            }
+            if (buffer == null) {
+                onMain { listener?.failed("This audio format can't be read on this iPhone.") }
+                feeding = false
+                return@thread
+            }
+            // ≈4× realtime: the recogniser keeps up, and the level bars and
+            // pitch tracker on the main thread stay smooth.
+            while (feeding) {
+                val read = try {
+                    file.readIntoBuffer(buffer, error = null)
+                } catch (_: Exception) {
+                    false
+                }
+                if (!read || buffer.frameLength == 0u) break
+                val current = request ?: break
+                current.appendAudioPCMBuffer(buffer)
+                val channel = buffer.floatChannelData?.get(0)
+                if (channel != null) {
+                    val count = buffer.frameLength.toInt()
+                    val samples = FloatArray(count) { channel[it] }
+                    onMain { listener?.samples(samples, rate) }
+                }
+                Thread.sleep(45)
+            }
+            if (feeding) request?.endAudio()
+            feeding = false
+        }
+    }
+
     private fun listen() {
         val recognizer = speech ?: return
         val next = SFSpeechAudioBufferRecognitionRequest()
@@ -461,13 +610,24 @@ private class Dictation {
                     val text = result.bestTranscription.formattedString
                     if (result.isFinal()) {
                         listener?.phrase(text)
-                        listen()
+                        if (fileMode) {
+                            filePhrases++
+                            listener?.completed()
+                        } else {
+                            listen()
+                        }
                     } else {
                         listener?.partial(text)
                     }
                 } else if (error != null) {
-                    // Silence ends a task with an error; give up only if it keeps failing.
-                    if (++errors <= 3) listen() else listener?.failed(error.localizedDescription)
+                    if (fileMode) {
+                        // A trailing error after the file ended is just how the
+                        // session closes; only surface it when nothing was heard.
+                        if (filePhrases == 0 && ++errors > 2) listener?.failed(error.localizedDescription)
+                    } else {
+                        // Silence ends a task with an error; give up only if it keeps failing.
+                        if (++errors <= 3) listen() else listener?.failed(error.localizedDescription)
+                    }
                 }
             }
         }
@@ -480,6 +640,8 @@ private class Dictation {
     fun stop() {
         listener = null
         errors = 0
+        fileMode = false
+        feeding = false
         task?.cancel()
         task = null
         request = null
@@ -579,8 +741,17 @@ private class IosPlatform : Platform {
     }
 
     override fun startDictation(language: String, listener: DictationListener) = dictation.start(language, listener)
+    override fun startFileDictation(name: String, audio: ByteArray, language: String, listener: DictationListener) =
+        dictation.startFile(audio, language, listener)
     override fun finishPhrase() = dictation.finishPhrase()
     override fun stopDictation() = dictation.stop()
+
+    override fun pickAudioFile(onPicked: (name: String, bytes: ByteArray) -> Unit) {
+        val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeAudio), asCopy = true)
+        delegate = PickerDelegate(onPicked)
+        picker.delegate = delegate
+        present(picker)
+    }
 
     override fun words(): List<String> = wordList
 }

@@ -38,6 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.Color
@@ -460,25 +462,26 @@ fun App() {
                                     onOpenChapter = ::openChapter,
                                 )
                                 AppScreen.MAIN -> {
-                                    // v1.70.0 keep-alive tab host: every visited
-                                    // tab stays composed (parked at zero size — no
-                                    // draw, no hit-test, no layout cost) and
-                                    // re-entry is a pure measure flip. The Guitar
-                                    // tab composes on demand below — its tuner
-                                    // owns the microphone through composition
-                                    // lifecycle and must never keep it open on
-                                    // other tabs.
+                                    // v1.71.0 keep-alive tab host, round two:
+                                    // every visited tab stays COMPOSED, but the
+                                    // parked ones are measured at the real window
+                                    // size and then NOT placed — no draw, no
+                                    // hit-testing. v1.70.0 parked tabs with
+                                    // size(0.dp) instead, which handed hidden
+                                    // screens a zero canvas: the metronome's
+                                    // TapDial divides by the canvas size, so
+                                    // leaving the metronome recomposed its parked
+                                    // dial with u=0 and Skia's makeDash died on
+                                    // the [0,0] dash array — the whole app
+                                    // crashed just by going Home (video 16-14).
+                                    // Unplaced children keep their state and are
+                                    // never drawn; re-entry is a place() flip.
                                     Box(Modifier.fillMaxSize()) {
-                                        visitedTabs.forEach { parked ->
-                                            val active = parked == tab
-                                            key(parked) {
-                                                Box(
-                                                    Modifier
-                                                        .then(
-                                                            if (active) Modifier.fillMaxSize()
-                                                            else Modifier.size(0.dp),
-                                                        )
-                                                ) {
+                                        KeepAliveLayout(active = tab, modifier = Modifier.fillMaxSize()) {
+                                            visitedTabs.forEach { parked ->
+                                                val active = parked == tab
+                                                key(parked) {
+                                                    Box(Modifier.layoutId(parked)) {
                                                     when (parked) {
                                                         AppTab.DAILY -> HomeScreen(
                                                             store,
@@ -515,9 +518,14 @@ fun App() {
                                                         // never parked (mic policy) — unreachable
                                                         AppTab.GUITAR -> {}
                                                     }
+                                                    }
                                                 }
                                             }
                                         }
+                                        // the Guitar tab composes on demand here — its
+                                        // tuner owns the microphone through composition
+                                        // lifecycle and must never keep it open on
+                                        // other tabs (never parked — mic policy)
                                         if (tab == AppTab.GUITAR) {
                                             Box(Modifier.fillMaxSize()) {
                                                 GuitarScreen(guitarView, tunerController, engine, settings, dark)
@@ -812,3 +820,30 @@ private fun Modifier.iosEdgeSwipeBack(onBack: () -> Unit): Modifier =
             waitForAllPointersUp()
         }
     }
+
+/* ── keep-alive host (v1.71.0) ─────────────────────────────────────
+ * Every child is measured at the incoming (real, full-size) constraints so
+ * a parked screen's layout stays warm and valid, but only the child whose
+ * layoutId equals [active] is actually placed. An unplaced child keeps its
+ * composition and remember-state, draws nothing, and receives no pointer
+ * events — which is exactly what v1.70.0 faked with Modifier.size(0.dp),
+ * except a 0dp canvas still DRAWS, and any draw code that divides by its
+ * own size (the metronome's TapDial dash ring) crashed the app on the way
+ * back Home. */
+@Composable
+private fun KeepAliveLayout(
+    active: Any?,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints) }
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else placeables.maxOfOrNull { it.width } ?: 0
+        val height = if (constraints.hasBoundedHeight) constraints.maxHeight else placeables.maxOfOrNull { it.height } ?: 0
+        layout(width, height) {
+            measurables.forEachIndexed { index, measurable ->
+                if (measurable.layoutId == active) placeables[index].place(0, 0)
+            }
+        }
+    }
+}

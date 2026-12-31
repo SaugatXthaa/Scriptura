@@ -369,15 +369,15 @@ private fun MetroTopBar(
         // (Tools tab: tile menu). In full-screen the left slot is already the
         // exit-full arrow, so the option only shows in the normal layout,
         // exactly where the modify-sound (faders) control is visible.
+        // v1.71.0 (user request): ONE back control everywhere — the chord
+        // library's "‹" glyph button replaced the vector back arrow.
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!full) {
-                Box(Modifier.size(36.dp).clickable { onBack() }, contentAlignment = Alignment.Center) {
-                    BackArrowIcon(Modifier.size(19.dp), palette.dim)
-                }
-                Spacer(Modifier.width(6.dp))
+                ScBackButton(onBack, color = palette.dim)
+                Spacer(Modifier.width(2.dp))
             }
             Box(Modifier.size(36.dp).clickable { if (full) onToggleFull() else onModify() }, contentAlignment = Alignment.Center) {
-                if (full) BackArrowIcon(Modifier.size(19.dp), palette.dim)
+                if (full) Text("‹", fontSize = 26.sp, color = palette.dim)
                 else FadersIcon(Modifier.size(19.dp), palette.dim)
             }
         }
@@ -476,7 +476,13 @@ private fun TapDial(
                 detectTapGestures(onTap = { onTap() })
             },
     ) {
+        // v1.71.0 crash guard: this canvas once drew while the tab was parked
+        // at zero size (v1.70.0 keep-alive), u became 0 and the coin-edge dash
+        // ring fed Skia's makeDash a [0,0] interval array — a NATIVE crash on
+        // iOS ("metronome → home kills the app", video 16-14). The keep-alive
+        // host no longer draws parked tabs, and degenerate sizes are skipped.
         val u = size.width / 260f
+        if (u <= 0f) return@Canvas
         fun pt(a: Double, r: Double): Offset {
             val (x, y) = pol(a, r)
             return Offset(x.toFloat() * u, y.toFloat() * u)
@@ -795,7 +801,8 @@ private fun ModifySoundScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(36.dp).clickable { onClose() }, contentAlignment = Alignment.Center) {
-                BackArrowIcon(Modifier.size(20.dp), palette.dim)
+                // v1.71.0: the chord-library "‹" back glyph (one back control)
+                Text("‹", fontSize = 26.sp, color = palette.dim)
             }
             Spacer(Modifier.weight(1f))
             Text(ne("MODIFY SOUND", "आवाज समायोजन"), style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.5.sp.trackedFor(ne("MODIFY SOUND", "आवाज समायोजन")), color = palette.dim))

@@ -114,7 +114,7 @@ fun SongScreen(app: AppState, id: String) {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().background(Palette.bg).padding(horizontal = 6.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(Glyph.Back, Palette.brown) { app.screen = Screen.Library }
+                BackGlyphButton(Palette.brown) { app.screen = Screen.Library }
                 T(song.title, Modifier.weight(1f), size = 18.sp, weight = FontWeight.Bold, maxLines = 1)
                 Box {
                     IconButton(Glyph.MoreVertical, Palette.brown) { menu = true }
