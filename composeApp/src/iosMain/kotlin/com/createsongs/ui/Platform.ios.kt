@@ -37,8 +37,9 @@ import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_global_queue
 import platform.darwin.dispatch_get_main_queue
 import platform.posix.memcpy
+import platform.posix.usleep
 import kotlin.concurrent.Volatile
-import kotlin.concurrent.thread
+import kotlin.native.concurrent.Worker
 
 /* Scriptura host of the CreateSongs platform on iOS — the standalone
  * MainViewController.kt's IosPlatform and every private helper it needs,
@@ -420,6 +421,7 @@ private class Dictation {
     private var fileMode = false
     private var filePhrases = 0
     @Volatile private var feeding = false
+    private var feeder: Worker? = null
 
     /** Builds a recognizer without ever letting a nil-backed init throw. */
     private fun recognizerFor(language: String): SFSpeechRecognizer? = try {
@@ -560,7 +562,11 @@ private class Dictation {
         listen()
         val rate = file.processingFormat.sampleRate.toInt()
         feeding = true
-        thread {
+        // Background feed on a Kotlin/Native worker (the JVM-style `thread`
+        // builder does not exist on iOS) — ≈4× realtime: the recogniser keeps
+        // up, and the level bars and pitch tracker on the main thread stay
+        // smooth.
+        Worker.start().also { feeder = it }.executeAfter(0L) {
             val capacity = 8192u
             val buffer = try {
                 AVAudioPCMBuffer(pCMFormat = file.processingFormat, frameCapacity = capacity)
@@ -570,29 +576,27 @@ private class Dictation {
             if (buffer == null) {
                 onMain { listener?.failed("This audio format can't be read on this iPhone.") }
                 feeding = false
-                return@thread
-            }
-            // ≈4× realtime: the recogniser keeps up, and the level bars and
-            // pitch tracker on the main thread stay smooth.
-            while (feeding) {
-                val read = try {
-                    file.readIntoBuffer(buffer, error = null)
-                } catch (_: Exception) {
-                    false
+            } else {
+                while (feeding) {
+                    val read = try {
+                        file.readIntoBuffer(buffer, error = null)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!read || buffer.frameLength == 0u) break
+                    val current = request ?: break
+                    current.appendAudioPCMBuffer(buffer)
+                    val channel = buffer.floatChannelData?.get(0)
+                    if (channel != null) {
+                        val count = buffer.frameLength.toInt()
+                        val samples = FloatArray(count) { channel[it] }
+                        onMain { listener?.samples(samples, rate) }
+                    }
+                    usleep(45_000u)
                 }
-                if (!read || buffer.frameLength == 0u) break
-                val current = request ?: break
-                current.appendAudioPCMBuffer(buffer)
-                val channel = buffer.floatChannelData?.get(0)
-                if (channel != null) {
-                    val count = buffer.frameLength.toInt()
-                    val samples = FloatArray(count) { channel[it] }
-                    onMain { listener?.samples(samples, rate) }
-                }
-                Thread.sleep(45)
+                if (feeding) request?.endAudio()
+                feeding = false
             }
-            if (feeding) request?.endAudio()
-            feeding = false
         }
     }
 
@@ -642,6 +646,7 @@ private class Dictation {
         errors = 0
         fileMode = false
         feeding = false
+        feeder = null // the worker's loop sees feeding=false and exits
         task?.cancel()
         task = null
         request = null
