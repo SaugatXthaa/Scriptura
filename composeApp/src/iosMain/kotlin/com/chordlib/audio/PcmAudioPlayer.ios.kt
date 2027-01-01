@@ -27,6 +27,7 @@ import platform.AVFAudio.AVAudioPlayerNode
 import platform.Foundation.NSError
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
+import kotlin.concurrent.Volatile
 import kotlin.time.TimeSource
 
 /* iOS actual of the chord player: AVAudioEngine + a persistent pool of eight
@@ -88,8 +89,12 @@ actual class PcmAudioPlayer actual constructor() {
      * on/off bug (see the session manager's categoryGeneration). */
     @Volatile private var sessionGenSeen = -1
     /* prepare() runs both from the strum/pluck entry points AND under the
-     * playInternal mutex — serialize the stop/start pair itself */
-    private val prepareLock = Any()
+     * playInternal mutex — serialize the stop/start pair itself. Kotlin/Native
+     * has no kotlin.synchronized; a tryLock Mutex keeps the entry point
+     * non-suspending, and a CONTENDED prepare simply returns: the holder is
+     * doing the same rebuild, and playInternal's own prepare() (always under
+     * its mutex) re-checks everything right before scheduling. */
+    private val prepareMutex = Mutex()
 
     private fun pickVoice(durationSec: Double): Int {
         for (i in nodes.indices) if (busyUntil[i] <= nowSec()) return i.also { busyUntil[it] = nowSec() + durationSec }
@@ -112,7 +117,8 @@ actual class PcmAudioPlayer actual constructor() {
     }
 
     actual fun prepare() {
-        synchronized(prepareLock) {
+        if (!prepareMutex.tryLock()) return // contended: the holder is rebuilding
+        try {
             // the app's shared playback session activation (category + active,
             // route watchers) — the exact helper the metronome and audio-bible
             // streamer use; safe to call repeatedly. Guarded: a session failure
@@ -143,6 +149,8 @@ actual class PcmAudioPlayer actual constructor() {
                     if (!startEngine()) engine.stop()
                 }
             } catch (_: Exception) {}
+        } finally {
+            prepareMutex.unlock()
         }
     }
 
