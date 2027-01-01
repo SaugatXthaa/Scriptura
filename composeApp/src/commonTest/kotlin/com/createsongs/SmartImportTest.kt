@@ -18,7 +18,8 @@ class SmartImportTest {
     fun headingsDetailsAndChords() {
         val parsed = parseSong("Capo 2\nKey: G\n\n[Intro]  G  C\n\nVerse 1:\nG\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0C\nMorning on the hill\n\nCHORUS\n(D)    | Em\nCall me home")
         val sections = parsed.blocks.map { it as Block.Section }
-        assertEquals(listOf("Intro", "Verse", "Chorus"), sections.map { it.label })
+        // The written count stays in the heading, the way the sheet shows it.
+        assertEquals(listOf("Intro", "Verse 1", "Chorus"), sections.map { it.label })
         assertEquals("G      C\nMorning on the hill", sections[1].text)
         assertEquals(2, parsed.capo)
         assertEquals("G", parsed.key)

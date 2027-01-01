@@ -5,7 +5,7 @@ private val POOLS = listOf(
     "A Bm C#m D E F#m", "E F#m G#m A B C#m", "Em G Am Bm C D B7",
 ).map { it.split(" ") }
 
-private val DIGITS = mapOf('6' to "G", '(' to "C", '0' to "D", '8' to "B", '4' to "A")
+private val DIGITS = mapOf('6' to "G", '9' to "G", '(' to "C", '0' to "D", '8' to "B", '4' to "A")
 
 /** A shape that handwriting recognition often mistakes for a chord letter or stroke. */
 internal fun misread(token: String): String? {

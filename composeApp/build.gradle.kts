@@ -77,6 +77,8 @@ kotlin {
             // imported pictures / PDF pages) — both run fully on-device
             implementation("com.tom-roush:pdfbox-android:2.0.27.0")
             implementation("com.google.mlkit:text-recognition:16.0.1")
+            // The Devanagari model reads Nepali lyrics on imported sheets (Latin is bundled above)
+            implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
         }
 
         iosMain.dependencies {

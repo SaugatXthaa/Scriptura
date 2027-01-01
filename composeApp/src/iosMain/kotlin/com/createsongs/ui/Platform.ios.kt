@@ -221,6 +221,10 @@ private fun wordsIn(handler: VNImageRequestHandler, width: Double, height: Doubl
     val request = VNRecognizeTextRequest()
     request.recognitionLevel = VNRequestTextRecognitionLevelAccurate
     request.usesLanguageCorrection = false // it would "correct" chord names into words
+    // Read Nepali too where this iOS version's recogniser offers Devanagari.
+    val devanagari = request.supportedRecognitionLanguagesAndReturnError(null).orEmpty()
+        .filterIsInstance<String>().filter { it.startsWith("ne") || it.startsWith("hi") }
+    if (devanagari.isNotEmpty()) request.recognitionLanguages = devanagari + "en-US"
     if (!handler.performRequests(listOf(request), null)) return emptyList()
     val out = mutableListOf<OcrWord>()
     request.results?.forEach { result ->

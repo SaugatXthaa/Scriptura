@@ -61,6 +61,7 @@ import com.createsongs.tab.Shape
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -257,9 +258,18 @@ private fun bitmapOf(bytes: ByteArray): Bitmap {
     return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(degrees) }, true)
 }
 
-/** The on-device recogniser bundled with the app. */
+/** The on-device recognisers bundled with the app. */
 private fun wordsIn(bitmap: Bitmap, page: Int): List<OcrWord> {
-    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    // The Devanagari model reads Nepali and Latin alike; for pages that are
+    // mostly English it garbles the words, so the Latin one is used there.
+    val nepali = read(TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build()), bitmap, page)
+    val devanagari = nepali.sumOf { word -> word.text.count { it in '\u0900'..'\u097F' } }
+    val latin = nepali.sumOf { word -> word.text.count { it.isLetter() && it !in '\u0900'..'\u097F' } }
+    return if (devanagari > 3 && devanagari >= latin) nepali
+    else read(TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS), bitmap, page)
+}
+
+private fun read(recognizer: TextRecognizer, bitmap: Bitmap, page: Int): List<OcrWord> {
     try {
         val result = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)))
         return result.textBlocks.flatMap { it.lines }.flatMap { line ->

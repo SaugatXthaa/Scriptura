@@ -1,5 +1,6 @@
 package com.createsongs.smart
 
+import com.createsongs.theory.chordLineNoiseStripped
 import com.createsongs.theory.clusterStart
 import com.createsongs.theory.fixVisualMatra
 import com.createsongs.theory.isChordLine
@@ -25,7 +26,7 @@ private fun columns(glyphs: List<PdfGlyph>, cell: Float): List<List<PdfGlyph>> {
         val crossing = glyphs.count { it.x < x + cell * 2 && it.x + it.width > x }
         val left = glyphs.count { it.x + it.width <= x }
         val right = glyphs.count { it.x >= x + cell * 2 }
-        if (crossing <= glyphs.size / 200 && left > glyphs.size / 4 && right > glyphs.size / 4) {
+        if (crossing == 0 && left > glyphs.size / 3 && right > glyphs.size / 3) {
             return listOf(glyphs.filter { it.x + it.width / 2 < x }, glyphs.filter { it.x + it.width / 2 >= x })
         }
         x += cell
@@ -107,10 +108,12 @@ fun pdfText(glyphs: List<PdfGlyph>): String {
                 val row = rows[i]
                 if (lastY != null && row.y - lastY > pitch * 1.6f) output.append('\n')
                 val next = rows.getOrNull(i + 1)
-                if (isChordLine(row.text) && next != null && !isChordLine(next.text) && !isTabLine(next.text) &&
+                // Stray marks beside the chords are blanked before the row is judged.
+                val chords = chordLineNoiseStripped(row.text) ?: row.text
+                if (isChordLine(chords) && next != null && !isChordLine(next.text) && !isTabLine(next.text) &&
                     next.y - row.y <= pitch * 1.6f
                 ) {
-                    output.append(align(row, next, cell)).append('\n').append(next.text).append('\n')
+                    output.append(align(Row(row.y, chords, row.left, row.right), next, cell)).append('\n').append(next.text).append('\n')
                     lastY = next.y
                     i += 2
                 } else {

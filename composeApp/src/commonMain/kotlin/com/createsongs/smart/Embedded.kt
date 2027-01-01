@@ -5,6 +5,7 @@ import com.createsongs.theory.isChordLine
 import com.createsongs.theory.isDevanagari
 import com.createsongs.theory.isMark
 import com.createsongs.theory.plainChord
+import com.createsongs.theory.tokens
 
 /*
  * Some documents, often PDFs copied as text, put each chord inside the word at
@@ -70,37 +71,82 @@ private fun isInsideWord(line: String, range: IntRange): Boolean =
     line.getOrNull(range.first - 1)?.let { it.isLetter() || isMark(it) } == true ||
         line.getOrNull(range.last + 1)?.let(::isDevanagari) == true
 
-/** True when several chords are stuck inside words. */
+/**
+ * True when chords are stuck inside words. One chord glued to Nepali text is
+ * already certain ("Gतिमी" can only be the chord G over तिमी); Latin words that
+ * merely contain chord-like pieces need several before anything is moved.
+ */
 fun hasEmbeddedChords(lines: List<String>): Boolean {
     val pattern = chordPattern(lines.any { 'ₘ' in it })
     var count = 0
     for (line in lines) {
         if (skip(line)) continue
-        count += matches(line, pattern).count { isInsideWord(line, it) }
-        if (count >= 3) return true
+        for (range in matches(line, pattern)) {
+            if (!isInsideWord(line, range)) continue
+            count++
+            // A Latin capital stuck to Nepali text can only be a chord.
+            if (line.getOrNull(range.last + 1)?.let(::isDevanagari) == true) return true
+            if (count >= 3) return true
+        }
     }
     return false
 }
 
-/** Rewrites embedded chords as chord lines above their lyrics. Other lines are unchanged. */
+/** One chord of a rebuilt row: its column and text. */
+private data class Placed(val column: Int, val chord: String)
+
+private fun placeAll(placed: List<Placed>): String {
+    var out = ""
+    for (p in placed.sortedBy { it.column }) {
+        val at = maxOf(p.column, if (out.isEmpty()) 0 else out.length + 1)
+        while (out.length < at) out += ' '
+        out += p.chord
+    }
+    return out
+}
+
+/**
+ * Rewrites embedded chords as chord lines above their lyrics. When the line
+ * above is already a chord row — the usual layout of a hand-written sheet — the
+ * chords are slipped into that row, and the chords of that row move left by the
+ * letters the split removed, so they stay over their syllables.
+ */
 fun separateEmbeddedChords(lines: List<String>): List<String> {
     if (!hasEmbeddedChords(lines)) return lines
     val pattern = chordPattern(lines.any { 'ₘ' in it })
-    return lines.flatMap { line ->
-        if (skip(line)) return@flatMap listOf(line)
+    val out = mutableListOf<String>()
+    for (line in lines) {
+        out += line
+        if (skip(line)) continue
         val found = matches(line, pattern)
-        if (found.isEmpty()) return@flatMap listOf(line)
-        val chords = StringBuilder()
+        if (found.isEmpty()) continue
+        out.removeAt(out.lastIndex)
         val lyric = StringBuilder()
+        val placed = mutableListOf<Placed>()
         var last = 0
         for (range in found) {
             lyric.append(line.substring(last, range.first))
-            if (chords.isNotEmpty() && chords.length >= lyric.length) chords.append(' ')
-            while (chords.length < lyric.length) chords.append(' ')
-            chords.append(plainChord(line.substring(range)))
+            placed += Placed(lyric.length, plainChord(line.substring(range)))
             last = range.last + 1
         }
         lyric.append(line.substring(last))
-        if (lyric.isBlank()) listOf(chords.toString()) else listOf(chords.toString(), lyric.toString().trimEnd())
+        if (lyric.isBlank()) {
+            out += placeAll(placed)
+        } else {
+            val above = out.lastOrNull()
+            if (above != null && isChordLine(above) && !isTabLine(above)) {
+                // The row above was aligned with the line before the chords came
+                // out of it; pull its chords left to where the words are now.
+                val shifted = tokens(above).mapNotNull { token ->
+                    val move = found.filter { it.last + 1 <= token.start }.sumOf { it.last - it.first + 1 }
+                    Placed(token.start - move, token.text)
+                }
+                out[out.lastIndex] = placeAll(shifted + placed)
+            } else {
+                out += placeAll(placed)
+            }
+            out += lyric.toString().trimEnd()
+        }
     }
+    return out
 }

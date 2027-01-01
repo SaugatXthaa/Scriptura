@@ -24,7 +24,8 @@ class NepaliTest {
     fun nepaliHeadingsAndInlineChords() {
         val parsed = parseSong("कोरस\n[C]मेरो घर [G]राम्रो\n\nअन्तरा १\n[Am]नयाँ दिन")
         val sections = parsed.blocks.map { it as Block.Section }
-        assertEquals(listOf("कोरस", "अन्तरा"), sections.map { it.label })
+        // The written count stays in the heading, the way the sheet shows it.
+        assertEquals(listOf("कोरस", "अन्तरा १"), sections.map { it.label })
         assertEquals("C       G\nमेरो घर राम्रो", sections[0].text)
     }
 

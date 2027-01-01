@@ -20,6 +20,23 @@ fun isChordLine(line: String): Boolean {
         words.all { Chord.parse(it.text.replaceFirstChar(Char::uppercaseChar)) != null }
 }
 
+/**
+ * Stray pen marks and box-drawing symbols that recognition picked up beside the
+ * chords ("C#m A F# #", "G | Am") stop a row from reading as a chord line. This
+ * blanks such tokens — only when what remains is a full chord line — keeping
+ * every other character where it was, so the chord columns do not move.
+ * Returns null when the line is not a chord line in disguise.
+ */
+fun chordLineNoiseStripped(line: String): String? {
+    if (isChordLine(line)) return null
+    val marks = tokens(line).filter { it.text !in SEPARATORS && it.text.all { c -> !c.isLetterOrDigit() } }
+    if (marks.isEmpty()) return null
+    val chars = line.toCharArray()
+    marks.forEach { m -> for (i in m.start until m.end.coerceAtMost(chars.size)) if (chars[i] != '\n') chars[i] = ' ' }
+    val cleaned = String(chars)
+    return if (isChordLine(cleaned)) cleaned else null
+}
+
 /** Chords on one chord line, with their columns. */
 fun chordTokens(line: String): List<Pair<Token, Chord>> =
     if (!isChordLine(line)) emptyList()

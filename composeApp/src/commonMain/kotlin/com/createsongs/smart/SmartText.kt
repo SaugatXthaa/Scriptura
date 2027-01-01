@@ -2,6 +2,7 @@ package com.createsongs.smart
 
 import com.createsongs.data.Block
 import com.createsongs.theory.Chord
+import com.createsongs.theory.chordLineNoiseStripped
 import com.createsongs.theory.isChordLine
 import com.createsongs.theory.isMark
 import com.createsongs.theory.plainChord
@@ -33,12 +34,12 @@ private val DIRECTIVE = Regex("^\\{\\s*([A-Za-z_]+)\\s*(?::\\s*(.*?))?\\s*\\}$")
 private val MARKUP = Regex("\\[/?(?:ch|tab)\\]|^```.*$")
 private val HEADER = Regex(
     "^[\\[({]?\\s*(intro|verse|pre[- ]?chorus|post[- ]?chorus|chorus|refrain|hook|bridge|solo|interlude|" +
-        "instrumental|outro|ending|coda|break)(?![a-z])\\s*(?:\\d+|[ivx]+(?![a-z]))?\\s*(?:\\(?x\\s*\\d+\\)?|\\(\\d+x\\))?\\s*[\\])}]?\\s*[:\\-–]?\\s*(.*)$",
+        "instrumental|outro|ending|coda|break)(?![a-z])\\s*((?:\\d+|[ivxIVX]+(?![a-z]))?)\\s*(?:\\(?x\\s*\\d+\\)?|\\(\\d+x\\))?\\s*[\\])}]?\\s*[:\\-–]?\\s*(.*)$",
     RegexOption.IGNORE_CASE,
 )
 /** कोरस (chorus), अन्तरा and पद (verse), स्थायी (refrain); the Nepali word is kept as the heading. */
 private val NEPALI_HEADER = Regex(
-    "^[\\[({]?\\s*(कोरस|अन्तरा|अंतरा|स्थायी|पद|मुखडा|ब्रिज|इन्ट्रो|आउट्रो)\\s*[०-९0-9]*\\s*[\\])}]?\\s*[:\\-–।]?\\s*(.*)$",
+    "^[\\[({]?\\s*(कोरस|अन्तरा|अंतरा|स्थायी|पद|मुखडा|ब्रिज|इन्ट्रो|आउट्रो)\\s*([०-९0-9]*)\\s*[\\])}]?\\s*[:\\-–।]?\\s*(.*)$",
 )
 private val BRACKET = Regex("\\[([^\\[\\]]*)\\]")
 private val PARENS = Regex("\\(([^()\\s]{1,10})\\)")
@@ -88,15 +89,22 @@ private fun isDetail(line: String): Boolean =
     KEY.matches(line) || TIME.matches(line) || TEMPO.matches(line) || CAPO.matches(line)
 
 /** (label, chords written on the same line) if the line is a section heading. */
+/** An underline or stray dash left after a hand-written heading. */
+private fun isDecoration(rest: String) = rest.all { it in " \t-_–—:.,|" }
+
+/** The written number is kept in the label, so "Chorus 1" stays "Chorus 1". */
+private fun numbered(label: String, count: String) = if (count.isEmpty()) label else "$label $count"
+
 private fun header(line: String): Pair<String, String>? {
     NEPALI_HEADER.matchEntire(line.trim())?.let { match ->
-        val rest = match.groupValues[2].trim()
-        return if (rest.isEmpty() || isChordLine(rest)) match.groupValues[1] to rest else null
+        val rest = match.groupValues[3].trim()
+        if (rest.isNotEmpty() && !isChordLine(rest) && !isDecoration(rest)) return null
+        return numbered(match.groupValues[1], match.groupValues[2]) to rest
     }
     val match = HEADER.matchEntire(line.trim()) ?: return null
-    val rest = match.groupValues[2].trim()
-    if (rest.isNotEmpty() && !isChordLine(rest)) return null
-    return labelFor(match.groupValues[1]) to rest
+    val rest = match.groupValues[3].trim()
+    if (rest.isNotEmpty() && !isChordLine(rest) && !isDecoration(rest)) return null
+    return numbered(labelFor(match.groupValues[1]), match.groupValues[2]) to rest
 }
 
 /** "[C]Light on the [G]window" becomes a chord line above a lyric line. */
@@ -142,7 +150,7 @@ private fun cleanChordLine(line: String): String {
     if (isChordLine(line) || isTabLine(line)) return line
     val cleaned = line.replace('|', ' ').replace('(', ' ').replace(')', ' ').replace('*', ' ')
         .replace(Regex("\\b[xX]\\d+\\b")) { " ".repeat(it.value.length) }.trimEnd()
-    return if (isChordLine(cleaned)) cleaned else line
+    return chordLineNoiseStripped(cleaned) ?: if (isChordLine(cleaned)) cleaned else line
 }
 
 private class Part(var label: String?, val lines: MutableList<String> = mutableListOf())
@@ -204,7 +212,8 @@ private fun sections(lines: List<String>): Pair<List<Block>, Boolean> {
 }
 
 fun parseSong(text: String): Parsed {
-    var lines = normalise(text)
+    // Misspelled Nepali words are brought to a standard spelling before anything else reads them.
+    var lines = normalise(text).map { NepaliNormalizer().line(it) }
     var title: String? = null
     var artist: String? = null
     var key: String? = null
