@@ -33,7 +33,7 @@ fun chordLineNoiseStripped(line: String): String? {
     if (marks.isEmpty()) return null
     val chars = line.toCharArray()
     marks.forEach { m -> for (i in m.start until m.end.coerceAtMost(chars.size)) if (chars[i] != '\n') chars[i] = ' ' }
-    val cleaned = String(chars)
+    val cleaned = chars.concatToString()
     return if (isChordLine(cleaned)) cleaned else null
 }
 
