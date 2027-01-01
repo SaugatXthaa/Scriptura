@@ -152,7 +152,24 @@ private data class GaugeDyn(
     val statusText: String,
     val statusFill: Color,
     val stringLabel: String,
+    val hotFlat: Boolean = false,
+    val hotSharp: Boolean = false,
+    val pegged: Float = 0f,
 )
+
+/** derives the v1.76.0 direction cues from the per-tick values: the flat/sharp
+ *  glyph lights on the side the string reads, and the arc-end chevron fades in
+ *  from 40 cents so a pegged needle always carries a "keep pulling this way"
+ *  arrow (GuitarTuna behaviour, zero latency — recomputed from the same tick). */
+private fun gaugeDyn(
+    cents: Int?, inTune: Boolean, off: Boolean,
+    freqText: String, statusText: String, statusFill: Color, stringLabel: String,
+): GaugeDyn {
+    val hotFlat = cents != null && cents < 0 && !inTune
+    val hotSharp = cents != null && cents > 0 && !inTune
+    val pegged = if (cents == null) 0f else (((abs(cents) - 40f) / 10f).coerceIn(0f, 1f))
+    return GaugeDyn(cents, inTune, off, freqText, statusText, statusFill, stringLabel, hotFlat, hotSharp, pegged)
+}
 
 @Composable
 fun TunerGauge(
@@ -169,11 +186,11 @@ fun TunerGauge(
     // its internal palette never changes, so the light table is pinned here
     // (pal "cold" explicit: the gauge internals are identical in every palette)
     val gc = tunerColors(false, pal = "cold")
-    val dyn = remember { mutableStateOf(GaugeDyn(cents, inTune, off, freqText, statusText, statusFill, stringLabel)) }
+    val dyn = remember { mutableStateOf(gaugeDyn(cents, inTune, off, freqText, statusText, statusFill, stringLabel)) }
     // publish after every successful composition — the draw phase reads the
     // state, so a new tick invalidates ONLY the draw, never the geometry cache
     SideEffect {
-        dyn.value = GaugeDyn(cents, inTune, off, freqText, statusText, statusFill, stringLabel)
+        dyn.value = gaugeDyn(cents, inTune, off, freqText, statusText, statusFill, stringLabel)
     }
 
     // Every static piece of the gauge (panel gradients, border, arc paths,
@@ -261,6 +278,31 @@ fun TunerGauge(
 
             val fbLayout = textMeasurer.measure("♭", TextStyle(fontSize = 21.sp, color = Color(0xCCD8ECF0)))
             val shLayout = textMeasurer.measure("♯", TextStyle(fontSize = 24.sp, color = Color(0xCCD8ECF0)))
+            // v1.76.0 — GuitarTuna-style HIGH/LOW direction cues: the flat ♭ /
+            // sharp ♯ glyph lights up on the side the string currently reads,
+            // and a filled chevron appears just beyond the arc end the needle
+            // is pegged at — "keep pulling this way", exactly the reference
+            // tuner's affordance (user: "show exact tuning low and hight
+            // animations show user can tune higher and lower ... no matter
+            // how much high or low the tune is from guitar"). Pre-built both
+            // variants per size, picked per tick in the draw phase.
+            val fbHot = textMeasurer.measure("♭", TextStyle(fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF8A5C)))
+            val shHot = textMeasurer.measure("♯", TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF8A5C)))
+            fun pegChevron(side: Int): Path {
+                val aC = 30.5 * side
+                val (cx, cy) = gPol(aC, 348.0)
+                val rad = aC * PI / 180.0
+                val ox = sin(rad); val oy = -cos(rad)   // outward unit vector
+                val px = cos(rad); val py = sin(rad)    // along-the-arc unit
+                val p = Path()
+                p.moveTo((cx + ox * 16).toFloat() * u, (cy + oy * 16).toFloat() * u)
+                p.lineTo((cx + px * 11).toFloat() * u, (cy + py * 11).toFloat() * u)
+                p.lineTo((cx - px * 11).toFloat() * u, (cy - py * 11).toFloat() * u)
+                p.close()
+                return p
+            }
+            val chevFlat = pegChevron(-1)
+            val chevSharp = pegChevron(1)
 
             onDrawBehind {
                 val d = dyn.value
@@ -311,8 +353,17 @@ fun TunerGauge(
                 val stL = textMeasurer.measure(d.stringLabel, TextStyle(fontSize = 12.5.sp, letterSpacing = 2.sp, fontWeight = FontWeight.SemiBold, color = gc.stringLabel))
                 drawText(stL, topLeft = Offset(size.width / 2 - stL.size.width / 2f, 143f * u2 - stL.size.height / 2f))
 
-                drawText(fbLayout, topLeft = Offset(28f * u2 - fbLayout.size.width / 2f, 141f * u2 - fbLayout.size.height / 2f))
-                drawText(shLayout, topLeft = Offset(332f * u2 - shLayout.size.width / 2f, 142f * u2 - shLayout.size.height / 2f))
+                drawText(if (d.hotFlat) fbHot else fbLayout, topLeft = Offset(28f * u2 - fbLayout.size.width / 2f, 141f * u2 - fbLayout.size.height / 2f))
+                drawText(if (d.hotSharp) shHot else shLayout, topLeft = Offset(332f * u2 - shLayout.size.width / 2f, 142f * u2 - shLayout.size.height / 2f))
+
+                // pegged-direction chevrons just beyond the arc ends — visible
+                // while the reading is at (or past) the edge of the ±50-cent
+                // arc, fading in from 40 cents so the peg never flickers
+                if (d.pegged > 0f) {
+                    val chevCol = if (d.inTune) gc.glowGood else gc.glowOff
+                    if (d.hotFlat) drawPath(chevFlat, chevCol, alpha = d.pegged)
+                    if (d.hotSharp) drawPath(chevSharp, chevCol, alpha = d.pegged)
+                }
                 }
             }
             }

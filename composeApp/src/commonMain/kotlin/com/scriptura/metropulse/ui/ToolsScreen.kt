@@ -82,9 +82,13 @@ fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean,
 
     /* BACK GESTURE — same walk as GuitarScreen's: full-screen mode first,
      * then the open tool back to the tile menu. The App root's handler then
-     * takes the Tools tab back to Home. */
-    ScBackHandler(enabled = full) { full = false }
-    ScBackHandler(enabled = !full && view != "menu") { view = "menu" }
+     * takes the Tools tab back to Home. BOTH handlers are gated on [active]:
+     * the tab is parked (still composed, never placed) while the user is on
+     * another section, and a parked screen's handler must never consume the
+     * visible screen's back gesture — that was the fretboard's "back lands
+     * on Home / back does nothing" bug. */
+    ScBackHandler(enabled = active && full) { full = false }
+    ScBackHandler(enabled = active && !full && view != "menu") { view = "menu" }
 
     Box(Modifier.fillMaxSize().background(scColors().background)) {
         when (view) {

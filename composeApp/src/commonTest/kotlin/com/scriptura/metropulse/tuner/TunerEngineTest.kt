@@ -1,6 +1,7 @@
 package com.scriptura.metropulse.tuner
 
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -80,13 +81,19 @@ class TunerEngineTest {
     }
 
     @Test
-    fun t7_unmatchedPitch_returnsStringIndexMinus1() {
-        // 20 Hz-fundamental-free: pick a pitch >50 cents from EVERY guitar6
-        // string — halfway between E2 (82.41) and F2 (87.31) is ~85 Hz,
-        // which is ~100 cents from both → no match
+    fun t7_farOffPitch_stillReportsNearestStringWithDirection() {
+        // v1.76.0 — the old spec bail (nearest string >±50 cents → stringIndex
+        // −1) is GONE (GuitarTuna behaviour, user: "no matter how much high
+        // or low the tune is from guitar, show exact tuning"): 85 Hz sits
+        // ~100 cents above E2 — the needle must still light E2 and show the
+        // sharp direction. Noise is kept out by the controller's gates, not
+        // by this engine-level window.
         val engine = TunerEngine(TuningPresets.G6_STD)
         val r = engine.process(sine(85.0), 44100)
-        assertEquals(-1, r.stringIndex, "85 Hz is >50 cents from every guitar6 string")
+        assertEquals(0, r.stringIndex, "85 Hz is nearest to E2 (index 0) at any distance")
+        val expected = NoteMath.centsBetween(85.0, NoteMath.midiToFreq(NoteMath.parseMidi("E2"))).roundToInt()
+        assertEquals(expected, r.cents, "cents read the true deviation (≈+54)")
+        assertTrue(r.cents > 0, "direction: sharp (PULL DOWN)")
         assertTrue(r.freq > 80.0 && r.freq < 90.0, "freq still reported")
     }
 

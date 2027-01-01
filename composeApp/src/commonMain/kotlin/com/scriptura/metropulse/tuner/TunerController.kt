@@ -188,16 +188,24 @@ class TunerController(private val capture: AudioCapture, private val store: Sett
     /** consecutive frames within ±5 cents — arms PERFECT after 2 (~50 ms) */
     private var inTuneStreak = 0
 
-    /** gate derived from the selected tuning: min/max target ±300 cents.
+    /** gate derived from the selected tuning: min/max target ±400 cents.
      *  The old ±100-cent gate REJECTED the very notes a real user needs to
      *  tune: a guitar strung more than a semitone out (whole guitar flat, a
      *  dropped low E, a badly bent high E) read outside the span and every
      *  pluck was discarded — the gauge sat on "-- Hz" forever (user: "not
-     *  tuning anything"). ±300 cents still excludes road/engines rumble
-     *  (38 Hz bus drone vs the guitar6 floor 69 Hz) while accepting any
-     *  near-string pitch. MANUAL mode (peg tapped) accepts the full
-     *  detector range: the user chose the string, ANY pitch is measured
-     *  against it — standard tuner behaviour for badly detuned strings. */
+     *  tuning anything"). ±300 cents was the second step; v1.76.0 widens it
+     *  to ±400 cents because the user asked for the GuitarTuna behaviour —
+     *  "no matter how much high or low the tune is from guitar, show exact
+     *  tuning": a badly detuned string must still light its nearest string
+     *  and swing the needle the right way (±400 covers every possible
+     *  string state — the largest preset gap is 700 cents, so any real
+     *  pluck is within ±350 of its nearest string). Road/engine rumble
+     *  still stays out: the
+     *  detector floor (~28 Hz) cuts sub-bass drone and the harmonic-peak +
+     *  string-profile gates reject anything that is not a plucked string.
+     *  MANUAL mode (peg tapped) accepts the full detector range: the user
+     *  chose the string, ANY pitch is measured against it — standard tuner
+     *  behaviour for badly detuned strings. */
     private fun gateRange(): Pair<Double, Double> {
         val t = targetFreqs
         if (t.isEmpty()) return FREQ_MIN to FREQ_MAX
@@ -570,12 +578,18 @@ class TunerController(private val capture: AudioCapture, private val store: Sett
         const val SNAP_CENTS = 8.0
         /** rejected frames tolerated before the reading is released (~130 ms) */
         const val REJECT_RESET_STREAK = 4
-        /** 2^(-300/1200): ±300-cent margin around the selected tuning's span —
-         *  wide enough to catch a guitar strung a third out of tune (the old
-         *  ±100-cent gate discarded those plucks entirely), tight enough to
-         *  keep road/engine rumble out */
+        /** 2^(-400/1200): ±400-cent margin around the selected tuning's span —
+         *  v1.76.0 widened the old ±300-cent margin so a badly detuned string
+         *  still shows its nearest string and the high/low direction, exactly
+         *  like GuitarTuna. ±400 cents is the widest a string state can sit
+         *  from its nearest open string (the largest preset gap, bass E1→A1,
+         *  is 700 cents, so any real pluck lands within ±350), while noise
+         *  sub-harmonic reads a half octave below the lowest target (the
+         *  −500-cent boundary junk the corpus caught) stay OUT. Noise that
+         *  is not a plucked string is still rejected by the harmonic-peak
+         *  and string-profile gates, not by this span. */
         @Suppress("MemberVisibilityCanBePrivate")
-        const val GATE_CENTS_SCALE = 0.8408964152537145
+        const val GATE_CENTS_SCALE = 0.7937005259840998
         /** 4-string tunings at or above this lowest target are ukulele */
         const val UKULELE_MIN_HZ = 260.0
 

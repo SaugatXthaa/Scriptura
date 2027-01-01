@@ -32,8 +32,14 @@ import kotlin.math.sqrt
  *      string (for equal-temperament targets this is the same ranking as
  *      the previous min-|cents| rule: cents = 100·(detMidi − targetMidi)).
  *   2. pick the string with the minimum distance
- *   3. if min distance > 0.50 semitones (±50 cents) → no match
- *      (stringIndex = -1)
+ *   3. v1.76.0 — the nearest string is ALWAYS reported, at any distance:
+ *      GuitarTuna behaviour (user: "no matter how much high or low the tune
+ *      is from guitar, show exact tuning for all instruments"). The old
+ *      spec step 3 bailed out (stringIndex −1, cents 0) when the nearest
+ *      string sat further than ±50 cents — the needle sat dead-centre and
+ *      the user never saw the high/low direction. The controller still
+ *      applies its own noise gates (RMS, clarity, harmonic profile), so
+ *      noise NEVER reaches this path — only real plucks do.
  *   4. octave-ambiguous ties (two strings equal distance): prefer the string
  *      the user last tapped (manual mode, [manualStringIndex]), else the
  *      lowest string (auto mode — presets list low→high so the lower index
@@ -58,6 +64,12 @@ import kotlin.math.sqrt
  *   (user tapped a peg) bypasses the guardrail entirely, and presets whose
  *   lowest string is above D2 (standard 6/12-string guitars, ukulele)
  *   never trigger it — their matching is bit-for-bit the previous rule.
+ *   v1.76.0 — the guardrail runs BEFORE the no-match window ever applied:
+ *   an octave-up read lands FAR from every target (>±50 cents), so the old
+ *   placement after the ±50-cent bail made the guardrail unreachable
+ *   exactly where it matters (the bass octave errors it was built for).
+ *   v1.76.0 — the bail itself is GONE (matching step 3): the guardrail now
+ *   runs on every frame and the nearest string is always reported.
  *
  * PRESET SWITCHING: assigning [preset] mid-stream rebuilds the targets, so
  * the NEXT processed window already uses the new tuning's targets.
@@ -155,22 +167,18 @@ class TunerEngine(
                 }
             }
         }
-        if (bestIdx < 0 || bestDiff > MATCH_MIDI_DIFF) {
-            // spec step 3: nearest string off by > 50 cents → no match
-            return TuningResult(
-                freq = freq, midi = midi, note = note, cents = 0,
-                targetNote = "", targetFreq = 0.0, stringIndex = -1,
-                confidence = detection.confidence, rms = rms,
-            )
-        }
 
         // OCTAVE-ERROR GUARDRAIL — see the file header. AUTO mode only, low/
         // drop presets only (lowest open string ≤ D2), and only when the
         // detected pitch sits an octave ABOVE another target within 0.35
         // semitones (spec formula) with the fundamental actually present in
-        // the window's spectrum.
+        // the window's spectrum. Runs BEFORE any match-window check: an
+        // octave-up read lands FAR from every target, so the old placement
+        // after the ±50-cent bail made the guardrail unreachable exactly
+        // where it matters.
         var matchedFreq = freq
         if (manualStringIndex == null &&
+            targetMidis.isNotEmpty() &&
             targetMidis.min() <= TuningCatalog.OCTAVE_GUARD_MAX_LOWEST_MIDI
         ) {
             var lowIdx = -1
@@ -187,10 +195,15 @@ class TunerEngine(
             }
         }
 
+        // v1.76.0: the nearest string is ALWAYS reported (GuitarTuna
+        // behaviour — see matching step 3 in the header). The controller's
+        // own RMS/clarity/harmonic-profile gates are what keep noise out;
+        // a REAL pluck at ANY distance now drives the needle and the
+        // PULL UP / PULL DOWN direction.
         val matchedMidi = if (matchedFreq != freq) NoteMath.nearestMidi(matchedFreq, calibration) else midi
         val matchedNote = if (matchedFreq != freq && matchedMidi in 12..108) NoteMath.noteWithOctave(matchedMidi) else note
         val targetFreq = targetFreqs[bestIdx]
-        val cents = NoteMath.centsBetween(matchedFreq, targetFreq).roundToInt().coerceIn(-50, 50)
+        val cents = NoteMath.centsBetween(matchedFreq, targetFreq).roundToInt().coerceIn(-1200, 1200)
         return TuningResult(
             freq = matchedFreq, midi = matchedMidi, note = matchedNote, cents = cents,
             targetNote = targetNotes[bestIdx], targetFreq = targetFreq,
@@ -204,14 +217,32 @@ class TunerEngine(
      *  fundamental at −3…−20 dB of the harmonic, while a deliberate pluck
      *  of the higher string has NONE (rectangular-window leakage into a
      *  5-bin-away probe is ≈ −30 dB). Goertzel probes over the raw window;
-     *  pure common code, no platform dependency. */
+     *  pure common code, no platform dependency.
+     *
+     *  v1.76.0 — THREE confirmations, because the guardrail now runs on EVERY
+     *  frame (the far-off octave reads it exists for are all >±50 cents):
+     *   1. energy at f/2 ≥ [OCTAVE_HARMONIC_RATIO] of the energy at f — the
+     *      roll-off band where YIN octave-errors leaves 0.05–0.4 behind;
+     *   2. energy at f/2 ≤ 0.5 of the energy at f — a REAL octave error has
+     *      the 2nd harmonic DOMINANT (that is why YIN locks it); a noise
+     *      sub-harmonic read (crowd/wind around a higher ringing string)
+     *      carries comparable broadband power at both probes and fails;
+     *   3. the hypothesized fundamental must itself pass the string gates
+     *      (harmonic peaks + single-peaked envelope at f/2) — a real
+     *      octave-errored pluck shows the full harmonic stack of f0, while a
+     *      noise read at f/2 has no pluck harmonics and is rejected exactly
+     *      like the same read would be anywhere else in the stream. */
     private fun octaveHarmonicConfirmed(chunk: ShortArray, sampleRate: Int, freq: Double): Boolean {
         val f2 = freq / 2.0
         if (f2 < 20.0 || f2 >= sampleRate / 2.0 || freq >= sampleRate / 2.0) return false
         val eFund = goertzelPower(chunk, sampleRate, freq)
         if (eFund <= 0.0) return false
         val eLow = goertzelPower(chunk, sampleRate, f2)
-        return eLow >= OCTAVE_HARMONIC_RATIO * eFund
+        if (eLow < OCTAVE_HARMONIC_RATIO * eFund || eLow > OCTAVE_ROLLOFF_MAX * eFund) return false
+        // the string gates run on the normalized float window — the same
+        // representation the controller's gate stage feeds them
+        val buf = FloatArray(chunk.size) { chunk[it] / 32768f }
+        return hasHarmonicPeaks(buf, sampleRate, f2) && hasStringProfile(buf, sampleRate, f2)
     }
 
     /** normalized power of `freq` in `chunk` (Goertzel single-bin DFT) */
@@ -234,8 +265,11 @@ class TunerEngine(
         /** spec edge case: windows below this RMS are silence */
         const val RMS_SILENCE = 0.002
 
-        /** spec step 3: no match when the nearest string is off by > 50 cents
-         *  (= [MATCH_MIDI_DIFF] semitones on the exact-MIDI scale) */
+        /** the old spec step-3 no-match window (nearest string off by > 50
+         *  cents → stringIndex −1). v1.76.0 removed that bail — the nearest
+         *  string is reported at ANY distance (GuitarTuna behaviour); the
+         *  constant stays for reference and for the unit tests that pin the
+         *  in-tune window semantics. */
         const val MATCH_CENTS = 50.0
         const val MATCH_MIDI_DIFF = 0.50
 
@@ -245,5 +279,11 @@ class TunerEngine(
          *  where YIN actually octave-errors, and far above the ≈ −30 dB
          *  leakage a pure higher-string pluck leaves in the probe bin) */
         const val OCTAVE_HARMONIC_RATIO = 0.05
+
+        /** v1.76.0 upper bound of the same probe: a REAL octave error has the
+         *  2nd harmonic dominant (e(f/2) is 0.05–0.4 of e(f)); a noise
+         *  sub-harmonic read carries comparable power at both probe bins
+         *  (ratio ≈ 1) and must NOT re-point the match. */
+        const val OCTAVE_ROLLOFF_MAX = 0.5
     }
 }

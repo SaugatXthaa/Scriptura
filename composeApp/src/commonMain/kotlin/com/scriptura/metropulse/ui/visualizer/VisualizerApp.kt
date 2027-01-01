@@ -78,6 +78,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import com.scriptura.metropulse.core.ScBackHandler
 import com.scriptura.metropulse.core.epochMillis
 import com.scriptura.metropulse.ui.ScBackButton
 import com.scriptura.metropulse.ui.ScSettingsIcon
@@ -347,6 +348,27 @@ fun App(
         }
     }
     var picked by remember { mutableStateOf(mapOf<Int, Int>()) } // string to fret
+
+    /* BACK GESTURE — walk the Fretboard's OWN layers innermost-out before the
+     * screen pops (user: "when user does back using back gesture do just back
+     * and get to the exact sections not fully back to home page"). The
+     * handlers register in declaration order, so the LAST enabled one pops
+     * first — tour (visually on top) → quiz result → quiz → settings sheet →
+     * analyzer → tunings list → layer drawer — and only when NONE is open
+     * does the FretboardScreen handler return to the Tools tile menu.
+     * Every handler is gated on [active]: the Tools tab is PARKED (still
+     * composed, never placed) while the user is on another tab, and a parked
+     * screen's handler must never eat the back gesture of the visible one. */
+    ScBackHandler(enabled = active && open) { open = false }
+    ScBackHandler(enabled = active && open && showTunings) { showTunings = false }
+    ScBackHandler(enabled = active && analyzing) { analyzing = false }
+    ScBackHandler(enabled = active && settings) { settings = false }
+    ScBackHandler(enabled = active && quiz.round > 0) { quiz.round = 0 }
+    ScBackHandler(enabled = active && quiz.result != null) { quiz.result = null }
+    ScBackHandler(enabled = active && tour >= 0) {
+        tour = -1
+        store.put("toured", "yes")
+    }
 
     val vz = if (dark) VizDark else VizLight
     CompositionLocalProvider(LocalViz provides vz, LocalAccent provides vz.cyan) {

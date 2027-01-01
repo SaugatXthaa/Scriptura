@@ -71,10 +71,15 @@ internal fun FretboardScreen(
     // the platform player behind the strums)
     DisposableEffect(audio) { onDispose { audio.stop(); audio.release() } }
 
-    // system back / iOS edge swipe pops the screen — the drawer, analyzer,
-    // settings sheet and quiz all have their own visible Done / Close /
-    // Quit affordances, exactly like the standalone app
-    ScBackHandler(enabled = true) { onClose() }
+    // system back / iOS edge swipe pops the screen — but ONLY while this
+    // tab is the visible one: the Tools tab is PARKED (still composed,
+    // never placed) when the user is on another section, and a parked
+    // handler must never eat the visible screen's back gesture (that was
+    // the "back goes to Home / back does nothing" behaviour). The drawer,
+    // analyzer, settings sheet, quiz and tour each carry their own
+    // ScBackHandler layer inside App(), so the gesture walks the section's
+    // own layers first and this pops last, back to the Tools tile menu.
+    ScBackHandler(enabled = active) { onClose() }
 
     val vz = if (dark) VizDark else VizLight
     Box(Modifier.fillMaxSize().background(vz.pageBg)) {
