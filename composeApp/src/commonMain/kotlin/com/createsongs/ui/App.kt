@@ -3,6 +3,7 @@ package com.createsongs.ui
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -57,7 +58,15 @@ fun OnBack(app: AppState, handler: () -> Boolean) {
 @Composable
 fun App(app: AppState) {
     Palette.isDark = isSystemInDarkTheme()
-    Box(Modifier.fillMaxSize().background(Palette.bg).safeDrawingPadding()) {
+    // systemBarsPadding, NOT safeDrawingPadding: safeDrawing includes the
+    // keyboard inset, and on iOS the keyboard inset can keep reporting the
+    // keyboard's height after the keyboard is gone — the whole CreateSongs
+    // root then stays crushed to the top two thirds ("paste tab is stuck"),
+    // with the sheet floating mid-screen over a dead background band. The
+    // keyboard clears per surface: every bottom Sheet carries imePadding,
+    // so text stays visible while typing and a stuck inset can only lift
+    // the open sheet, never crush the screens.
+    Box(Modifier.fillMaxSize().background(Palette.bg).systemBarsPadding()) {
         when (val screen = app.screen) {
             Screen.Library -> LibraryScreen(app)
             is Screen.View -> key(screen.id) { SongScreen(app, screen.id) }

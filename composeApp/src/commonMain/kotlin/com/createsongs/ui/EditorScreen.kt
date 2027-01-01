@@ -552,6 +552,7 @@ fun EditorScreen(app: AppState, id: String, isNew: Boolean) {
                 onPlay = { ticking = false; playingTab = true },
                 onDelete = { update(song.remove(tab.id)); tabId = null },
                 onDone = { persist(); tabId = null },
+                readClipboard = { onText -> app.platform.readClipboard(onText) },
             )
             if (playingTab) TabPlayer(app, song, tab, { update(song.copy(bpm = it)) }) { playingTab = false }
         }

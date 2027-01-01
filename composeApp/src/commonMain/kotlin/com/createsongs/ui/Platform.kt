@@ -15,6 +15,14 @@ interface Platform {
 
     fun share(title: String, text: String)
 
+    /**
+     * Reads the current clipboard text, for one-tap pasting into the tab
+     * editor. Calls back on the main thread with null when the clipboard
+     * holds no readable text (iOS may first show its "Allow Paste" prompt —
+     * implementations retry briefly before giving up).
+     */
+    fun readClipboard(onText: (String?) -> Unit)
+
     /** Lets the user pick a file; calls back with its name and contents. */
     fun pickFile(onPicked: (name: String, content: ByteArray) -> Unit)
 

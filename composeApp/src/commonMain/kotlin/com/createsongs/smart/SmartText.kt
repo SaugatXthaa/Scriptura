@@ -304,6 +304,7 @@ fun parseSong(text: String): Parsed {
     lines = separateEmbeddedChords(lines).map { if (isChordLine(it)) plainChord(it) else it }
 
     // Tabs are cut out first; the text between them becomes sections.
+    lines = bridgeTabGaps(lines)
     val blocks = mutableListOf<Block>()
     var structured = false
     var from = 0
@@ -335,4 +336,43 @@ fun parseSong(text: String): Parsed {
 fun looksLikeSong(text: String): Boolean = hasEmbeddedChords(normalise(text)) || normalise(text).any {
     isChordLine(it) && tokens(it).size > 0 || isTabLine(it) || header(it) != null ||
         BRACKET.findAll(it).any { m -> Chord.parse(m.groupValues[1]) != null }
+}
+
+/**
+ * Websites copy a tab with the string lines separated by blank lines — each
+ * lone line is too short to read as a system, so the scan found nothing and
+ * the paste reported "No tab found". Each maximal run of string lines that
+ * are chained by short blank gaps is measured as a whole: when the total is
+ * a size the tab scan can read (a multiple of 6 or 4, or 4–7 lines), the
+ * gaps close so the scan sees one block; anything else keeps its blanks, so
+ * unrelated runs (a guitar system above a ukulele one, dashed page rules)
+ * stay exactly as written.
+ */
+private fun bridgeTabGaps(lines: List<String>): List<String> {
+    if (lines.none { it.isBlank() }) return lines
+    val out = mutableListOf<String>()
+    var i = 0
+    while (i < lines.size) {
+        if (!isTabLine(lines[i])) { out += lines[i]; i++; continue }
+        // the maximal run of string lines chained by gaps of at most 3 blanks
+        val run = mutableListOf(lines[i])
+        var j = i + 1
+        while (j < lines.size) {
+            if (isTabLine(lines[j])) { run += lines[j]; j++; continue }
+            if (lines[j].isBlank()) {
+                var k = j
+                while (k < lines.size && lines[k].isBlank()) k++
+                if (k < lines.size && isTabLine(lines[k]) && k - j <= 3) { j = k; continue }
+            }
+            break
+        }
+        val total = run.size
+        if (total % 6 == 0 || total % 4 == 0 || total in 4..7) {
+            out += run // one whole system, or a whole number of them: close the gaps
+        } else {
+            out += lines.subList(i, j) // not a system size — keep the text as written
+        }
+        i = j
+    }
+    return out
 }

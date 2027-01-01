@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,8 +30,42 @@ import com.createsongs.tab.previousNote
 import com.createsongs.tab.removeColumn
 import com.createsongs.tab.setNote
 import com.createsongs.tab.typeFret
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private class PadKey(val text: String, val on: Boolean = false, val press: () -> Unit)
+
+/** The result of the "Add to tab" computation, so the parse can run off the main thread. */
+private sealed class PasteOutcome {
+    data class Success(val tab: Block.Tab, val startsAt: Int) : PasteOutcome()
+    data object NoTab : PasteOutcome()
+    data object Strings : PasteOutcome()
+}
+
+/**
+ * The exact computation behind "Add to tab": read every tab system in the
+ * pasted text and merge it into [tab] at [at]. Runs on a background worker
+ * (a full web page takes hundreds of milliseconds on older phones — on the
+ * UI thread that read as "stuck"). Tabs that parse but hold no notes at all
+ * (a page's dashed rules can read as string lines) count as no tab, so the
+ * user always sees why nothing was added instead of a silent no-op.
+ */
+private fun computePaste(tab: Block.Tab, text: String, at: Int): PasteOutcome {
+    val found = parseSong(text).blocks.filterIsInstance<Block.Tab>()
+        .filter { parsed -> parsed.columns.any { col -> col.cells.any { it != null } } }
+    if (found.isEmpty()) return PasteOutcome.NoTab
+    var next: Block.Tab? = tab
+    var place = if (tab.columns.all { it.isEmpty }) 0 else at
+    val start = place
+    found.forEach { part ->
+        next = next?.let { pasteTab(it, part, place) }
+        place += part.columns.size
+    }
+    val result = next ?: return PasteOutcome.Strings
+    return PasteOutcome.Success(result, start)
+}
 
 @Composable
 fun TabEditor(
@@ -42,6 +77,8 @@ fun TabEditor(
     onPlay: () -> Unit,
     onDelete: () -> Unit,
     onDone: () -> Unit,
+    /** One-tap clipboard read for "Paste from clipboard"; calls back on the main thread. */
+    readClipboard: ((String?) -> Unit) -> Unit = {},
 ) {
     var column by remember(tab.id) { mutableStateOf(0) }
     var string by remember(tab.id) { mutableStateOf(tab.strings.lastIndex) }
@@ -154,31 +191,65 @@ fun TabEditor(
         }
     }
     if (pasting) {
-        Sheet("Paste tab", { pasting = false }) {
+        // The keyboard must resign BEFORE the field leaves the composition —
+        // removing a focused field is what left iOS reporting the keyboard
+        // inset forever, crushing the editor ("paste tab is stuck").
+        val focusManager = LocalFocusManager.current
+        val scope = rememberCoroutineScope()
+        fun dismiss() {
+            focusManager.clearFocus()
+            pasting = false
+        }
+        Sheet("Paste tab", ::dismiss) {
             var text by remember { mutableStateOf("") }
             var problem by remember { mutableStateOf("") }
-            T("Long-press to paste the lines of a tab, from any website.", size = 13.sp, color = Palette.muted)
+            var adding by remember { mutableStateOf(false) }
+            T(
+                "Paste the lines of a tab from any website, or tap \"Paste from clipboard\" below.",
+                size = 13.sp, color = Palette.muted,
+            )
             Spacer(Modifier.height(8.dp))
-            Input(text, { text = it }, "e|---0---|\nB|---1---|", Modifier.height(150.dp), singleLine = false)
-            if (problem.isNotEmpty()) T(problem, size = 13.sp, color = Palette.red)
+            Input(text, { text = it; problem = "" }, "e|---0---|\nB|---1---|", Modifier.height(150.dp), singleLine = false)
+            if (problem.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                T(problem, size = 13.sp, color = Palette.red)
+            }
             Spacer(Modifier.height(10.dp))
-            Btn("Add to tab", Modifier.fillMaxWidth(), filled = true) {
-                val found = parseSong(text).blocks.filterIsInstance<Block.Tab>()
-                if (found.isEmpty()) problem = "No tab found. Paste all the string lines together."
-                else {
-                    var next: Block.Tab? = tab
-                    var place = if (tab.columns.all { it.isEmpty }) 0 else at
-                    found.forEach { part ->
-                        next = next?.let { pasteTab(it, part, place) }
-                        place += part.columns.size
+            Btn(if (adding) "Adding…" else "Add to tab", Modifier.fillMaxWidth(), filled = true) {
+                if (adding) return@Btn
+                if (text.isBlank()) {
+                    problem = "Nothing to add yet — paste the tab lines first."
+                    return@Btn
+                }
+                // Keyboard down first (its field stays composed), then read on
+                // a background worker: a large web page takes real time to
+                // parse and must not freeze the button under the user's finger.
+                focusManager.clearFocus()
+                adding = true
+                scope.launch {
+                    val outcome = withContext(Dispatchers.Default) { computePaste(tab, text, at) }
+                    adding = false
+                    when (outcome) {
+                        is PasteOutcome.Success -> {
+                            onChange(outcome.tab)
+                            column = outcome.startsAt
+                            string = 0
+                            delay(120) // let the keyboard-finish settle before the field unmounts
+                            dismiss()
+                        }
+                        PasteOutcome.NoTab -> problem = "No tab found. Paste all the string lines together."
+                        PasteOutcome.Strings -> problem = "That tab has a different number of strings."
                     }
-                    val result = next
-                    if (result == null) problem = "That tab has a different number of strings."
-                    else {
-                        onChange(result)
-                        column = 0
-                        string = 0
-                        pasting = false
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Btn("Paste from clipboard", Modifier.fillMaxWidth()) {
+                readClipboard { pasted ->
+                    if (pasted.isNullOrBlank()) {
+                        problem = "The clipboard has no text yet — copy the tab lines, then try again."
+                    } else {
+                        text = if (text.isBlank()) pasted else "$text\n$pasted"
+                        problem = ""
                     }
                 }
             }

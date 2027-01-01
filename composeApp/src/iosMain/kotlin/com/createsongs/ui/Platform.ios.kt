@@ -32,10 +32,13 @@ import platform.Speech.*
 import platform.UniformTypeIdentifiers.UTTypeAudio
 import platform.UniformTypeIdentifiers.UTTypeItem
 import platform.Vision.*
+import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.NSObject
+import platform.darwin.dispatch_after
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_global_queue
 import platform.darwin.dispatch_get_main_queue
+import platform.darwin.dispatch_time
 import platform.posix.memcpy
 import platform.posix.usleep
 import kotlin.concurrent.Volatile
@@ -697,6 +700,29 @@ private class IosPlatform : Platform {
         val sheet = UIActivityViewController(activityItems = listOf(text), applicationActivities = null)
         sheet.popoverPresentationController?.sourceView = top.view // needed on iPad
         present(sheet)
+    }
+
+    override fun readClipboard(onText: (String?) -> Unit) {
+        // UIPasteboard is main-thread only. iOS 16+ shows its "Allow Paste"
+        // banner on the first cross-app read and hands the app's own (usually
+        // empty) data until the user answers, so a short retry gives the tap
+        // on Allow a chance to land before we report "no text".
+        var tries = 0
+        fun read() {
+            onMain {
+                val text = UIPasteboard.generalPasteboard.string
+                if ((text == null || text.isBlank()) && tries < 3) {
+                    tries++
+                    dispatch_after(
+                        dispatch_time(DISPATCH_TIME_NOW, 450_000_000L), // 450 ms
+                        dispatch_get_main_queue(),
+                    ) { read() }
+                } else {
+                    onText(text)
+                }
+            }
+        }
+        read()
     }
 
     override fun pickFile(onPicked: (name: String, content: ByteArray) -> Unit) {

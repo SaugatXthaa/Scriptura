@@ -902,6 +902,15 @@ actual fun rememberCreateSongsPlatform(): Platform {
                 activity?.startActivity(Intent.createChooser(send, title))
             }
 
+            override fun readClipboard(onText: (String?) -> Unit) {
+                val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                // coerceToText also reads URI/intent clips, which is what web
+                // copies often hold; the app is focused when this runs, so the
+                // Android 10+ background-clip restriction does not apply.
+                val text = manager?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+                Handler(Looper.getMainLooper()).post { onText(text) }
+            }
+
             override fun pickFile(onPicked: (name: String, content: ByteArray) -> Unit) {
                 fileCallback = onPicked
                 picker.launch(arrayOf("*/*"))

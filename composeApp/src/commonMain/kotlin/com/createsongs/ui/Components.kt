@@ -291,14 +291,16 @@ fun MenuItem(text: String, color: Color = Palette.ink, onClick: () -> Unit) {
     }
 }
 
-/** Bottom sheet; place it last inside a full-screen Box. */
+/** Bottom sheet; place it last inside a full-screen Box. imePadding lifts the
+ *  card above the keyboard while typing — the app root no longer carries the
+ *  keyboard inset (a stuck iOS inset crushed whole screens; see App.kt). */
 @Composable
 fun BoxScope.Sheet(title: String?, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val none = remember { MutableInteractionSource() }
     Box(Modifier.matchParentSize().background(Color(0x55000000)).clickable(none, null, onClick = onDismiss))
     val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
     Column(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(shape).background(Palette.surface)
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().clip(shape).background(Palette.surface)
             .clickable(none, null) {}.padding(18.dp),
     ) {
         Box(Modifier.align(Alignment.CenterHorizontally).size(36.dp, 4.dp).clip(CircleShape).background(Palette.line))
