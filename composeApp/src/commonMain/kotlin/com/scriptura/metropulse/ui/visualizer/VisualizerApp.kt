@@ -26,7 +26,12 @@
  *     the tour caption says it too) with vertical scrolling when zoomed,
  *     fret numbers on every fret while zoomed, inlay dots at 3/5/7/9/12/
  *     15/17/19/21, left-handed flip, tap any slot to pluck it
- *     (tuned-waveguide steel-string synthesis with body resonance).
+ *     (the chords-library guitar samples — the SAME sound engine, sample
+ *     bank, strum gaps and sustain the Chords Library screen plays).
+ *     v1.74.0: the top bar is the reference's own — the chord-library ‹
+ *     back glyph sits BEFORE the TUNING STANDARD pill (user request), no
+ *     title row, no header gaps; the bottom overlays land above the glass
+ *     pill bar like the reference screen.
  *   • Layer A (cyan) / Layer B (pink): scales (11) and chords (10) with
  *     real enharmonic spelling (one letter per degree, #4/#5 vs b5/b6),
  *     pentatonic BOX positions 1–5 or REAL CAGED fingerings (E/A/D forms
@@ -74,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.scriptura.metropulse.core.epochMillis
+import com.scriptura.metropulse.ui.ScBackButton
 import com.scriptura.metropulse.ui.ScSettingsIcon
 import com.scriptura.metropulse.ui.SvMicIcon
 import kotlin.math.roundToInt
@@ -257,8 +263,13 @@ internal fun spell(root: Int, interval: Int, steps: List<Int>): String {
 }
 
 @Composable
-fun App(audio: AudioIO = SilentAudio, store: Store = NoStore, dark: Boolean = true, active: Boolean = true) {
-    val quiz = remember { Quiz(audio, store) }
+fun App(
+    audio: AudioIO = SilentAudio, store: Store = NoStore,
+    dark: Boolean = true, active: Boolean = true,
+    onBack: () -> Unit = {},
+) {
+    val quizScope = rememberCoroutineScope()
+    val quiz = remember(quizScope) { Quiz(audio, store, quizScope) }
     var a4 by remember { mutableStateOf(440) }
     var cents by remember { mutableStateOf(0) }
     var bpm by remember { mutableStateOf(100) }
@@ -313,7 +324,7 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore, dark: Boolean = tr
         for (midi in notes) {
             heard = midi
             heardAt = epochMillis()
-            audio.play(pluck(midi))
+            audio.playPluck(midi)
             kotlinx.coroutines.delay(60000L / bpm)
         }
         heard = null
@@ -350,7 +361,10 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore, dark: Boolean = tr
                     val changed = l.chord && (l.root != layer.root || l.shape != layer.shape || !layer.chord)
                     val next = if (changed) l.voiced() else l
                     if (editB) b = next else a = next
-                    if (next.chord && (changed || next.boxes != layer.boxes) && !listening) audio.play(strum(next.midis()))
+                    // the auto-strum on a chord change — the chords-library
+                    // guitar strum (humanized gaps + sustain), same to same
+                    // with the Chords Library screen
+                    if (next.chord && (changed || next.boxes != layer.boxes) && !listening) audio.playStrum(next.midis())
                 }
                 CompositionLocalProvider(LocalAccent provides if (editB) vz.pink else vz.cyan) {
                 Column(
@@ -432,16 +446,32 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore, dark: Boolean = tr
                         Fretboard(if (b.on && b.chord && b.boxes.isNotEmpty() && !scaleUnder) a.copy(on = false) else a, b, display, picked, zoom, { zoom = (zoom * it).coerceIn(1f, 2.5f) }, lefty, heard, heardAt, trail,
                             Modifier.fillMaxWidth().height(boardHeight).padding(vertical = 8.dp)) { column, fret ->
                         val string = if (lefty) OPEN.size - 1 - column else column
-                        if (!listening) audio.play(pluck(OPEN[string] + fret, string < OPEN.size / 2))
+                        // pluck through the chords-library engine — the SAME
+                        // guitar string samples and audios the Chords Library
+                        // plays (user: "use same guitar strings and chords
+                        // sounds and audios from our chords library")
+                        if (!listening) audio.playPluck(OPEN[string] + fret)
                         if (!quiz.ear) quiz.answer(OPEN[string] + fret)
                     if (analyzing) picked = if (picked[string] == fret) picked - string else picked + (string to fret)
                         }
                     }
                 }
                 if (!open && !analyzing) {
-                    Column(Modifier.align(Alignment.TopStart).padding(8.dp), Arrangement.spacedBy(6.dp)) {
-                        if (zoom > 1.3f) Hud("INSTRUMENT", "${OPEN.size} STRING")
-                        Hud("TUNING", TUNINGS.find { it.second == OPEN }?.first?.uppercase() ?: "CUSTOM")
+                    // the reference's own top bar, same to same: the TUNING
+                    // STANDARD pill is the FIRST thing on the left — with the
+                    // chord-library ‹ back glyph directly BEFORE it (user:
+                    // "add back button icon before of the tuning standard
+                    // option without breaking the fretboard"; the fretboard
+                    // title row and its gaps are gone from the top)
+                    Row(
+                        Modifier.align(Alignment.TopStart).padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ScBackButton(onClick = onBack, color = vz.ink)
+                        Column(Modifier, Arrangement.spacedBy(6.dp)) {
+                            if (zoom > 1.3f) Hud("INSTRUMENT", "${OPEN.size} STRING")
+                            Hud("TUNING", TUNINGS.find { it.second == OPEN }?.first?.uppercase() ?: "CUSTOM")
+                        }
                     }
                     Row(Modifier.align(Alignment.TopEnd).padding(8.dp), Arrangement.spacedBy(8.dp), Alignment.Top) {
                         // the daily-quiz streak tile — the reference's 🔥 chip
@@ -561,7 +591,7 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore, dark: Boolean = tr
                     Chip("Strum chord", false) {
                         val held = listOf(b, a).firstOrNull { it.on && it.chord }
                             ?: a.copy(chord = true, shape = CHORDS.getValue("Chords")[if (4 in a.shape.steps) 0 else 1]).voiced()
-                        audio.play(strum(held.midis()))
+                        audio.playStrum(held.midis())
                     }
                     Chip("Guided tour", false) { settings = false; tour = 0 }
                     Chip("Quiz: find notes", false) { settings = false; quiz.start(false) }
@@ -620,7 +650,7 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore, dark: Boolean = tr
                                     a = layers[0]; b = layers[1]
                                     settings = false
                                     if (!listening) listOf(b, a).firstOrNull { it.on && it.chord }
-                                        ?.let { audio.play(strum(it.midis())) }
+                                        ?.let { audio.playStrum(it.midis()) }
                                     activePreset = index
                                 }
                             }

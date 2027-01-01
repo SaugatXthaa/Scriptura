@@ -56,6 +56,18 @@ actual fun audioEndRecording() = IosAudioSession.endRecording()
 @OptIn(ExperimentalForeignApi::class)
 object IosAudioSession {
 
+    /* Bumped EVERY time the session category actually flips (playback ↔
+     * play-and-record). iOS tears an engine's I/O units down on a category
+     * change — and `AVAudioEngine.running` can keep reporting true for a
+     * unit that renders silence afterwards, so scheduling buffers into it
+     * is mute forever. That was the "enable the Fretboard mic, disable it,
+     * and nothing plays any more" bug: the mic's begin/endRecording flips
+     * the category twice, the chord/metronome engines' graphs are left
+     * zombie. Engine owners snapshot this generation before scheduling and
+     * force one clean restart when it moved. */
+    @Volatile var categoryGeneration = 0
+        private set
+
     @Volatile private var recorders = 0
     @Volatile private var categoryRecord = false
     @Volatile private var sessionConfigured = false
@@ -136,6 +148,9 @@ object IosAudioSession {
                         error = err.ptr,
                     )
                 }
+                // the category ACTUALLY flipped — every engine's audio unit
+                // in the process is being reconfigured by iOS right now
+                categoryGeneration++
             }
             categoryRecord = record
             sessionConfigured = true

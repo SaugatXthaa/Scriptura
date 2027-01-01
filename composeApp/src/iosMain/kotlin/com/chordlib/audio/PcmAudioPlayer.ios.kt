@@ -3,6 +3,7 @@
 package com.chordlib.audio
 
 import com.scriptura.metropulse.audio.audioPreparePlayback
+import com.scriptura.metropulse.audio.IosAudioSession
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.alloc
@@ -81,6 +82,15 @@ actual class PcmAudioPlayer actual constructor() {
     private val generation = IntArray(nodes.size)
     private fun nowSec(): Double = bootMark.elapsedNow().inWholeMilliseconds / 1000.0
 
+    /* the session-category generation this engine's graph was last built
+     * under (-1 = never). prepare() compares it and rebuilds the engine
+     * once when the category flipped underneath — the Fretboard mic
+     * on/off bug (see the session manager's categoryGeneration). */
+    @Volatile private var sessionGenSeen = -1
+    /* prepare() runs both from the strum/pluck entry points AND under the
+     * playInternal mutex — serialize the stop/start pair itself */
+    private val prepareLock = Any()
+
     private fun pickVoice(durationSec: Double): Int {
         for (i in nodes.indices) if (busyUntil[i] <= nowSec()) return i.also { busyUntil[it] = nowSec() + durationSec }
         var oldest = 0
@@ -102,17 +112,38 @@ actual class PcmAudioPlayer actual constructor() {
     }
 
     actual fun prepare() {
-        // the app's shared playback session activation (category + active,
-        // route watchers) — the exact helper the metronome and audio-bible
-        // streamer use; safe to call repeatedly. Guarded: a session failure
-        // (headphone/DAC route churn, LiveContainer session quirk) must never
-        // propagate out of prepare into the caller.
-        runCatching { audioPreparePlayback() }
-        if (engine.running) return
-        try {
-            engine.prepare() // pre-build the render graph before start (the zip's proven init order)
-            if (!startEngine()) engine.stop()
-        } catch (_: Exception) {}
+        synchronized(prepareLock) {
+            // the app's shared playback session activation (category + active,
+            // route watchers) — the exact helper the metronome and audio-bible
+            // streamer use; safe to call repeatedly. Guarded: a session failure
+            // (headphone/DAC route churn, LiveContainer session quirk) must never
+            // propagate out of prepare into the caller.
+            runCatching { audioPreparePlayback() }
+            // SESSION-CATEGORY GUARD (the "mic on, mic off, nothing plays
+            // any more" bug): when the Fretboard's mic starts/stops (or any
+            // record session in the app flips the category), iOS tears the
+            // engine's I/O units down — and `engine.running` can STILL
+            // report true for the dead unit, so every later strum was
+            // scheduled into silence forever. One clean rebuild per
+            // category generation guarantees the graph is fresh.
+            val gen = IosAudioSession.categoryGeneration
+            if (sessionGenSeen != gen) {
+                if (sessionGenSeen != -1 && engine.running) {
+                    try { engine.stop() } catch (_: Exception) {}
+                }
+                sessionGenSeen = gen
+            }
+            if (engine.running) return
+            try {
+                engine.prepare() // pre-build the render graph before start (the zip's proven init order)
+                if (!startEngine()) {
+                    // one hard-reset retry — a stale I/O unit after session
+                    // churn can refuse the first start
+                    try { engine.reset() } catch (_: Exception) {}
+                    if (!startEngine()) engine.stop()
+                }
+            } catch (_: Exception) {}
+        }
     }
 
     actual fun play(pcm: ShortArray, sampleRate: Int) {

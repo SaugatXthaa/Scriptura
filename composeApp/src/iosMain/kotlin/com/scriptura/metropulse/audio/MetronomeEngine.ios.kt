@@ -25,6 +25,7 @@ import platform.AVFAudio.AVAudioPlayerNode
 import platform.AVFAudio.AVAudioPlayerNodeBufferInterrupts
 import platform.Foundation.NSError
 import kotlin.concurrent.Volatile
+import com.scriptura.metropulse.audio.IosAudioSession
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.time.Duration
@@ -49,6 +50,9 @@ actual class MetronomeEngine actual constructor() {
     @Volatile private var stopped = true
     private var job: Job? = null
     @Volatile private var routeWatcherRegistered = false
+    /* the session-category generation the engine graph was last built under
+     * (-1 = never) — see ensureRunning()'s guard for the mic on/off bug */
+    @Volatile private var sessionGenSeen = -1
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     /* Construction must not touch iOS audio hardware: the engine object is
@@ -110,8 +114,26 @@ actual class MetronomeEngine actual constructor() {
 
     private fun ensureRunning(): Boolean {
         if (!ensureGraph()) return false
+        // SESSION-CATEGORY GUARD (the "enable the mic, disable it, and
+        // nothing plays any more" bug): the Fretboard's mic — or any record
+        // session in the app — flips the audio session category twice, iOS
+        // tears the engine's I/O units down on each flip, and `running`
+        // can still report true for a unit that renders silence. One clean
+        // rebuild per category generation keeps the graph alive.
+        val gen = IosAudioSession.categoryGeneration
+        if (sessionGenSeen != gen) {
+            if (sessionGenSeen != -1 && engine.running) {
+                try { engine.stop() } catch (_: Exception) {}
+            }
+            sessionGenSeen = gen
+        }
         activateSession()
-        if (!engine.running && !startEngine()) return false
+        if (!engine.running && !startEngine()) {
+            // one hard-reset retry — a stale I/O unit after session churn
+            // can refuse the first start
+            try { engine.reset() } catch (_: Exception) {}
+            if (!startEngine()) return false
+        }
         if (!player.playing) player.play()
         if (!routeWatcherRegistered) {
             routeWatcherRegistered = IosAudioSession.onRouteChanged { restartForRouteChange() }

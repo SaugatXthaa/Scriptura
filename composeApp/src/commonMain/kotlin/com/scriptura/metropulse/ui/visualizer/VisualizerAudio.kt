@@ -1,5 +1,7 @@
 package com.scriptura.metropulse.ui.visualizer
 
+import com.chordlib.audio.ChordAudioEngine
+import com.chordlib.model.Instrument
 import com.scriptura.metropulse.audio.AudioCapture
 import com.scriptura.metropulse.audio.MetronomeEngine
 import com.scriptura.metropulse.core.requestMicPermission
@@ -23,16 +25,21 @@ import kotlin.random.Random
  *     420 Hz body resonators), the low-to-high strum(), and YIN pitch
  *     detection on 2048-sample chunks.
  *   • VizAudioIO — the reference's AudioIO contract realized with the app's
- *     audited expect/actual bridges: playback through MetronomeEngine
- *     (playChordStrum — one sample-accurate one-shot that REPLACES the
- *     previous, exactly like the reference's per-play AudioTrack), mic
- *     capture through the tuner's AudioCapture (mic permission dialogs,
- *     play-and-record session routing and Bluetooth resilience all handled
- *     by the same code path the tuner ships). Hardware capture is PCM16 at
- *     the device rate; the loop converts to float and re-clocks to RATE
- *     with the reference's own nearest-sample step, so detectMidi sees the
- *     exact stream shape it was written for. (The reference's Store is
- *     realized by VizStore in VisualizerModel.kt over SettingsStore.)
+ *     audited expect/actual bridges: plucks, strums and the auto-player
+ *     ring through the CHORDS-LIBRARY audio system (ChordAudioEngine +
+ *     SampleBank — the SAME real guitar samples, humanized 40 ms strum
+ *     gaps, sustain curve and compressor the Chords Library screen plays;
+ *     user: "use same guitar strings and chords sounds and audios from our
+ *     chords library to fretboards chords and their sounds"), the
+ *     synthesized one-shot stays for the reference's own two-note quiz
+ *     fallback, and the mic capture runs through the tuner's AudioCapture
+ *     (mic permission dialogs, play-and-record session routing and
+ *     Bluetooth resilience all handled by the same code path the tuner
+ *     ships). Hardware capture is PCM16 at the device rate; the loop
+ *     converts to float and re-clocks to RATE with the reference's own
+ *     nearest-sample step, so detectMidi sees the exact stream shape it was
+ *     written for. (The reference's Store is realized by VizStore in
+ *     VisualizerModel.kt over SettingsStore.)
  *
  * No paywall, no locked anything — every feature is free, as requested.
  * ═══════════════════════════════════════════════════════════════════════ */
@@ -41,6 +48,16 @@ const val RATE = 44100
 
 interface AudioIO {
     fun play(samples: FloatArray) {}
+
+    /** One fretboard slot — the chords-library GUITAR sample for that note
+     *  (user: "use same guitar strings and chords sounds and audios from
+     *  our chords library to fretboards chords and their sounds"). */
+    fun playPluck(midi: Int) {}
+
+    /** A chord — the chords-library guitar STRUM (low → high order,
+     *  humanized per-string gaps, the sustain curve). */
+    fun playStrum(midis: List<Int>) {}
+
     /** Returns false if the mic is unavailable. */
     fun listen(onBuffer: (FloatArray) -> Unit): Boolean = false
     fun stop() {}
@@ -146,6 +163,34 @@ internal class VizAudioIO(
 
     @Volatile private var session = 0
     private var capture: AudioCapture? = null
+
+    /* the CHORDS-LIBRARY audio system — the exact instance pattern the
+     * Chords Library screen itself uses (remember { ChordAudioEngine() }):
+     * real sampled guitar notes (chords/samples/guitar_<midi>.pcm, pitch-
+     * interpolated), 40 ms humanized strum gaps, the sustain curve and the
+     * compressor. Every fretboard pluck, chord strum and auto-player note
+     * rings through it, so the fretboard sounds EXACTLY like the chords
+     * library (user request) — and overlapping taps ring together like a
+     * real guitar instead of cutting each other off. */
+    private val chords = ChordAudioEngine()
+
+    override fun playPluck(midi: Int) {
+        // ChordAudioEngine already catches Throwable internally; the extra
+        // net keeps the tap handler untouchable either way
+        runCatching { chords.pluck(Instrument.GUITAR, midi) }
+    }
+
+    override fun playStrum(midis: List<Int>) {
+        if (midis.isEmpty()) return
+        runCatching { chords.strum(Instrument.GUITAR, midis) }
+    }
+
+    /** the Fretboard screen is gone — free the chords-library bridge (its
+     *  render scope and the platform player behind the strums). Pending
+     *  strums die with it: the screen they belonged to is gone. */
+    fun release() {
+        runCatching { chords.release() }
+    }
 
     override fun play(samples: FloatArray) {
         if (samples.isEmpty()) return

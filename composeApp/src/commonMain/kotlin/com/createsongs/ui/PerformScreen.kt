@@ -1,5 +1,18 @@
 package com.createsongs.ui
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -51,7 +64,13 @@ fun AutoScroll(scroll: ScrollState, running: Boolean, speed: Float, onEnd: () ->
 fun PerformScreen(app: AppState, ids: List<String>, start: Int) {
     var index by remember { mutableStateOf(start.coerceIn(0, ids.lastIndex)) }
     var running by remember { mutableStateOf(false) }
-    var speed by remember { mutableStateOf(1) }
+    var speed by remember { mutableStateOf(1f) }
+    val scroll = remember(index) { ScrollState(0) }
+    val dragged by scroll.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragged) { if (dragged) running = false }
+    val focus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val amber = Color(0xFFFFD54F)
     var size by remember { mutableStateOf(19) }
     var controls by remember { mutableStateOf(true) }
     val song = app.repo.song(ids[index])
@@ -70,7 +89,27 @@ fun PerformScreen(app: AppState, ids: List<String>, start: Int) {
         return
     }
 
-    Column(Modifier.fillMaxSize().background(Color(TabColors.Dark.stage))) {
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    fun page(direction: Int) {
+        running = false
+        scope.launch { scroll.animateScrollBy(direction * scroll.viewportSize * 0.6f) }
+    }
+    Column(
+        Modifier.fillMaxSize().background(Color.Black)
+            .focusRequester(focus)
+            // Bluetooth pedals send ordinary keys.
+            .onPreviewKeyEvent {
+                val ours = it.key == Key.Spacebar || it.key == Key.PageDown || it.key == Key.PageUp ||
+                    it.key == Key.DirectionDown || it.key == Key.DirectionUp
+                if (ours && it.type == KeyEventType.KeyDown) when (it.key) {
+                    Key.Spacebar -> running = !running
+                    Key.PageDown, Key.DirectionDown -> page(1)
+                    else -> page(-1)
+                }
+                ours
+            }
+            .focusable(),
+    ) {
         if (controls) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(Glyph.Close, Color.White) { exit() }
@@ -79,8 +118,7 @@ fun PerformScreen(app: AppState, ids: List<String>, start: Int) {
             }
         }
         key(song.id) {
-            val scroll = rememberScrollState()
-            AutoScroll(scroll, running, speed.toFloat()) { running = false }
+            AutoScroll(scroll, running, speed * 2) { running = false }
             val style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = size.sp, color = Color.White)
             Column(
                 Modifier.weight(1f).fillMaxWidth()
@@ -100,7 +138,7 @@ fun PerformScreen(app: AppState, ids: List<String>, start: Int) {
                                     spacing = 3.sp,
                                 )
                             }
-                            ChordSheet(sheetLines(block.text), style) {}
+                            ChordSheet(sheetLines(block.text), style, amber) {}
                         }
                         is Block.Tab -> Box(Modifier.padding(16.dp)) {
                             TabGrid(block, song.beatsPerBar, null, TabColors.Dark.copy(showBars = true)) { _, _ -> }
@@ -111,6 +149,18 @@ fun PerformScreen(app: AppState, ids: List<String>, start: Int) {
             }
         }
         if (controls) {
+            fun set(x: Float, width: Int) { speed = 0.2f + (x / width).coerceIn(0f, 1f) * 2.3f }
+            Box(
+                Modifier.fillMaxWidth().background(Palette.dark).padding(horizontal = 24.dp).height(32.dp)
+                    .pointerInput(Unit) { detectTapGestures { set(it.x, this.size.width) } }
+                    .pointerInput(Unit) { detectHorizontalDragGestures { change, _ -> set(change.position.x, this.size.width) } }
+                    .drawBehind {
+                        val y = center.y
+                        val x = this.size.width * (speed - 0.2f) / 2.3f
+                        drawLine(Color.Gray, Offset(0f, y), Offset(this.size.width, y), 3.dp.toPx())
+                        drawCircle(amber, 9.dp.toPx(), Offset(x, y))
+                    },
+            )
             Row(
                 Modifier.fillMaxWidth().background(Palette.dark).padding(10.dp),
                 Arrangement.SpaceBetween,
@@ -121,7 +171,7 @@ fun PerformScreen(app: AppState, ids: List<String>, start: Int) {
                 }
                 Btn("A−") { size = (size - 2).coerceAtLeast(13) }
                 Btn(if (running) "Pause" else "Scroll", filled = true) { running = !running }
-                Btn("$speed×") { speed = speed % 5 + 1 }
+                T("${(speed * 10).roundToInt() / 10f}×", color = Color.White)
                 Btn("A+") { size = (size + 2).coerceAtMost(31) }
                 IconButton(Glyph.Right, if (index < ids.lastIndex) Color.White else Color.Gray) {
                     if (index < ids.lastIndex) { running = false; index++ }

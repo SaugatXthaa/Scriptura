@@ -48,28 +48,35 @@ private fun repaired(token: String): String? {
         token.replace('?', '7'),
         SLASH.matchEntire(token)?.let { "${it.groupValues[1]}/${it.groupValues[2]}" },
     )
-    return candidates.firstOrNull { it != token && Chord.parse(it) != null }
+    return (candidates + listOfNotNull(misread(token))).firstOrNull { it != token && Chord.parse(it) != null }
 }
 
 /**
  * Fixes common recognition mistakes, keeping columns: chords on lines that are
  * mostly chords, and a lone "l" that should be "I".
  */
-fun repairOcr(text: String): String = text.split('\n').joinToString("\n") { line ->
+fun repairOcr(text: String): String {
+    val seen = text.split('\n').flatMap { tokens(it) }.map { it.text }.filter { Chord.parse(it) != null }
+    val nepali = NepaliNormalizer()
+    return text.split('\n').joinToString("\n") { line ->
     if (isTabLine(line)) return@joinToString line
-    val words = tokens(line).filter { it.text !in listOf("|", "-", "x2", "x3", "x4") }
+    val words = tokens(line).filter { it.text !in listOf("|", "-", "x2", "x3", "x4", "(", ")") }
     val good = words.count { Chord.parse(it.text) != null }
-    val fixes = words.map { it to repaired(it.text) }
+    val mostly = good * 5 >= words.size * 3
+    val fixes = words.map { it to (repaired(it.text) ?: if (mostly) snapToKey(it.text, seen) else null) }
     val chordLine = words.isNotEmpty() && fixes.all { it.second != null } &&
-        (good >= 1 || (words.size == 1 && words[0].text.length <= 4))
-    if (!chordLine) return@joinToString line.replace(Regex("(?<=^| )l(?= |$|')"), "I")
+        (good >= 1 || (words.size == 1 && words[0].text.length <= 4 && words[0].text.any { it.isLetter() }))
+    if (!chordLine) return@joinToString nepali.line(line.replace(Regex("(?<=^| )l(?= |$|')"), "I"))
     val out = StringBuilder()
-    for ((token, fix) in fixes) {
+    val fixed = fixes.toMap()
+    for (token in tokens(line)) {
+        val fix = fixed[token] ?: token.text
         while (out.length < token.start) out.append(' ')
         if (out.isNotEmpty() && out.last() != ' ') out.append(' ')
         out.append(fix)
     }
     out.toString()
+    }
 }
 
 /** Plain text from the words of one or more pictures, chords kept over their syllables. */

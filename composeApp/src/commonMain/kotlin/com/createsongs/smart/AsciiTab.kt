@@ -14,10 +14,30 @@ class FoundTab(val first: Int, val end: Int, val tab: Block.Tab)
 private val TAB_LINE = Regex("^\\s*(?:[A-Ga-g][#b]?)?\\s*[|:\\[]?[-–—0-9hpbrsxXtv/\\\\~^().*<>=+|: \\]]+$")
 private val LABEL = Regex("^\\s*([A-Ga-g][#b]?)?\\s*[|:\\[]?")
 private val NOTE = Regex("([hps/\\\\^]*)(<\\d{1,2}>|\\d{1,2}|[xX])((?:b\\d{0,2}|r\\d{0,2}|[~v.*=^])*)")
-private val PALM = Regex("P\\.?M\\.?[-.]*\\|?")
+private val PALM = Regex("\\bP\\.?M\\b\\.?[-.]*\\|?", RegexOption.IGNORE_CASE)
 
-fun isTabLine(line: String): Boolean =
-    line.count { it == '-' || it == '–' || it == '—' } >= 4 && TAB_LINE.matches(line)
+private val TRAILING = Regex("(?<=\\|)\\s+[A-Za-z*][^|]*$")
+
+/** Drops notes written after the last bar and blanks the bend strokes. Positions do not move. */
+private fun tidy(line: String) = line.replace(TRAILING, "").replace('\'', '-').replace('`', '-')
+
+fun isTabLine(raw: String): Boolean {
+    val line = tidy(raw).replace('%', '-')
+    return line.count { it == '-' || it == '–' || it == '—' } >= 4 && TAB_LINE.matches(line)
+}
+
+/** A "%" bar repeats the bar before it, on every string. */
+private fun expandRepeats(lines: List<String>): List<String> {
+    val rows = lines.map { tidy(it).split('|').toMutableList() }
+    for (i in 1 until rows.maxOf { it.size }) {
+        if (rows.none { it.getOrNull(i)?.contains('%') == true }) continue
+        for (row in rows) {
+            // Part 0 is the string name when the line starts with "e|".
+            if (i < row.size && !(i == 1 && row[0].length <= 2)) row[i] = row[i - 1]
+        }
+    }
+    return rows.map { it.joinToString("|").replace('%', '-') }
+}
 
 fun findTabs(lines: List<String>): List<FoundTab> {
     val systems = mutableListOf<FoundTab>()
@@ -39,10 +59,12 @@ fun findTabs(lines: List<String>): List<FoundTab> {
         if (size > 0) {
             for (start in i until end step size) {
                 val above = lines.getOrNull(start - 1)?.takeIf { PALM.containsMatchIn(it) && !isTabLine(it) }
+                // Palm muting may be marked above or below the strings.
+                val below = lines.getOrNull(start + size)?.takeIf { above == null && PALM.containsMatchIn(it) && !isTabLine(it) }
                 systems += FoundTab(
                     if (above != null) start - 1 else start,
-                    start + size,
-                    readSystem(lines.subList(start, start + size), above),
+                    start + size + if (below != null) 1 else 0,
+                    readSystem(expandRepeats(lines.subList(start, start + size)), above ?: below),
                 )
             }
         }

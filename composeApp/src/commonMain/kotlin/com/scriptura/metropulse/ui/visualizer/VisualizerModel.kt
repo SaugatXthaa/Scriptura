@@ -8,6 +8,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.epochMillis
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -51,7 +54,15 @@ internal val TUNINGS = listOf(
 internal fun streak(store: Store) = store.get("streak")?.toInt()
     ?.takeIf { store.today() - (store.get("day")?.toLong() ?: 0) <= 1 } ?: 0
 
-internal class Quiz(private val audio: AudioIO, private val store: Store) {
+internal class Quiz(
+    private val audio: AudioIO,
+    private val store: Store,
+    // the composition scope the App() passes in (rememberCoroutineScope):
+    // cancelled when the Fretboard screen leaves, so a pending interval
+    // replay can never fire after the screen is gone. null keeps the
+    // reference's own synthesized two-note fallback (default App() use).
+    private val scope: CoroutineScope? = null,
+) {
     var round by mutableStateOf(0) // 0 = not running
     var ear by mutableStateOf(false)
     var target by mutableStateOf(0)
@@ -68,9 +79,24 @@ internal class Quiz(private val audio: AudioIO, private val store: Store) {
         if (ear) replay()
     }
     fun replay() {
-        val first = pluck(52)
-        val second = pluck(52 + target)
-        audio.play(first.copyOf(first.size / 2) + second)
+        if (scope == null) {
+            // the reference's own sequence (synthesized waveguide plucks)
+            val first = pluck(52)
+            val second = pluck(52 + target)
+            audio.play(first.copyOf(first.size / 2) + second)
+            return
+        }
+        // v1.74.0 — the SAME guitar string samples the Chords Library plays
+        // (user: chords-library sounds for the fretboard): the root note
+        // rings, then the interval lands over it — the reference's own
+        // 1.25 s gap between the two onsets (half of its 2.5 s pluck buffer)
+        scope.launch {
+            runCatching {
+                audio.playPluck(52)
+                delay(1250)
+                audio.playPluck(52 + target)
+            }
+        }
     }
     fun answer(value: Int, mic: Boolean = false) {
         if (round == 0) return

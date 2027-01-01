@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import kotlin.math.roundToInt
@@ -331,9 +332,11 @@ private fun Tap(text: String, onClick: () -> Unit) {
     }
 }
 
-/** Chords over lyrics. Positions are measured, so Nepali and other scripts line up. */
+/** Chords over lyrics. Positions are measured, so Nepali and other scripts line up.
+ *  [accent] turns the chord chips into the stage teleprompter's amber marks
+ *  (CreateSongs v12 PerformScreen — the spec's #FFD54F bold amber chords). */
 @Composable
-internal fun ChordSheet(lines: List<SheetLine>, style: TextStyle, onChord: (Chord) -> Unit) {
+internal fun ChordSheet(lines: List<SheetLine>, style: TextStyle, accent: Color? = null, onChord: (Chord) -> Unit) {
     val measurer = rememberTextMeasurer()
     /** Width in pixels, counting trailing spaces. */
     fun widthOf(text: String): Float =
@@ -344,7 +347,10 @@ internal fun ChordSheet(lines: List<SheetLine>, style: TextStyle, onChord: (Chor
         Box(
             Modifier.clip(RoundedCornerShape(5.dp)).background(Palette.chip)
                 .clickable { onChord(placed.chord) }.padding(horizontal = 2.dp, vertical = 1.dp),
-        ) { T(pretty(placed.chord), size = style.fontSize * 0.85f) }
+        ) {
+            if (accent == null) T(pretty(placed.chord), size = style.fontSize * 0.85f)
+            else T(pretty(placed.chord), size = style.fontSize * 0.9f, color = accent, weight = FontWeight.Bold)
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
