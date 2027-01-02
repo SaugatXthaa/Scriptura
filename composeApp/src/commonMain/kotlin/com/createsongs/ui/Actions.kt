@@ -63,7 +63,7 @@ fun AppState.readPictures(
     onDone: (songs: List<Song>, fromPicture: Boolean, error: String?) -> Unit,
 ) {
     platform.recognize(files, isPdf) { words ->
-        val text = words?.let(::ocrText).orEmpty()
+        val text = words?.let { ocrText(it, photo = !isPdf) }.orEmpty()
         if (text.isBlank()) {
             onDone(emptyList(), true, "Couldn't find any text. Use a sharp, straight, well-lit picture.")
         } else {

@@ -497,6 +497,11 @@ private class Dictation {
 
     private fun beginLive(language: String) {
         val recognizer = recognizerFor(language)
+        // A locale without a model (Nepali on most iPhones) falls back to the
+        // device language: the sheet must say so instead of presenting wrong words.
+        if (recognizer != null && recognizer.locale.localeIdentifier != language) {
+            listener?.fallback(recognizer.locale.localeIdentifier)
+        }
         if (recognizer == null || !recognizer.isAvailable()) {
             listener?.failed("Speech recognition is not available for this language.")
             return
@@ -544,6 +549,9 @@ private class Dictation {
 
     private fun beginFileUnsafe(audio: ByteArray, name: String, language: String) {
         val recognizer = recognizerFor(language)
+        if (recognizer != null && recognizer.locale.localeIdentifier != language) {
+            listener?.fallback(recognizer.locale.localeIdentifier)
+        }
         if (recognizer == null || !recognizer.isAvailable()) {
             listener?.failed("Speech recognition is not available for this language.")
             return

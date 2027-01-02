@@ -95,7 +95,7 @@ private fun isDecoration(rest: String) = rest.all { it in " \t-_–—:.,|" }
 /** The written number is kept in the label, so "Chorus 1" stays "Chorus 1". */
 private fun numbered(label: String, count: String) = if (count.isEmpty()) label else "$label $count"
 
-private fun header(line: String): Pair<String, String>? {
+internal fun header(line: String): Pair<String, String>? {
     NEPALI_HEADER.matchEntire(line.trim())?.let { match ->
         val rest = match.groupValues[3].trim()
         if (rest.isNotEmpty() && !isChordLine(rest) && !isDecoration(rest)) return null
@@ -297,6 +297,23 @@ fun parseSong(text: String): Parsed {
             title = line.substringBefore(" - ").trim()
             artist = line.substringAfter(" - ").replace(Regex("(?i)\\s*(chords|tabs?|lyrics)\\b.*"), "").trim()
             lines = lines.drop(first + 1)
+        }
+    }
+
+    // A hymn sheet writes the title alone, then a gap, then the first heading.
+    if (title == null) {
+        val first = lines.indexOfFirst { it.isNotBlank() }
+        if (first >= 0) {
+            val line = lines[first].trim()
+            val next = lines.drop(first + 1).indexOfFirst { it.isNotBlank() }
+            val alone = next > 0
+            val heading = next >= 0 && header(lines[first + 1 + next].trim()) != null
+            if (alone && heading && line.length <= 60 && tokens(line).size <= 8 && !isChordLine(line) &&
+                !isTabLine(line) && line.last() !in ",."
+            ) {
+                title = line
+                lines = lines.drop(first + 1)
+            }
         }
     }
 

@@ -38,7 +38,7 @@ fun ocrGlyphs(words: List<OcrWord>): List<PdfGlyph> =
 private val SLASH = Regex("^([A-G][#b]?(?:m|7|m7)?)[Il1|\\\\]([A-G][#b]?)$")
 
 /** Likely readings of a chord that recognition got wrong. */
-private fun repaired(token: String): String? {
+internal fun repairChord(token: String): String? {
     // A stroke after the minor letter ("Bm1") is no chord extension; drop it first,
     // because "m1" otherwise reads as a strange but valid chord.
     if (token.length > 2 && token.endsWith("m1") && Chord.parse(token.dropLast(1)) != null) return token.dropLast(1)
@@ -78,7 +78,7 @@ fun repairOcr(text: String): String {
     val words = tokens(line).filter { it.text !in listOf("|", "-", "x2", "x3", "x4", "(", ")", "/", "%") }
     val good = words.count { Chord.parse(it.text) != null }
     val mostly = good * 5 >= words.size * 3
-    val fixes = words.map { it to (repaired(it.text) ?: if (mostly) snapToKey(it.text, seen) else null) }
+    val fixes = words.map { it to (repairChord(it.text) ?: if (mostly) snapToKey(it.text, seen) else null) }
     val dropped = fixes.filter { it.second == null }.map { it.first }
     val lone = words.size == 1 && words[0].text.length <= 4 && words[0].text.any { it.isLetter() }
     val chordLine = words.isNotEmpty() &&
@@ -101,5 +101,11 @@ fun repairOcr(text: String): String {
     }
 }
 
-/** Plain text from the words of one or more pictures, chords kept over their syllables. */
-fun ocrText(words: List<OcrWord>): String = repairOcr(pdfText(ocrGlyphs(words)))
+/**
+ * Plain text from the words of one or more pictures, chords kept over their
+ * syllables. A photographed page keeps the words the recogniser grouped
+ * ([photo] = true); a rendered PDF still rebuilds its character grid, which is
+ * what keeps tabs and columns in place.
+ */
+fun ocrText(words: List<OcrWord>, photo: Boolean = false): String =
+    repairOcr(if (photo) photoText(words) else pdfText(ocrGlyphs(words)))

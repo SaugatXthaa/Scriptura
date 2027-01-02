@@ -69,6 +69,8 @@ fun LibraryScreen(app: AppState) {
     var busy by remember { mutableStateOf(false) }
     /** For old Nepali documents typed in the Preeti font. */
     var preeti by remember { mutableStateOf(false) }
+    /** A recording or music file picked in the Import sheet, handed to Voice to Lyrics. */
+    var voiceFile by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
     fun finished(added: List<Song>, fromPicture: Boolean, error: String?) {
         busy = false
         failure = error
@@ -193,7 +195,7 @@ fun LibraryScreen(app: AppState) {
         }
 
         when (val open = sheet) {
-            LibrarySheet.Voice -> VoiceSheet(app, null, { sheet = null }) { text ->
+            LibrarySheet.Voice -> VoiceSheet(app, null, { sheet = null; voiceFile = null }, initialAudio = voiceFile) { text ->
                 val song = songFrom(parseSong(text), "Voice song")
                 repo.save(song)
                 sheet = null
@@ -225,12 +227,29 @@ fun LibraryScreen(app: AppState) {
                 T("Works offline. Choose several screenshots together for a long song.", size = 13.sp, color = Palette.muted)
                 failure?.let { T(it, size = 13.sp, color = Palette.red) }
                 Spacer(Modifier.height(12.dp))
+                T("Convert a song to lyrics & chords", size = 14.sp, weight = FontWeight.Bold)
+                T(
+                    "A photo of the page, a PDF, or a recording or music file — the words and chords are read on this device.",
+                    size = 12.sp,
+                    color = Palette.muted,
+                )
+                Spacer(Modifier.height(10.dp))
                 Toggle("Text or PDF uses the Preeti Nepali font", preeti) { preeti = it }
                 Btn("Photos or screenshots", Modifier.fillMaxWidth(), filled = true) {
                     if (!busy) app.platform.pickImages(::photographed)
                 }
                 Spacer(Modifier.height(8.dp))
                 Btn("PDF, text or other file", Modifier.fillMaxWidth()) { if (!busy) app.platform.pickFile(::imported) }
+                Spacer(Modifier.height(8.dp))
+                // v1.78.0 (user request): "make it convert music into lyrics and
+                // chords … like recording convert to lyrics and chords" — the
+                // picked file goes straight into the on-device Voice sheet.
+                Btn("Recording or music file", Modifier.fillMaxWidth()) {
+                    if (!busy) app.platform.pickAudioFile { name, bytes ->
+                        voiceFile = name to bytes
+                        sheet = LibrarySheet.Voice
+                    }
+                }
                 if (busy) T("Reading…", Modifier.padding(top = 8.dp), size = 13.sp, color = Palette.blue)
                 Spacer(Modifier.height(12.dp))
                 Input(pasted, { pasted = it }, "…or paste a song here", Modifier.height(90.dp), singleLine = false)

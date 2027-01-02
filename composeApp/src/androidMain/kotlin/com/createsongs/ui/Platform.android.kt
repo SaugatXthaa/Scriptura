@@ -70,6 +70,8 @@ import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import android.annotation.SuppressLint
 import android.speech.RecognitionListener
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import kotlin.concurrent.Volatile
@@ -80,6 +82,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.util.Locale
 
 /* Scriptura host of the CreateSongs platform — every class below is the
  * standalone app's MainActivity.kt implementation with byte-for-byte the
@@ -467,7 +470,35 @@ private class Dictation(private val context: Context) : RecognitionListener {
         this.language = language
         recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also { it.setRecognitionListener(this) }
         if (Build.VERSION.SDK_INT >= 33) startMicrophone()
+        reportModel(language)
         listen(RATE)
+    }
+
+    /**
+     * v1.78.0: a phone without a speech model for the chosen language silently
+     * answers in its own language. Android 13 can tell us beforehand, so the
+     * sheet can say that the words are not Nepali. The check never blocks
+     * dictation: a failure here changes nothing.
+     */
+    private fun reportModel(language: String) {
+        if (Build.VERSION.SDK_INT < 33) return
+        val current = recognizer ?: return
+        try {
+            val probe = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            current.checkRecognitionSupport(probe, context.mainExecutor, object : RecognitionSupportCallback {
+                override fun onSupportResult(support: RecognitionSupport) {
+                    val supported = support.supportedOnDeviceLanguages.any { it.equals(language, true) } ||
+                        support.pendingOnDeviceLanguages.any { it.equals(language, true) }
+                    if (!supported) listener?.fallback(Locale.getDefault().toLanguageTag())
+                }
+
+                override fun onError(error: Int) {}
+            })
+        } catch (_: Exception) {
+            // An older or modified recogniser: carry on as before.
+        }
     }
 
     /** v1.71.0 (user request): transcribe an imported recording or music file. */
@@ -482,6 +513,7 @@ private class Dictation(private val context: Context) : RecognitionListener {
         fileMode = true
         heardAnything = false
         recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also { it.setRecognitionListener(this) }
+        reportModel(language)
         listen(RATE)
         feeding = true
         feeder = thread(name = "cs-file-dictation") { feedFile(audio) }

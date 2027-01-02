@@ -42,6 +42,8 @@ interface DictationListener {
     fun failed(message: String)
     /** An imported file has been fully transcribed (file dictation only). */
     fun completed() {}
+    /** The device has no speech model for the chosen language; it is using [language]. */
+    fun fallback(language: String) {}
 }
 
 private const val BARS = 42
@@ -53,7 +55,13 @@ private fun clockText(seconds: Int) = "${(seconds / 60).toString().padStart(2, '
  * per phrase, with suggested chords where pitches were heard.
  */
 @Composable
-fun BoxScope.VoiceSheet(app: AppState, key: Key?, onDismiss: () -> Unit, onInsert: (String) -> Unit) {
+fun BoxScope.VoiceSheet(
+    app: AppState,
+    key: Key?,
+    onDismiss: () -> Unit,
+    initialAudio: Pair<String, ByteArray>? = null,
+    onInsert: (String) -> Unit,
+) {
     var language by remember { mutableStateOf("en-US") }
     var listening by remember { mutableStateOf(true) }
     var seconds by remember { mutableStateOf(0) }
@@ -64,8 +72,9 @@ fun BoxScope.VoiceSheet(app: AppState, key: Key?, onDismiss: () -> Unit, onInser
     // import recorded songs and music" — the source is either the live
     // microphone (null) or an imported audio file (a recorded take or a
     // music track, picked from Files).
-    var importName by remember { mutableStateOf<String?>(null) }
-    var importAudio by remember { mutableStateOf<ByteArray?>(null) }
+    var importName by remember { mutableStateOf(initialAudio?.first) }
+    var importAudio by remember { mutableStateOf(initialAudio?.second) }
+    var modelNote by remember { mutableStateOf<String?>(null) }
     val levels = remember { mutableStateListOf<Float>() }
     val lines = remember { mutableStateListOf<String>() }
     // Pitches of the phrase being sung, and of the whole take.
@@ -123,6 +132,10 @@ fun BoxScope.VoiceSheet(app: AppState, key: Key?, onDismiss: () -> Unit, onInser
                 override fun completed() {
                     listening = false
                 }
+
+                override fun fallback(language: String) {
+                    modelNote = "This device has no Nepali speech model, so it is using $language."
+                }
             }
             val audio = importAudio
             if (audio != null) {
@@ -162,6 +175,15 @@ fun BoxScope.VoiceSheet(app: AppState, key: Key?, onDismiss: () -> Unit, onInser
         Spacer(Modifier.height(10.dp))
         Segmented(listOf("en-US", "ne-NP"), language, { if (it == "en-US") "English" else "नेपाली" }) {
             language = it
+            modelNote = null
+        }
+        if (modelNote != null || language == "ne-NP") {
+            T(
+                modelNote ?: "Nepali needs a Nepali speech model on this device; without one, check the words before inserting.",
+                Modifier.padding(top = 6.dp),
+                size = 11.sp,
+                color = if (modelNote != null) Palette.red else Palette.muted,
+            )
         }
         Spacer(Modifier.height(10.dp))
 

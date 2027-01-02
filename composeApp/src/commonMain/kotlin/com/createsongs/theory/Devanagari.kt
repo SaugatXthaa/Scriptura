@@ -39,15 +39,16 @@ fun clusters(text: String): List<String> {
     return out
 }
 
-/** Syllables of a Devanagari word: vowels, and consonants not silenced by a virama. */
-fun devanagariSyllables(word: String): Int = word.indices.count { i ->
-    val c = word[i]
+/**
+ * Syllables of a Devanagari word: every written unit that carries a vowel.
+ * A vowel sign belongs to the consonant it is written with, so "गाउँछु" is
+ * three syllables (गा, उँ, छु), not one per code point.
+ */
+fun devanagariSyllables(word: String): Int = clusters(word).count { unit ->
+    val first = unit.first()
     when {
-        c in '\u0904'..'\u0914' -> true
-        isConsonant(c) -> {
-            val next = word.getOrNull(if (word.getOrNull(i + 1) == '\u093C') i + 2 else i + 1)
-            next != VIRAMA
-        }
+        first in '\u0904'..'\u0914' -> true
+        isConsonant(first) -> !unit.endsWith(VIRAMA)
         else -> false
     }
 }
