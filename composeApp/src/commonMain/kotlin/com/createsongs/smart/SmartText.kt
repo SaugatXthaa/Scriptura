@@ -326,7 +326,9 @@ fun parseSong(text: String): Parsed {
     var structured = false
     var from = 0
     for (found in findTabs(lines)) {
-        val (before, known) = sections(lines.subList(from, found.first))
+        // A tab's range can never start before the end of the previous one,
+        // but a reader that ever returns one must not take the app down.
+        val (before, known) = sections(lines.subList(from.coerceAtMost(found.first), found.first))
         blocks += before
         blocks += found.tab
         structured = structured || known

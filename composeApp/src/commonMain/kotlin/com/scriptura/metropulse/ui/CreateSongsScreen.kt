@@ -32,7 +32,7 @@ import com.scriptura.metropulse.core.ScBackHandler
  * onPause behaviour, applied through the lifecycle observer). */
 
 @Composable
-fun CreateSongsScreen(onBack: () -> Unit) {
+fun CreateSongsScreen(onBack: () -> Unit, dark: Boolean = true) {
     val platform = rememberCreateSongsPlatform()
     val app = remember(platform) { AppState(platform) }
 
@@ -61,6 +61,8 @@ fun CreateSongsScreen(onBack: () -> Unit) {
             .navigationBarsPadding()
             .padding(bottom = 68.dp),
     ) {
-        com.createsongs.ui.App(app)
+        // v1.79.0 (user: "use same dark and white themes … and create songs
+        // section"): CreateSongs follows the app's theme, not the phone's.
+        com.createsongs.ui.App(app, dark = dark)
     }
 }

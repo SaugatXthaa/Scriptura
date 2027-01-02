@@ -489,8 +489,12 @@ private class Dictation(private val context: Context) : RecognitionListener {
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             current.checkRecognitionSupport(probe, context.mainExecutor, object : RecognitionSupportCallback {
                 override fun onSupportResult(support: RecognitionSupport) {
-                    val supported = support.supportedOnDeviceLanguages.any { it.equals(language, true) } ||
-                        support.pendingOnDeviceLanguages.any { it.equals(language, true) }
+                    // Nepali is on some phones only as a downloaded offline
+                    // model, on others only while online. Either one is enough
+                    // to dictate in Nepali; only a phone with neither is told.
+                    val offline = support.installedOnDeviceLanguages + support.pendingOnDeviceLanguages
+                    val online = support.onlineLanguages
+                    val supported = (offline + online).any { it.equals(language, ignoreCase = true) }
                     if (!supported) listener?.fallback(Locale.getDefault().toLanguageTag())
                 }
 

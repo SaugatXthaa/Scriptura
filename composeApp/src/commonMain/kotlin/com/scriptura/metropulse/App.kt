@@ -362,6 +362,29 @@ fun App() {
         if (!visitedTabs.contains(AppTab.READ)) visitedTabs.add(AppTab.READ)
     }
 
+    /* v1.79.0 SPEED: the parked sections are called on every tab switch. A
+     * fresh lambda each time defeats Compose's skipping, so each screen was
+     * recomposed (not just re-placed) whenever the user changed section.
+     * These callbacks are created once and read the state they touch when
+     * they actually run. */
+    val openChapterRef: (String, Int) -> Unit = remember { { id, chapter -> openChapter(id, chapter) } }
+    val openTabRef: (String) -> Unit = remember {
+        { route ->
+            when (route) {
+                "favorites" -> overlay = Overlay.FAVORITES
+                "notes" -> overlay = Overlay.NOTES
+            }
+        }
+    }
+    val onTransIdChangedRef: (String) -> Unit = remember {
+        { id ->
+            bibleTransId = id
+            settings.putString("bible_trans", id)
+        }
+    }
+    val openSidebarRef: () -> Unit = remember { { sidebarOpen = true } }
+
+
     fun setDark(v: Boolean) {
         settings.putString("sc_theme", v.toString())
         dark = v
@@ -487,27 +510,19 @@ fun App() {
                                                             store,
                                                             dark,
                                                             nepaliNames = translation(bibleTransId).nepali,
-                                                            onReadChapter = ::openChapter,
-                                                            onOpenTab = { route ->
-                                                                when (route) {
-                                                                    "favorites" -> overlay = Overlay.FAVORITES
-                                                                    "notes" -> overlay = Overlay.NOTES
-                                                                }
-                                                            },
+                                                            onReadChapter = openChapterRef,
+                                                            onOpenTab = openTabRef,
                                                         )
                                                         AppTab.READ -> {
                                                             val book = BIBLE_ALL_BOOKS.firstOrNull { it.id == bibleBookId }
                                                             BibleScreen(
                                                                 store, dark, book, bibleChapter,
                                                                 initialTransId = bibleTransId,
-                                                                onTransIdChanged = {
-                                                                    bibleTransId = it
-                                                                    settings.putString("bible_trans", it)
-                                                                },
+                                                                onTransIdChanged = onTransIdChangedRef,
                                                                 // the reader's book pill opens the same slide-in
                                                                 // sidebar the header logo toggles (user request:
                                                                 // "make the books selection for slide menu")
-                                                                onOpenSidebar = { sidebarOpen = true },
+                                                                onOpenSidebar = openSidebarRef,
                                                             )
                                                         }
                                                         AppTab.SONGS -> SongsScreen(store, dark)
@@ -837,13 +852,17 @@ private fun KeepAliveLayout(
     content: @Composable () -> Unit,
 ) {
     Layout(content = content, modifier = modifier) { measurables, constraints ->
-        val placeables = measurables.map { it.measure(constraints) }
+        // v1.79.0 SPEED: only the section that is actually shown is measured.
+        // Measuring every parked screen as well (Home, Bible, Songs, Tools…)
+        // on every tab switch was the lag when moving between sections — a
+        // parked screen keeps its composition and simply measures again on
+        // the switch that shows it.
+        val shown = measurables.filter { it.layoutId == active }
+        val placeables = shown.map { it.measure(constraints) }
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else placeables.maxOfOrNull { it.width } ?: 0
         val height = if (constraints.hasBoundedHeight) constraints.maxHeight else placeables.maxOfOrNull { it.height } ?: 0
         layout(width, height) {
-            measurables.forEachIndexed { index, measurable ->
-                if (measurable.layoutId == active) placeables[index].place(0, 0)
-            }
+            placeables.forEach { it.place(0, 0) }
         }
     }
 }

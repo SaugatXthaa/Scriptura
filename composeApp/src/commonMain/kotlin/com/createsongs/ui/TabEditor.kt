@@ -227,7 +227,16 @@ fun TabEditor(
                 focusManager.clearFocus()
                 adding = true
                 scope.launch {
-                    val outcome = withContext(Dispatchers.Default) { computePaste(tab, text, at) }
+                    // v1.79.0: a paste the reader cannot handle must leave the
+                    // button and the app alive — an exception here used to
+                    // kill the whole app with "Adding…" still on screen.
+                    val outcome = try {
+                        withContext(Dispatchers.Default) { computePaste(tab, text, at) }
+                    } catch (e: Throwable) {
+                        adding = false
+                        problem = "That tab couldn't be read — check the lines and try again."
+                        return@launch
+                    }
                     adding = false
                     when (outcome) {
                         is PasteOutcome.Success -> {

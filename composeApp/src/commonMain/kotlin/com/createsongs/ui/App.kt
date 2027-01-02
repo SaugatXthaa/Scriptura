@@ -56,8 +56,10 @@ fun OnBack(app: AppState, handler: () -> Boolean) {
 }
 
 @Composable
-fun App(app: AppState) {
-    Palette.isDark = isSystemInDarkTheme()
+fun App(app: AppState, dark: Boolean = isSystemInDarkTheme()) {
+    // The host app's dark/white theme (v1.79.0). The system setting is only the
+    // default for the standalone app.
+    Palette.isDark = dark
     // systemBarsPadding, NOT safeDrawingPadding: safeDrawing includes the
     // keyboard inset, and on iOS the keyboard inset can keep reporting the
     // keyboard's height after the keyboard is gone — the whole CreateSongs

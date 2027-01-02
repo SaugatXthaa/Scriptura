@@ -229,7 +229,13 @@ fun TabGrid(
                         measurer,
                     )
                 }
-                drawShapes(tabShapes(tab, metrics, colors, beatsPerBar, 0..last), measurer)
+                // v1.79.0: only the columns that are actually on screen are
+                // drawn. A long pasted tab used to build every shape of every
+                // column on every frame, which is what made the editor crawl
+                // (and, on a whole pasted page, freeze) after an import.
+                val first = ((scroll.value / column.toPx()).toInt() - 1).coerceAtLeast(0)
+                val shown = (first + (view / column.toPx()).toInt() + 3).coerceAtMost(last)
+                drawShapes(tabShapes(tab, metrics, colors, beatsPerBar, first..shown), measurer)
                 if (cursor != null) {
                     drawRoundRect(
                         Palette.blue,

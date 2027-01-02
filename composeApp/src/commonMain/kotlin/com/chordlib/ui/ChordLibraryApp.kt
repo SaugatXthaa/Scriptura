@@ -49,8 +49,15 @@ private const val KEY_CHORD_LAYOUT = "sc_chord_layout"
 private const val LAYOUT_SIDEWAYS = "sideways"
 
 @Composable
-fun ChordLibraryApp(modifier: Modifier = Modifier, dark: Boolean, onBack: () -> Unit = {}) {
-    val colors = (if (dark) ChordColors() else LightChordColors).withOtaAccent()
+fun ChordLibraryApp(
+    modifier: Modifier = Modifier,
+    dark: Boolean,
+    onBack: () -> Unit = {},
+    /** v1.79.0: the host's own dark/white theme, so the section matches the app. */
+    colors: ChordColors? = null,
+) {
+    val palette = colors ?: if (dark) ChordColors() else LightChordColors
+    val theme = palette.withOtaAccent()
     val settings = remember { SettingsStore() }
     // Read once per composition-tree creation; every toggle writes straight
     // through so the NEXT launch (or the next library re-entry) restores the
@@ -58,7 +65,7 @@ fun ChordLibraryApp(modifier: Modifier = Modifier, dark: Boolean, onBack: () -> 
     var sideways by remember {
         mutableStateOf(settings.getString(KEY_CHORD_LAYOUT) == LAYOUT_SIDEWAYS)
     }
-    CompositionLocalProvider(LocalChordColors provides colors, LocalSideways provides sideways) {
+    CompositionLocalProvider(LocalChordColors provides theme, LocalSideways provides sideways) {
         ChordLibraryContent(modifier, sideways, onBack) {
             sideways = !sideways
             settings.putString(KEY_CHORD_LAYOUT, if (sideways) LAYOUT_SIDEWAYS else "vertical")

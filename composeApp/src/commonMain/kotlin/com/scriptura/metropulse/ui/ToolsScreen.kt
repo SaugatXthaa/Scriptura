@@ -100,10 +100,11 @@ fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean,
             // full-screen
             "chords" -> Box(
                 Modifier.fillMaxSize()
-                    // light = the app-wide Warm Alabaster bg so the strip below
-                    // the floating pill bar matches the library's own light
-                    // theme (user: one white theme for the whole app)
-                    .background(if (dark) Color(0xFF1C1D1F) else Color(0xFFF8F5EE))
+                    // the app theme's own canvas, so the strip below the floating
+                    // pill bar and the library above it are one surface in both
+                    // the dark and the white theme (user: "use same dark and white
+                    // themes for chords … and create songs section")
+                    .background(scColors().background)
                     .navigationBarsPadding()
                     .then(if (full) Modifier else Modifier.padding(bottom = 68.dp)),
             ) { ChordsScreen(engine = engine, full = full, onToggleFull = { full = !full }, dark = dark, onBack = { view = "menu" }) }
@@ -119,7 +120,7 @@ fun ToolsScreen(engine: MetronomeEngine, settings: SettingsStore, dark: Boolean,
             // create songs — the CreateSongs songbook app hosted 1:1 (library
             // with New / Import + every saved song below, offline editor, tabs,
             // imports, exports); its own back walk runs first, then the menu
-            "createsongs" -> CreateSongsScreen(onBack = { view = "menu" })
+            "createsongs" -> CreateSongsScreen(onBack = { view = "menu" }, dark = dark)
             // fretboard — the reference guitar visualizer (v1.73.0, user:
             // "implement guitar visualizer to our app same to same everything
             // ... rename it to fretboard"): fills the whole tab edge-to-edge

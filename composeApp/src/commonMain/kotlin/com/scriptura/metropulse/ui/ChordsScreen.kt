@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.chordlib.ui.ChordColors
 import com.chordlib.ui.ChordLibraryApp
+import com.chordlib.ui.LightChordColors
+import com.scriptura.metropulse.ui.scColors
 
 /* The chords section IS the uploaded chord-library-kmp app (package
  * com.chordlib), hosted verbatim — same designs, layouts, UI/UX, chord
@@ -39,9 +42,24 @@ fun ChordsScreen(
     onBack: () -> Unit = {},
 ) {
     // dark flows from the App root (the Themes section's state, persisted in
-    // `sc_theme`) — the library no longer carries its own Light/Dark toggle
+    // `sc_theme`) — the library no longer carries its own Light/Dark toggle.
+    // v1.79.0 (user: "use same dark and white themes for chords … and create
+    // songs section"): the library's canvas, cards, lines and text now take
+    // the app theme's colours, so the section reads as part of the app; its
+    // own accent, strings and fret colours stay untouched.
+    val app = scColors()
+    val base = if (dark) ChordColors() else LightChordColors
+    val hostColors = base.copy(
+        background = app.background,
+        card = app.card,
+        line = app.border,
+        foreground = app.foreground,
+        dim = app.mutedFg,
+        pill = app.secondary,
+    )
     ChordLibraryApp(
         dark = dark,
+        colors = hostColors,
         onBack = onBack,
         modifier = Modifier.fillMaxSize()
             // v1.69.0: full-screen mode owns its own bottom clearance — nav

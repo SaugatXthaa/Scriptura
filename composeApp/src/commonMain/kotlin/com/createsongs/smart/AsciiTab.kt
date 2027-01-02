@@ -41,6 +41,13 @@ private fun expandRepeats(lines: List<String>): List<String> {
 
 fun findTabs(lines: List<String>): List<FoundTab> {
     val systems = mutableListOf<FoundTab>()
+    // v1.79.0 crash fix: a palm-mute row written between two systems used to be
+    // claimed twice — as the "below" row of the first system and as the
+    // "above" row of the next — so the two ranges overlapped and the caller
+    // walked from the first tab's end into the second tab's start
+    // (`fromIndex(402) > toIndex(401)`, which killed the app while a pasted
+    // tab was being read). A row is now used at most once.
+    var consumed = 0
     var i = 0
     while (i < lines.size) {
         if (!isTabLine(lines[i])) {
@@ -58,14 +65,21 @@ fun findTabs(lines: List<String>): List<FoundTab> {
         }
         if (size > 0) {
             for (start in i until end step size) {
-                val above = lines.getOrNull(start - 1)?.takeIf { PALM.containsMatchIn(it) && !isTabLine(it) }
+                val above = lines.getOrNull(start - 1)?.takeIf {
+                    start - 1 >= consumed && PALM.containsMatchIn(it) && !isTabLine(it)
+                }
                 // Palm muting may be marked above or below the strings.
-                val below = lines.getOrNull(start + size)?.takeIf { above == null && PALM.containsMatchIn(it) && !isTabLine(it) }
+                val below = lines.getOrNull(start + size)?.takeIf {
+                    above == null && start + size >= consumed && PALM.containsMatchIn(it) && !isTabLine(it)
+                }
+                val first = (if (above != null) start - 1 else start).coerceAtLeast(consumed)
+                val last = maxOf(start + size + if (below != null) 1 else 0, first)
                 systems += FoundTab(
-                    if (above != null) start - 1 else start,
-                    start + size + if (below != null) 1 else 0,
+                    first,
+                    last,
                     readSystem(expandRepeats(lines.subList(start, start + size)), above ?: below),
                 )
+                consumed = last
             }
         }
         i = end

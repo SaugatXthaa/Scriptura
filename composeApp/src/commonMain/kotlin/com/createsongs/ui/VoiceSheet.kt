@@ -134,7 +134,8 @@ fun BoxScope.VoiceSheet(
                 }
 
                 override fun fallback(language: String) {
-                    modelNote = "This device has no Nepali speech model, so it is using $language."
+                    modelNote = "This device has no Nepali speech model, so it is using " +
+                        (if (language.startsWith("ne")) "Nepali" else language) + "."
                 }
             }
             val audio = importAudio
@@ -179,7 +180,8 @@ fun BoxScope.VoiceSheet(
         }
         if (modelNote != null || language == "ne-NP") {
             T(
-                modelNote ?: "Nepali needs a Nepali speech model on this device; without one, check the words before inserting.",
+                modelNote ?: "Nepali needs a Nepali speech model on this device (offline or online). " +
+                    "Without one the phone answers in its own language — check the words before inserting.",
                 Modifier.padding(top = 6.dp),
                 size = 11.sp,
                 color = if (modelNote != null) Palette.red else Palette.muted,

@@ -68,7 +68,11 @@ fun AppState.readPictures(
             onDone(emptyList(), true, "Couldn't find any text. Use a sharp, straight, well-lit picture.")
         } else {
             val fallback = name.substringBeforeLast('.').ifBlank { "Imported song" }
-            onDone(listOf(songFrom(parseSong(text), fallback)), true, null)
+            try {
+                onDone(listOf(songFrom(parseSong(text), fallback)), true, null)
+            } catch (e: Exception) {
+                onDone(emptyList(), true, "That picture couldn't be read as a song. Try a sharper, straighter photo.")
+            }
         }
     }
 }
